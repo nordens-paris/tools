@@ -1,0 +1,36 @@
+## Interface: 16001
+## Title: |cff33d6c4Dungeon|rLoot
+## Notes: Records every drop in a dungeon run and values it: BoP at vendor price, tradeable items at their TSM or Auctionator price when it beats vendor. Post the run to party chat.
+## Author: Darkfade (Nordens Paris)
+## Version: 1.0.0
+## Category: Inventory
+## IconTexture: Interface\Icons\INV_Misc_Bag_10_Green
+## OptionalDeps: Auctionator, TradeSkillMaster
+## SavedVariables: DungeonLootDB
+## AddonCompartmentFunc: DungeonLoot_OnAddonCompartmentClick
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.xml
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\lib.xml
+
+Core.lua
+Changes.lua
+Pricing.lua
+Tracker.lua
+Stats.lua
+InstanceCap.lua
+Sync.lua
+Report.lua
+UI\Theme.lua
+UI\Widgets.lua
+UI\RunView.lua
+UI\PlayersView.lua
+UI\HistoryView.lua
+UI\StatsView.lua
+UI\RulesView.lua
+UI\MainFrame.lua
+UI\MiniFrame.lua
+UI\Alerts.lua
+UI\Minimap.lua
+Options.lua
