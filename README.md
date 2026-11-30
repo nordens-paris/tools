@@ -15,6 +15,7 @@ Fælles samling af værktøjer og addons, som folk i guilden **Nordens Paris** h
 | [NP Roster](tools/raid-roster) | Planlægger raid-rosters ud fra Raid-Helper: buffs, grupper, bænk-rotation og fremmøde | Web (Firebase) | [Åbn værktøjet](https://nordens-paris.github.io/tools/raid-roster/) (kræver adgang fra Darkfade) |
 | [NPRoster-addon](addons/NPRoster) | Importerer rosteret i spillet: invitér, sortér grupper, bænk-whispers og fremmøde | WoW-addon | [Releases](https://github.com/nordens-paris/tools/releases?q=np-roster&expanded=true) |
 | [Parse Mirror](tools/parse-mirror) | Sammenligner dit boss-kill fra Warcraft Logs med top 10 i din spec, og WoWSims viser hvad forskellen er værd. Preview på TBC Anniversary | Web (Node + browser) | [parse-mirror.onrender.com](https://parse-mirror.onrender.com) |
+| [DungeonLoot](addons/DungeonLoot) | Registrerer alt loot i dungeon-runs for hele gruppen og regner værdien ud med TSM/Auctionator: hvad du og hver spiller tjente, guld i timen, historik og instance-grænse | WoW-addon | [Releases](https://github.com/nordens-paris/tools/releases?q=dungeon-loot&expanded=true) |
 | [Darkfade's Forever Warrior](addons/darkfade-forever-warrior) | Komplet WeakAura-UI til Warrior: cooldowns, procs, swing og Rage, Battle Shout-påmindelser og tank-announces | WeakAura (ForeverAuras) | [Import-streng](addons/darkfade-forever-warrior/Darkfade-Forever-Warrior.txt) |
 
 Hvert værktøj har sine egne versioner. Linkene under **Hent** viser kun det værktøjs releases, med den nyeste øverst.
