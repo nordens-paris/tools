@@ -4,7 +4,7 @@
 
 Registrerer alt, der dropper i en dungeon, for hele gruppen. Regner ud, hvad runnet var værd, og viser, hvad du og hver spiller tjente. Resultatet kan postes i party-chatten med ét klik.
 
-<p align="center"><img src="docs/billeder/01-run.png" alt="Run-fanen under et Scholomance-run" width="520"></p>
+<p align="center"><img src="docs/billeder/01-run.png" alt="Run-fanen for et Stratholme-run" width="520"></p>
 
 | | |
 | --- | --- |
@@ -21,8 +21,6 @@ Registrerer alt, der dropper i en dungeon, for hele gruppen. Regner ud, hvad run
 - [Alerts og minivindue](#alerts-og-minivindue)
 - [Kommandoer](#kommandoer)
 - [Hvad addon'et gør i spillet](#hvad-addonet-gør-i-spillet)
-
-> Billederne her er gengivelser af addon'ets vinduer med tal fra rigtige runs. Spillernavnene er opdigtede.
 
 ---
 

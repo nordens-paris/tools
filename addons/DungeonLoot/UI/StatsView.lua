@@ -4,10 +4,6 @@ local SV = ns:NewModule("StatsView")
 local Theme, W = ns.Theme, ns.Widgets
 local C = Theme.colors
 
-local function Rate(v)
-	return v and (ns.Money(v, true) .. "|cff8c94a3/h|r") or "|cff5c6170-|r"
-end
-
 local function CreateRow(list)
 	local row = CreateFrame("Button", nil, list)
 	row.each = Theme.Text(row, "normal", "RIGHT")
@@ -53,8 +49,9 @@ local function UpdateRow(row, e, index)
 	row.runs:SetText(tostring(e.runs))
 	row.time:SetText(ns.DurationShort(e.avgTime))
 	row.mine:SetText(ns.Money(e.avgMine, true))
-	row.youH:SetText(Rate(e.mineGph))
-	row.each:SetText(Rate(e.shareGph))
+	-- The column headers already say "/H"; the suffix made bigger amounts overflow the column.
+	row.youH:SetText(e.mineGph and ns.Money(e.mineGph, true) or "|cff5c6170-|r")
+	row.each:SetText(e.shareGph and ns.Money(e.shareGph, true) or "|cff5c6170-|r")
 end
 
 function SV:Create(parent)

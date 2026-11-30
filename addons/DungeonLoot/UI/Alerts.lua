@@ -254,12 +254,16 @@ function A:Show(run, rec)
 	end
 end
 
--- /dl alerts: one toast of each kind, using any sample item the client has cached.
+-- /dl alerts: one toast of each kind, using the best sample item the client has cached
+-- (an epic or rare looks like a real big drop; a grey one doesn't).
+local PREVIEW_ITEMS = { 869, 7230, 5191, 1529, 4306, 2589, 7073, 6948 }
 function A:Preview()
-	local link
-	for _, id in ipairs({ 7073, 4306, 2589, 869, 6948 }) do
-		local _, l = (C_Item and C_Item.GetItemInfo or GetItemInfo)(id)
-		if l then link = l break end
+	local GetInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	local link, best = nil, -1
+	for _, id in ipairs(PREVIEW_ITEMS) do
+		local _, l, quality = GetInfo(id)
+		if l and (quality or 0) > best then link, best = l, quality or 0 end
+		if not l and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
 	end
 	link = link or "|cff1eff00|Hitem:6948::::::::1:::::::|h[Sample item]|h|r"
 	local _, class = UnitClass("player")
