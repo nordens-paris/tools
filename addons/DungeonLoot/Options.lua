@@ -33,7 +33,10 @@ function O:Build()
 	local function Setting(key, varType, label)
 		local variable = "DUNGEONLOOT_" .. key
 		local setting = Settings.RegisterAddOnSetting(category, variable, key, s, varType, label, ns.defaults[key])
-		Settings.SetOnValueChangedCallback(variable, Changed)
+		Settings.SetOnValueChangedCallback(variable, function()
+			ns:Fire("SETTING_CHANGED", key)
+			Changed()
+		end)
 		self.objects[key] = setting
 		return setting
 	end
@@ -78,6 +81,7 @@ function O:Build()
 	Checkbox("autoTrack", "Track dungeons automatically", "Start a run when you enter a dungeon and close it when the dungeon is reset, you enter another one, or you stay out too long.")
 	Checkbox("trackRaids", "Also track big raids", "Track 20 and 40 player raids automatically too. Small raid instances like Upper Blackrock Spire are always tracked like dungeons.")
 	Checkbox("countPushed", "Count container and quest items", "Count items that go straight into your bags (opened containers, quest items) as loot.")
+	Checkbox("skipEnchantMats", "Don't count disenchanting results", "Shards, dust, essences and Nexus Crystals in a dungeon come from someone disenchanting a drop, and that drop was already counted. They show up as normal loot in chat, so they are skipped by item.")
 	Slider(Setting("pauseTimeout", NUM, "Close run after leaving (minutes)"), 5, 60, 5,
 		"How long you can be outside the dungeon (dying, repairing) before the run is closed.",
 		function(v) return string.format("%d min", v) end)
@@ -95,7 +99,7 @@ function O:Build()
 	Dropdown("priceSource", STR, "Auction price from", SOURCES,
 		"Where auction prices come from. If that addon is not installed or has no price for an item, the other one is used.")
 	Dropdown("suffixSource", STR, "Auction price for \"of the ...\" gear", SOURCES,
-		"Random-suffix gear like \"... of the Bear\". TSM gives every suffix the price of the cheapest one, while Auctionator keeps a price per suffix, so Auctionator is the better choice here.")
+		"Random-suffix gear like \"... of the Bear\". Only this source is used for them: if it isn't installed or has no price, the vendor price is used. TSM gives every suffix of an item the same price, while Auctionator keeps a price per suffix but often from a single listing.")
 	Dropdown("tsmSource", STR, "TSM price source", ns.Pricing.TSM_SOURCES, "Which TSM price is used when TSM is the source.")
 	Slider(Setting("vendorMargin", NUM, "Prefer vendor unless AH is this much higher"), 0, 200, 5,
 		"Use the vendor price when the auction price is only a little higher. At 30%, a 2g 50s vendor item needs to sell for more than 3g 25s before the auction price is used. 0% always takes the higher price. Press Reprice to apply it to a run you already have.",
@@ -104,6 +108,14 @@ function O:Build()
 	Slider(Setting("staleDays", NUM, "Auction data counts as stale after (days)"), 1, 21, 1,
 		"Auctionator prices not seen for this long are shown dimmed and marked stale (TSM does not report an age).",
 		function(v) return string.format("%d d", v) end)
+	Button("Price data", "Show age", function() ns.Pricing:PrintDataAges() end,
+		"Prints how old the TSM data and the last Auctionator scan are. The same shows on the Reprice button, the minimap tooltip and each item's tooltip. Type /dl prices for it too.")
+
+	Header("Disenchanting")
+	Checkbox("deValue", "Use disenchant value (an enchanter is in the group)",
+		"Weapons and armor (green, blue and purple) are worth TSM's disenchant value when that is higher than both the vendor and the auction price. The vendor margin above applies here too. Needs TSM. Turning it on or off re-values the gear in the current run. Quick toggle: /dl de or the window's menu.")
+	Checkbox("deSplit", "Split disenchant value evenly over the group",
+		"Gear that is worth more disenchanted goes to the enchanter for mats, so its value is shared: every player gets an even part, whoever looted it. Off: it counts for whoever looted it, like other loot.")
 	Button("Item rules", "Open item rules", function()
 		if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
 		ns.MainFrame:ShowRules()
@@ -154,8 +166,8 @@ function O:Build()
 	Header("Party report")
 	Dropdown("reportChannel", STR, "Post reports to", ns.Report.CHANNELS,
 		"Where the Report button posts. Auto picks instance, raid or party chat, and prints to your own chat when you are solo.")
-	Slider(Setting("reportTopN", NUM, "Top items in the report"), 0, 6, 1, "How many of the most valuable drops the report lists.", Plain)
-	Checkbox("reportLooters", "Include a per-player line", "Add a line with the value of the items each party member looted. Coin is split evenly, so it only counts in the run total.")
+	Slider(Setting("reportTopN", NUM, "Best drops in the report"), 0, 6, 1, "How many of the most valuable drops the report lists. They come last, cheapest first, and the best one gets a star.", Plain)
+	Checkbox("reportLooters", "Include a per-player line", "Add a line with the value of the items each player looted, followed by the coin (and disenchanted gear) that is split evenly.")
 	Checkbox("autoReport", "Report automatically when a run ends", "Post the report as soon as a run is closed (not when it times out).")
 
 	Header("Mini window")

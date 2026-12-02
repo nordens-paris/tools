@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+- **Disenchant-værdi (valgfri):** med en enchanter i gruppen regnes våben og armor til TSM's disenchant-værdi, når den slår vendor- og auktionsprisen. Som standard deles værdien ligeligt i gruppen. Slås til i Options, menuen i vinduet eller med `/dl de`.
+- **Disenchant-resultater:** shards, dust, essences og Nexus Crystals tælles ikke længere som loot, fordi de kommer fra et drop, der allerede er talt med. De fjernes én gang fra gemte runs.
+- **Random-suffix-gear:** bruger nu TSM market value som standard, og vendor-prisen, når TSM ikke har en pris. Stod du på den gamle standard (Auctionator), flyttes du til TSM.
+- **Auktionshusets 5 %:** trækkes nu fra auktionspriser som standard.
+- **Prisdata:** hvor gamle TSM-data og den seneste Auctionator-scan er, står på Reprice-knappen, i minimap-tooltippet og i item-tooltips, og med `/dl prices`.
+- **Pænere rapport:** første linje giver totalen og hver spillers andel, næste linje hvem der lootede hvad (med den delte coin som ét beløb), og de bedste drops kommer sidst med det største markeret med en stjerne. Beløb fra 10g og op rundes til hele guld.
+- **Instance-grænsen:** en reset lige efter, du er gået ud, bliver ikke længere overset, instance-navne matches løsere, og en ny kopi dateres fra, da du gik ind.
+
 ## 1.0.0
 
 Første udgave til guilden.

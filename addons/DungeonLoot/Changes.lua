@@ -3,6 +3,18 @@ local _, ns = ...
 
 ns.CHANGES = {
 	{
+		version = "1.1.0",
+		notes = {
+			"Disenchant value (optional, needs TSM): with an enchanter in the group, gear is worth its disenchant value when that is higher, split evenly over the group. Options, the window menu, or /dl de.",
+			"Random-suffix gear now uses TSM market value by default, and vendor price without TSM.",
+			"See how old the TSM data and the last Auctionator scan are: hover Reprice, the minimap button or an item, or type /dl prices.",
+			"Shards, dust and essences are no longer counted: they come from disenchanting a drop that was already counted. Removed from saved runs once.",
+			"Tidier party report: total and each player's share first, best drops last with the biggest starred.",
+			"The auction house's 5% cut is now taken off auction prices by default.",
+			"Instance cap: a reset right after zoning out is no longer missed.",
+		},
+	},
+	{
 		version = "1.0.0",
 		notes = {
 			"First guild release.",

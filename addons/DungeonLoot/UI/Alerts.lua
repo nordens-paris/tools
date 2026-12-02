@@ -202,7 +202,8 @@ local function ClassColor(class)
 end
 
 function A:Show(run, rec)
-	local mine = rec.who == run.char
+	-- Gear going to the enchanter is the group's, so it never gets the "you looted" style.
+	local mine = rec.who == run.char and not rec.shared
 	local kind = mine and "mine" or "other"
 	local st = STYLE[kind]
 	local t = table.remove(pool) or CreateToast()
@@ -218,7 +219,7 @@ function A:Show(run, rec)
 		t.title:SetText(Theme.Colorize("YOU LOOTED", GOLD) .. "  |cff8c94a3big drop|r")
 		t.item:SetText(itemText)
 	else
-		t.title:SetText(ns.ClassColorName(rec.who, class) .. " |cff8c94a3looted|r")
+		t.title:SetText(ns.ClassColorName(rec.who, class) .. (rec.shared and " |cffc78cfflooted to disenchant (split)|r" or " |cff8c94a3looted|r"))
 		t.item:SetText(itemText)
 	end
 	t.value:SetText(ns.Money(rec.value or 0, true))

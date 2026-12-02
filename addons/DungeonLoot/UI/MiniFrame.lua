@@ -32,6 +32,7 @@ local function ShowMenu(f)
 			if live then ns.Tracker:Finish("manual") else ns.Tracker:ManualStart() end
 		end },
 		{ text = "New run", disabled = not run, func = function() ns.Tracker:Split() end },
+		{ text = "Disenchant value", checked = ns.settings.deValue, func = function() ns.ToggleDisenchant() end },
 		{ text = ns.settings.locked and "Unlock position" or "Lock position", func = function() ns.SetSetting("locked", not ns.settings.locked) end },
 		{ text = "Hide mini window", func = function()
 			ns.SetSetting("showMini", false)

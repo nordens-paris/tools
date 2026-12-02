@@ -62,41 +62,64 @@ local function Pack(lines, head, pieces)
 	if not first then lines[#lines + 1] = cur end
 end
 
+-- Amounts in a report: whole gold from 10g up ("151g", not "151g 17s"), so the numbers that
+-- matter are easy to read. Item values below 10g keep their silver.
+local function Gold(copper)
+	copper = copper or 0
+	if copper >= 100000 then return ns.MoneyPlain(math.floor(copper / 10000 + 0.5) * 10000) end
+	return ns.MoneyPlain(copper)
+end
+
+-- Report layout, most important first and the best drop last:
+--   [DungeonLoot] Stratholme: 151g total, 30g each (5 players, 41m, 44g/h each)
+--   Looted: Smallp 52g, Old Icebear 30g, ... + coin 21g split evenly
+--   Best drops: [Four of Elementals] 4g 58s, [Righteous Orb] 7g 70s, {star} [Sapphiron's Scale Boots] 14g
 function R:BuildLines(run)
 	local T = ns.Tracker
 	local t = T:Totals(run)
-	local M = ns.MoneyPlain
 	local lines = {}
+	local group = t.groupSize > 1
 
-	local parts = { "items " .. M(t.items) }
-	if t.trash > 0 then parts[#parts + 1] = "trash " .. M(t.trash) end
-	if t.groupCoin > 0 then parts[#parts + 1] = "coin " .. M(t.groupCoin) end
-	local head = string.format("[DungeonLoot] %s - %s - total %s (%s)", run.instance or "Run",
-		ns.DurationShort(t.duration), M(t.total), table.concat(parts, ", "))
-	if t.gph then head = head .. string.format(" - %s/h", M(t.gph)) end
-	if t.gphEach then head = head .. string.format(" (%s/h per player)", M(t.gphEach)) end
-	lines[1] = head
+	local details = { ns.DurationShort(t.duration) }
+	if group then table.insert(details, 1, t.groupSize .. " players") end
+	if t.shareGph then details[#details + 1] = Gold(t.shareGph) .. (group and "/h each" or "/h") end
+	local headline = group and string.format("%s total, %s each", Gold(t.total), Gold(t.share)) or Gold(t.total)
+	lines[1] = string.format("[DungeonLoot] %s: %s (%s)", run.instance or "Run", headline, table.concat(details, ", "))
 
-	local top = T:TopItems(run, ns.settings.reportTopN or 3)
-	if #top > 0 then
-		local pieces = {}
-		for _, r in ipairs(top) do
-			local qty = (r.qty or 1) > 1 and ("x" .. r.qty .. " ") or ""
-			pieces[#pieces + 1] = string.format("%s %s%s", r.link, qty, M(r.value))
-		end
-		Pack(lines, "Top drops: ", pieces)
-	end
-
-	if ns.settings.reportLooters and #t.players > 1 then
-		local pieces = {}
+	-- Who looted what. Coin (and gear that went to the enchanter) is shared evenly, so it is one
+	-- amount at the end instead of a part of every player's number.
+	local splitParts = {}
+	if t.groupCoin > 0 then splitParts[#splitParts + 1] = "coin " .. Gold(t.groupCoin) end
+	if t.shared > 0 then splitParts[#splitParts + 1] = "disenchant " .. Gold(t.shared) end
+	if group and ns.settings.reportLooters then
 		local byLoot = {}
 		for i, p in ipairs(t.players) do byLoot[i] = p end
 		table.sort(byLoot, function(a, b) return a.items > b.items end)
+		local pieces = {}
 		for _, p in ipairs(byLoot) do
-			pieces[#pieces + 1] = string.format("%s %s", ShortName(p.name), M(p.items))
+			if p.items > 0 then pieces[#pieces + 1] = string.format("%s %s", ShortName(p.name), Gold(p.items)) end
 		end
-		-- Coin is split evenly, so it's only in the total, not per player.
-		Pack(lines, "Loot per player: ", pieces)
+		if #splitParts > 0 then
+			pieces[#pieces + 1] = "+ " .. table.concat(splitParts, " and ") .. " split evenly"
+		end
+		if #pieces > 0 then Pack(lines, "Looted: ", pieces) end
+	elseif not group then
+		local parts = { "items " .. Gold(t.items - t.shared) }
+		for _, part in ipairs(splitParts) do parts[#parts + 1] = part end
+		if t.trash > 0 then parts[#parts + 1] = "trash " .. Gold(t.trash) end
+		lines[#lines + 1] = "From " .. table.concat(parts, ", ")
+	end
+
+	-- Best drops last, cheapest first, so the biggest one closes the report. The best one gets a star.
+	local top = T:TopItems(run, ns.settings.reportTopN or 3)
+	if #top > 0 then
+		local pieces = {}
+		for i = #top, 1, -1 do
+			local r = top[i]
+			local qty = (r.qty or 1) > 1 and (" x" .. r.qty) or ""
+			pieces[#pieces + 1] = string.format("%s%s%s %s", i == 1 and "{rt1} " or "", r.link, qty, Gold(r.value))
+		end
+		Pack(lines, #top == 1 and "Best drop: " or "Best drops: ", pieces)
 	end
 	return lines
 end
@@ -123,7 +146,9 @@ function R:SendLines(lines, channelPref)
 	local channel = self:ResolveChannel(channelPref)
 	if channel == "SELF" then
 		for _, line in ipairs(lines) do
-			print(ns.PREFIX .. ": " .. (line:gsub("^%[DungeonLoot%] ", "")))
+			-- Raid icon codes only turn into icons in real chat; print them as textures.
+			line = line:gsub("^%[DungeonLoot%] ", ""):gsub("{rt(%d)}", "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_%1:0|t")
+			print(ns.PREFIX .. ": " .. line)
 		end
 		return
 	end

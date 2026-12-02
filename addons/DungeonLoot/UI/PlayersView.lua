@@ -40,6 +40,9 @@ local function CreateRow(list)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetText(ns.ClassColorName(p.name, p.class))
 		GameTooltip:AddDoubleLine("Items looted", ns.Money(p.items), 0.7, 0.7, 0.7, 1, 1, 1)
+		if (p.shared or 0) > 0 then
+			GameTooltip:AddDoubleLine("Disenchant share", ns.Money(p.shared), 0.7, 0.7, 0.7, 1, 1, 1)
+		end
 		local how
 		if p.you then how = "|cff8c94a3(yours)|r"
 		elseif p.coinExact then how = "|cff33d6c4(exact, from their DungeonLoot)|r"

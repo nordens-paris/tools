@@ -70,12 +70,15 @@ ns.defaults = {
 	staleDays = 7,             -- Auctionator data older than this is shown as stale
 	vendorMargin = 30,         -- use the AH price only when it is this many percent above vendor
 	priceSource = "TSM",       -- auction price for most items: TSM | AUCTIONATOR (falls back to the other)
-	suffixSource = "AUCTIONATOR", -- auction price for random-suffix gear ("of the Bear")
+	suffixSource = "TSM",      -- auction price for random-suffix gear ("of the Bear"); vendor without it
 	tsmSource = "dbmarket",    -- TSM price source key
-	deductCut = false,         -- take the auction house's 5% cut off auction prices
+	deductCut = true,          -- take the auction house's 5% cut off auction prices
+	deValue = false,           -- value gear at TSM's disenchant value when that is higher (an enchanter is along)
+	deSplit = true,            -- disenchanted gear belongs to the group: split its value evenly
 	itemRules = {},            -- [itemID] = { price = vendor|ah|custom|ignore, custom, alert = always|never }
 	rulesApplyHistory = true,  -- changing an item rule also re-values that item in saved runs
 	countPushed = true,        -- count "receives item" (containers, quest items) as loot
+	skipEnchantMats = true,    -- don't count shards, dust and essences (they come from disenchanting drops)
 	alertEnabled = true,
 	alertThreshold = 50000,    -- copper (5g)
 	alertSound = true,         -- epic loot sound for your own big drops
@@ -137,7 +140,15 @@ local function InitDB()
 	db.settings = db.settings or {}
 	-- v2: the vendor margin default went from 50% to 30%; move people still on the old default.
 	if (db.version or 1) < 2 and db.settings.vendorMargin == 50 then db.settings.vendorMargin = 30 end
-	db.version = 2
+	-- v3: random-suffix gear moved from Auctionator to TSM by default.
+	if (db.version or 1) < 3 and db.settings.suffixSource == "AUCTIONATOR" then db.settings.suffixSource = "TSM" end
+	-- v4: the auction house cut is taken off by default, and disenchanting results are no longer
+	-- loot (the Tracker removes them from saved runs once).
+	if (db.version or 1) < 4 then
+		if db.settings.deductCut == false then db.settings.deductCut = true end
+		if next(db.history or {}) or next(db.chars or {}) then db.cleanEnchantMats = true end
+	end
+	db.version = 4
 	ApplyDefaults(db.settings, ns.defaults)
 	for _, key in ipairs(OBSOLETE) do db.settings[key] = nil end
 	db.window = db.window or {}
@@ -224,7 +235,21 @@ function ns.SetSetting(key, value)
 		end
 	end
 	ns.settings[key] = value
+	ns:Fire("SETTING_CHANGED", key)
 	ns:Fire("SETTINGS_CHANGED")
+end
+
+-- Disenchant value on or off, from the slash command and the window menus.
+function ns.ToggleDisenchant()
+	local on = not ns.settings.deValue
+	if on and not (ns.Pricing and ns.Pricing:HasTSM()) then
+		ns.Print("disenchant values come from TSM, which is not installed.")
+		return
+	end
+	ns.SetSetting("deValue", on)
+	ns.Print(on and ("disenchant value |cff4dd973on|r: gear is worth its TSM disenchant value when that is higher"
+		.. (ns.settings.deSplit and ", split evenly over the group." or "."))
+		or "disenchant value |cffff6060off|r.")
 end
 
 function ns.Print(...)
@@ -251,6 +276,8 @@ local function Help()
 	print("  |cff33d6c4/dl start|r | |cff33d6c4stop|r | |cff33d6c4new|r - control the run")
 	print("  |cff33d6c4/dl report|r [party|say|guild|self] - post the run")
 	print("  |cff33d6c4/dl reprice|r - revalue the current run with fresh auction data")
+	print("  |cff33d6c4/dl prices|r - how old the TSM and Auctionator data is")
+	print("  |cff33d6c4/dl de|r - disenchant value on or off (an enchanter is in the group)")
 	print("  |cff33d6c4/dl mini|r - toggle the mini window")
 	print("  |cff33d6c4/dl options|r - open settings")
 	print("  |cff33d6c4/dl test|r - inject sample loot to try the addon out")
@@ -274,6 +301,9 @@ local commands = {
 	split = function() ns.Tracker:Split() end,
 	report = function(arg) ns.Report:Send(ns.MainFrame:GetViewedRun() or ns.Tracker:GetRun(), arg ~= "" and arg:upper() or nil) end,
 	reprice = function() ns.Tracker:Reprice(ns.MainFrame:GetViewedRun() or ns.Tracker:GetRun()) end,
+	prices = function() ns.Pricing:PrintDataAges() end,
+	de = function() ns.ToggleDisenchant() end,
+	disenchant = function() ns.ToggleDisenchant() end,
 	options = function() ns.Options:Open() end,
 	config = function() ns.Options:Open() end,
 	mini = function()

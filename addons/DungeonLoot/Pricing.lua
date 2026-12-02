@@ -2,6 +2,7 @@
 -- BoP / quest items and greys are worth their vendor price. Everything a player could sell on the
 -- auction house (BoE, BoU and, by default, unbound trade goods) is worth its auction price when
 -- that is clearly above vendor. The auction price comes from TSM or Auctionator (see AuctionValue).
+-- Optionally, gear is worth its TSM disenchant value when that is higher still (see Evaluate).
 local _, ns = ...
 local P = ns:NewModule("Pricing")
 
@@ -100,13 +101,18 @@ function P:AuctionPrice(link, itemID)
 	return price, age, hasAge
 end
 
--- Auction price from the source the settings pick for this item, falling back to the other
--- addon when the preferred one is missing or has no price.
+-- Auction price from the source the settings pick for this item. Most items fall back to the
+-- other addon when the preferred one is missing or has no price. Random-suffix gear only uses its
+-- own source: without it the item is valued at vendor price.
 -- Returns price, age, hasAge, from ("TSM" | "AUCTIONATOR"); age is only known for Auctionator.
 function P:AuctionValue(link, itemID)
 	local s = ns.settings
-	local want = P.IsSuffixItem(link) and (s.suffixSource or "AUCTIONATOR") or (s.priceSource or "TSM")
-	local order = want == "TSM" and { "TSM", "AUCTIONATOR" } or { "AUCTIONATOR", "TSM" }
+	local order
+	if P.IsSuffixItem(link) then
+		order = { s.suffixSource == "AUCTIONATOR" and "AUCTIONATOR" or "TSM" }
+	else
+		order = (s.priceSource or "TSM") == "TSM" and { "TSM", "AUCTIONATOR" } or { "AUCTIONATOR", "TSM" }
+	end
 	for _, src in ipairs(order) do
 		if src == "TSM" then
 			local price = self:TSMPrice(link)
@@ -119,6 +125,119 @@ function P:AuctionValue(link, itemID)
 	return nil
 end
 
+-- Gear that an enchanter can disenchant: green, blue and purple weapons and armor.
+local DISENCHANTABLE = { [2] = true, [4] = true }
+function P.CanDisenchant(info)
+	return info and DISENCHANTABLE[info.classID] and info.quality >= 2 and info.quality <= 4 or false
+end
+
+-- Enchanting materials: dust, essences, shards and Nexus Crystals. They come from disenchanting
+-- (the enchanter "receives loot" just like from a mob), so the gear was already counted once.
+local ENCHANT_MATS = {
+	[10940] = true, [11083] = true, [11137] = true, [11176] = true, [16204] = true, -- dust
+	[10938] = true, [10939] = true, [10998] = true, [11082] = true, [11134] = true, -- essences
+	[11135] = true, [11174] = true, [11175] = true, [16202] = true, [16203] = true,
+	[10978] = true, [11084] = true, [11138] = true, [11139] = true, [11177] = true, -- shards
+	[11178] = true, [14343] = true, [14344] = true, [20725] = true,                 -- + Nexus Crystal
+}
+local TRADEGOODS, ENCHANTING = 7, 12
+
+function P.IsEnchantMat(link)
+	local id = P.ItemID(link)
+	if not id then return false end
+	if ENCHANT_MATS[id] then return true end
+	local _, _, _, _, _, classID, subclassID = GetItemInfoInstant(id)
+	return classID == TRADEGOODS and subclassID == ENCHANTING
+end
+
+-- TSM's disenchant value (its "Destroy" price: the mats you'd get, at their market value), or nil.
+function P:DisenchantValue(info)
+	local api = TSM()
+	if not (api and info and info.id and P.CanDisenchant(info)) then return nil end
+	local okStr, itemString = pcall(api.ToItemString, "item:" .. info.id)
+	if not (okStr and itemString) then return nil end
+	local ok, value = pcall(api.GetCustomPriceValue, "Destroy", itemString)
+	if ok and type(value) == "number" and value > 0 then return math.floor(value) end
+	return nil
+end
+
+-------------------------------------------------------------------------------
+-- How old the price data is
+-------------------------------------------------------------------------------
+
+-- TSM keeps no public "last updated" for its AuctionDB, but its app data passes through
+-- TSM_APPHELPER_LOAD_DATA when TradeSkillMaster_AppHelper loads, and each block starts with the
+-- time it was downloaded. DungeonLoot loads after TSM (OptionalDeps) and before the AppHelper, so
+-- the hook is in place in time.
+local tsmTimes = {} -- realm ("PvP-Alliance") -> newest download time of its auction data
+if type(TSM_APPHELPER_LOAD_DATA) == "function" and hooksecurefunc then
+	hooksecurefunc("TSM_APPHELPER_LOAD_DATA", function(tag, realm, data)
+		if type(tag) ~= "string" or type(realm) ~= "string" or type(data) ~= "string" then return end
+		if not tag:find("^AUCTIONDB_") or tag:find("REGION") or tag:find("HISTORICAL") then return end
+		local t = tonumber(data:sub(1, 80):match("downloadTime=(%d+)"))
+		if t and t > (tsmTimes[realm] or 0) then tsmTimes[realm] = t end
+	end)
+end
+
+-- When TSM's realm auction data was made, or nil when unknown.
+function P:TSMDataTime()
+	if not TSM() then return nil end
+	local faction = UnitFactionGroup and UnitFactionGroup("player")
+	local best, any
+	for realm, t in pairs(tsmTimes) do
+		if faction and realm:sub(-#faction - 1) == "-" .. faction then best = math.max(best or 0, t) end
+		any = math.max(any or 0, t)
+	end
+	return best or any
+end
+
+-- Auctionator's newest complete scan, or nil. It has two kinds, and both record the lowest price of
+-- every item: the scan it runs when you open the auction house (or press Scan), and the heavier
+-- "Full Scan" button (every single listing, at most once per 15 minutes).
+function P:AuctionatorScanTime()
+	if not API() then return nil end
+	local s = (Auctionator and Auctionator.SavedState) or AUCTIONATOR_SAVEDVARS
+	if type(s) ~= "table" then return nil end
+	local t = math.max(tonumber(s.TimeOfLastGetAllScan) or 0, tonumber(s.TimeOfLastReplicateScan) or 0,
+		tonumber(s.TimeOfLastBrowseScan) or 0)
+	return t > 0 and t or nil
+end
+
+-- "3h ago", colored green under a day, yellow under three days, red after that.
+function P.AgeText(t)
+	if not t then return "|cff8c94a3unknown|r" end
+	local age = math.max(0, time() - t)
+	local color = age < 86400 and "4dd973" or age < 3 * 86400 and "e6b450" or "ff6060"
+	return string.format("|cff%s%s ago|r", color, ns.DurationShort(age))
+end
+
+-- Adds a line per installed price addon with the age of its data.
+function P:FillDataTooltip(tt, header)
+	if header then tt:AddLine(header, 0.2, 0.84, 0.77) end
+	if TSM() then
+		tt:AddDoubleLine("  TSM data", P.AgeText(self:TSMDataTime()), 0.7, 0.7, 0.7)
+	end
+	if API() then
+		local t = self:AuctionatorScanTime()
+		tt:AddDoubleLine("  Auctionator scan", t and P.AgeText(t) or "|cff8c94a3never|r", 0.7, 0.7, 0.7)
+	end
+	if not TSM() and not API() then
+		tt:AddLine("  TSM and Auctionator not found: vendor prices only.", 0.9, 0.7, 0.3)
+	end
+end
+
+-- The same as chat lines, for /dl prices.
+function P:PrintDataAges()
+	local parts = {}
+	if TSM() then parts[#parts + 1] = "TSM data " .. P.AgeText(self:TSMDataTime()) end
+	if API() then
+		local t = self:AuctionatorScanTime()
+		parts[#parts + 1] = "Auctionator scan " .. (t and P.AgeText(t) or "never")
+	end
+	ns.Print(#parts > 0 and ("price data: " .. table.concat(parts, ", ") .. ".")
+		or "TSM and Auctionator not found, everything is valued at vendor price.")
+end
+
 function P:IsTradeable(info)
 	if info.quality == 0 then return false end
 	if info.bind == BIND_PICKUP or info.bind == BIND_QUEST then return false end
@@ -127,7 +246,8 @@ function P:IsTradeable(info)
 end
 
 -- Values one unit of an item. Returns nil if item info is not available yet.
--- result = { unit, source ("ah"|"vendor"), vendor, ah, age, stale, noAH, tradeable, quality, bind, name, icon, id }
+-- result = { unit, source ("ah"|"vendor"|"de"|"custom"|"ignored"), vendor, ah, de, age, stale, noAH,
+--            tradeable, quality, bind, name, icon, id }
 function P:Evaluate(link)
 	local info = self:Info(link)
 	if not info then return nil end
@@ -163,6 +283,17 @@ function P:Evaluate(link)
 			elseif ah > info.sell then
 				r.closeToVendor = true
 			end
+		end
+	end
+	-- With an enchanter in the group, gear can be worth more as disenchanting mats. Takes the
+	-- same vendor margin as auction prices, and only wins when it beats the auction price too.
+	-- An item rule ("always vendor", "always auction") keeps its own price.
+	if ns.settings.deValue and not (rule and rule.price) then
+		local de = self:DisenchantValue(info)
+		if de and ns.settings.deductCut then de = math.floor(de * (1 - AH_CUT)) end
+		r.de = de
+		if de and de > r.unit and de > info.sell * (1 + (ns.settings.vendorMargin or 0) / 100) then
+			r.unit, r.source, r.closeToVendor, r.stale = de, "de", nil, nil
 		end
 	end
 	return r
