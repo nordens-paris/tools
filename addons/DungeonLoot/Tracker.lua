@@ -118,6 +118,15 @@ end
 
 local RESET_PTN = ToPattern(INSTANCE_RESET_SUCCESS)
 
+-- "The Deadmines" vs "Deadmines": instance names are compared loosely.
+local function SameName(a, b)
+	if not a or not b then return false end
+	if a == b then return true end
+	local function norm(s) return (s:lower():gsub("^the ", ""):gsub("[^%a]", "")) end
+	a, b = norm(a), norm(b)
+	return a ~= "" and b ~= "" and (a == b or a:find(b, 1, true) ~= nil or b:find(a, 1, true) ~= nil)
+end
+
 -------------------------------------------------------------------------------
 -- Records and totals
 -------------------------------------------------------------------------------
@@ -132,6 +141,9 @@ function T:ValueRecord(rec)
 	rec.unit, rec.src = r.unit, r.source
 	rec.value = r.unit * (rec.qty or 1)
 	rec.vendor, rec.ah, rec.age, rec.ahFrom = r.vendor, r.ah, r.age, r.ahFrom
+	rec.de = r.de
+	-- Gear the enchanter takes to disenchant is the group's: its value is split evenly.
+	rec.shared = (r.source == "de" and ns.settings.deSplit) or nil
 	rec.stale = r.stale or nil
 	rec.noAH = r.noAH or nil
 	rec.closeToVendor = r.closeToVendor or nil
@@ -167,8 +179,9 @@ function T:Duration(run)
 end
 
 -- Items are everything anyone in the group looted; coin is your own share, groupCoin the whole group's.
+-- shared is the disenchant value split evenly over the group (in items too, but not in anyone's loot).
 function T:Totals(run)
-	local t = { items = 0, trash = 0, coin = run and run.coin or 0, groupCoin = 0, count = 0, mine = 0, byWho = {}, countBy = {}, players = {}, pending = 0, ah = 0, vendor = 0 }
+	local t = { items = 0, trash = 0, coin = run and run.coin or 0, groupCoin = 0, count = 0, mine = 0, byWho = {}, countBy = {}, players = {}, pending = 0, ah = 0, vendor = 0, de = 0, shared = 0 }
 	if not run then
 		t.total, t.duration = 0, 0
 		return t
@@ -181,13 +194,16 @@ function T:Totals(run)
 		else
 			t.items = t.items + v
 		end
-		if r.src == "ah" then t.ah = t.ah + v else t.vendor = t.vendor + v end
+		if r.src == "ah" then t.ah = t.ah + v
+		elseif r.src == "de" then t.de = t.de + v
+		else t.vendor = t.vendor + v end
+		if r.shared then t.shared = t.shared + v end
 		if not r.ignored then t.count = t.count + (r.qty or 1) end
 		if r.who and not r.ignored then
-			t.byWho[r.who] = (t.byWho[r.who] or 0) + v
+			t.byWho[r.who] = (t.byWho[r.who] or 0) + (r.shared and 0 or v)
 			t.countBy[r.who] = (t.countBy[r.who] or 0) + (r.qty or 1)
 		end
-		if r.who == run.char then t.mine = t.mine + v end
+		if r.who == run.char and not r.shared then t.mine = t.mine + v end
 	end
 	t.mine = t.mine + t.coin
 
@@ -249,8 +265,11 @@ function T:Totals(run)
 		t.estimated = true
 	end
 	t.total = t.items + t.trash + t.groupCoin
+	t.sharedEach = t.shared / t.groupSize
+	t.mine = t.mine + t.sharedEach
 	for _, p in ipairs(t.players) do
-		p.total = p.items + p.coin
+		p.shared = t.sharedEach
+		p.total = p.items + p.coin + p.shared
 		p.you = p.key == youKey
 	end
 	for name, value in pairs(t.byWho) do
@@ -351,12 +370,12 @@ function T:UpdatePresence(run)
 	if n > (run.peak or 0) then run.peak = n end
 end
 
-function T:NewRun(name, mapID, difficulty, instanceType, manual)
+function T:NewRun(name, mapID, difficulty, instanceType, manual, startTime)
 	local _, class = UnitClass("player")
 	local run = {
 		id = string.format("%d-%04d", time(), math.random(0, 9999)),
 		instance = name or "Manual run", mapID = mapID, difficulty = difficulty, instanceType = instanceType,
-		startTime = time(), lastSeen = time(), state = "active", manual = manual or nil,
+		startTime = startTime or time(), lastSeen = time(), state = "active", manual = manual or nil,
 		char = PlayerName(), realm = GetRealmName(), class = class,
 		items = {}, coin = 0, party = {}, namesShort = true,
 		presence = true, present = {}, peak = 1, coinBy = {}, syncCoin = {}, addonUsers = {},
@@ -505,6 +524,13 @@ function T:CheckZone()
 	local name, instanceType, difficultyName, mapID, maxPlayers, zone = InstanceInfo()
 	local tracked = IsTracked(instanceType, maxPlayers)
 	local run = self:GetRun()
+	-- When you zoned in: a reset spotted later from creature GUIDs still dates the new copy (and its
+	-- instance cap slot) from the moment you entered it.
+	if tracked then
+		if self.insideMap ~= mapID then self.insideMap, self.enteredAt = mapID, time() end
+	else
+		self.insideMap = nil
+	end
 	if tracked then
 		if run then
 			if run.mapID == mapID then
@@ -570,14 +596,17 @@ local function CheckUnit(unit)
 	end
 	if seen.count >= RESET_CONFIRMATIONS then
 		local wasManual = run.manual
+		local leftAt = run.lastPausedAt
 		-- The old copy was really over when we last left it, not now.
-		if run.lastPausedAt then
-			run.state, run.pausedAt = "paused", run.lastPausedAt
+		if leftAt then
+			run.state, run.pausedAt = "paused", leftAt
 		end
 		T:Finish("reset")
 		if ns.settings.autoTrack or wasManual then
 			local name, instanceType, difficultyName, instanceMap, _, zone = InstanceInfo()
-			local fresh = T:NewRun(name, instanceMap, difficultyName, instanceType, false)
+			local enteredAt = T.insideMap == instanceMap and T.enteredAt or nil
+			if enteredAt and leftAt and enteredAt < leftAt then enteredAt = nil end
+			local fresh = T:NewRun(name, instanceMap, difficultyName, instanceType, false, enteredAt)
 			fresh.shard, fresh.zone = zoneUID, zone
 			ns.Cap:SetShard(fresh, zoneUID)
 			ns.Print("this is a fresh copy of the dungeon (it was reset), started a new run.")
@@ -613,6 +642,21 @@ function T:Reprice(run, quiet)
 		ns.Print(string.format("repriced %d items%s.", done, waiting > 0 and string.format(" (%d still loading)", waiting) or ""))
 	end
 end
+
+-- Turning the disenchant value on or off applies to the whole live run (the enchanter was there all
+-- along), so its gear is valued again. Other items keep the price they had when they dropped.
+function T:ApplyDisenchantSetting()
+	local run = self:GetRun()
+	if not run or run.test then return end
+	for _, rec in ipairs(run.items) do
+		if rec.q and rec.q >= 2 and rec.q <= 4 and P.CanDisenchant(P:Info(rec.link)) then self:ValueRecord(rec) end
+	end
+	ns:Fire("RUN_UPDATED", run)
+end
+
+ns:On("SETTING_CHANGED", function(key)
+	if key == "deValue" or key == "deSplit" then T:ApplyDisenchantSetting() end
+end)
 
 -- Re-values only the records of one item (after its item rule changed), keeping every other
 -- price as it was. allHistory also updates saved runs.
@@ -653,6 +697,8 @@ ns:RegisterEvent("CHAT_MSG_LOOT", function(_, msg, ...)
 	local who, link, qty, pushed = T:ParseLoot(msg)
 	if not who then return end
 	if pushed and not ns.settings.countPushed then return end
+	-- Shards and dust from disenchanting a drop: the drop itself was already counted.
+	if ns.settings.skipEnchantMats and P.IsEnchantMat(link) then return end
 	-- "You receive item" also fires for things bought from a vendor (BRD has a few).
 	if pushed and T.merchantOpen and who == PlayerName() then return end
 	run.lastSeen = time()
@@ -699,9 +745,16 @@ ns:RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg)
 	if not RESET_PTN or type(msg) ~= "string" or not ns.canaccess(msg) then return end
 	local name = msg:match(RESET_PTN)
 	local run = T:GetRun()
-	if name and run and (run.zone == name or run.instance == name) and run.state == "paused" then
-		T:Finish("reset")
+	if not name or not run or not run.mapID or run.test then return end
+	if not (SameName(run.zone, name) or SameName(run.instance, name)) then return end
+	if run.state == "active" then
+		-- Reset right after zoning out, before the run noticed you left: you can't reset a copy
+		-- you're standing in, so if you're not in it, it's over.
+		local _, _, _, mapID = InstanceInfo()
+		if IsInInstance() and mapID == run.mapID then return end
+		T:Pause()
 	end
+	if run.state == "paused" then T:Finish("reset") end
 end)
 
 ns:RegisterEvent("PLAYER_ENTERING_WORLD", function()
@@ -723,7 +776,33 @@ ns:RegisterEvent("PLAYER_LOGOUT", function()
 	if run and run.state == "active" then run.lastSeen = time() end
 end)
 
+-- Takes disenchanting results (shards, dust, essences) out of a run. Returns how many records went.
+function T:RemoveEnchantMats(run)
+	if not run or not run.items then return 0 end
+	local removed = 0
+	for i = #run.items, 1, -1 do
+		if P.IsEnchantMat(run.items[i].link) then
+			table.remove(run.items, i)
+			removed = removed + 1
+		end
+	end
+	return removed
+end
+
 function T:OnLogin()
+	-- Runs saved before 1.1.0 counted disenchanting results as loot; clean them out once.
+	if ns.db.cleanEnchantMats then
+		ns.db.cleanEnchantMats = nil
+		if ns.settings.skipEnchantMats then
+			local removed = 0
+			for _, saved in ipairs(ns.db.history) do removed = removed + self:RemoveEnchantMats(saved) end
+			for _, c in pairs(ns.db.chars) do removed = removed + self:RemoveEnchantMats(c.current) end
+			if removed > 0 then
+				ns.Print(string.format("removed %d disenchanting result%s (shards, dust, essences) from your saved runs.",
+					removed, removed == 1 and "" or "s"))
+			end
+		end
+	end
 	-- Values that were still loading when the UI was last reloaded.
 	local run = self:GetRun()
 	self:NormalizeNames(run)

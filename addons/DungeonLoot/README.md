@@ -1,6 +1,6 @@
 # DungeonLoot (addon)
 
-**Version 1.0.0**
+**Version 1.1.0**
 
 Registrerer alt, der dropper i en dungeon, for hele gruppen. Regner ud, hvad runnet var værd, og viser, hvad du og hver spiller tjente. Resultatet kan postes i party-chatten med ét klik.
 
@@ -28,7 +28,7 @@ Registrerer alt, der dropper i en dungeon, for hele gruppen. Regner ud, hvad run
 
 ### 1. Hent addon'et
 
-**Den nemme vej:** hent `DungeonLoot-1.0.0.zip` fra den nyeste [DungeonLoot-release](https://github.com/nordens-paris/tools/releases?q=dungeon-loot&expanded=true).
+**Den nemme vej:** hent `DungeonLoot-1.1.0.zip` fra den nyeste [DungeonLoot-release](https://github.com/nordens-paris/tools/releases?q=dungeon-loot&expanded=true).
 
 **Direkte fra koden** (hvis der ikke er en release endnu):
 1. Gå til forsiden af [repoet](https://github.com/nordens-paris/tools) og tryk **Code → Download ZIP**.
@@ -41,13 +41,13 @@ Registrerer alt, der dropper i en dungeon, for hele gruppen. Regner ud, hvad run
    (Kan du ikke finde den: åbn Battle.net, vælg WoW Forever, tryk på tandhjulet ved **Play** og vælg **Show in Explorer**.)
 2. Kopiér mappen `DungeonLoot` ind i `AddOns`, så stien bliver:
    `...\Interface\AddOns\DungeonLoot\DungeonLoot.toc`
-   Mappen må ikke ligge et niveau for dybt, fx `AddOns\DungeonLoot-1.0.0\DungeonLoot\`. Så finder spillet den ikke.
+   Mappen må ikke ligge et niveau for dybt, fx `AddOns\DungeonLoot-1.1.0\DungeonLoot\`. Så finder spillet den ikke.
 
 ### 3. Start spillet
 
 1. Genstart spillet, eller skriv `/reload`, hvis du allerede er logget ind.
 2. Tjek på character select under **AddOns**, at **DungeonLoot** er slået til.
-3. Når du logger ind, står der `DungeonLoot: v1.0.0 installed.` i chatten.
+3. Når du logger ind, står der `DungeonLoot: v1.1.0 installed.` i chatten.
 
 `## Interface: 16001` passer til WoW Forever. Viser addon'et sig som "out of date", så slå **Load out of date AddOns** til, eller ret tallet i `DungeonLoot.toc` til det, `/dump select(4, GetBuildInfo())` viser.
 
@@ -61,7 +61,7 @@ Slet den gamle `DungeonLoot`-mappe i `AddOns` og kopiér den nye ind. Dine runs 
 
 - Gå ind i en dungeon. Et run starter af sig selv og registrerer loot for alle i gruppen.
 - `/dl` åbner vinduet. Det samme gør minimap-knappen.
-- **Report** poster runnet i gruppens chat. Højreklik på **Report** for at vælge kanal.
+- **Report** poster runnet i gruppens chat. Højreklik på **Report** for at vælge kanal. Rapporten starter med totalen og hver spillers andel, så hvem der lootede hvad, og slutter med de bedste drops (det største sidst, med en stjerne).
 - `/dl test` lægger eksempel-loot ind, så du kan prøve det hele uden for en dungeon.
 - Indstillinger ligger under **Options → AddOns → DungeonLoot**.
 
@@ -76,10 +76,18 @@ Et run **pauser**, når du går ud (død og run-back, en tur til vendor), og for
 | Bind on Equip / Bind on Use | auktionspris, hvis den er tydeligt over vendor-prisen, ellers vendor-pris |
 | Trade goods uden binding (cloth, ore, herbs, recipes ...) | som BoE (kan slås fra) |
 
-- **Auktionspris:** TSM market value som standard. Random-suffix-gear ("... of the Bear") bruger Auctionator, fordi TSM giver alle suffixes samme pris som det billigste. Har den valgte addon ingen pris, bruges den anden.
-- **Vendor først:** auktionsprisen bruges kun, når den er mere end 30 % over vendor-prisen. Du kan også trække auktionshusets 5 % fra.
+- **Auktionspris:** TSM market value som standard. Har den valgte addon ingen pris, bruges den anden.
+- **Random-suffix-gear** ("... of the Bear") har sin egen indstilling, TSM som standard. Den bruger kun den kilde: uden TSM (eller en TSM-pris) regnes itemet til vendor-pris.
+- **Vendor først:** auktionsprisen bruges kun, når den er mere end 30 % over vendor-prisen. Auktionshusets 5 % trækkes fra som standard (kan slås fra).
 - **Coin:** hver delt coin-andel krediteres alle i gruppen, der var tæt på dig, da den droppede. Bruger de også DungeonLoot, sender de deres præcise coin.
 - Værdien låses, når itemet dropper. **Reprice** regner et run om med de nuværende priser.
+- **Prisdata:** hold musen over **Reprice**, minimap-knappen eller et item for at se, hvor gamle TSM-data og den seneste Auctionator-scan er, eller skriv `/dl prices`. Under en dag er grøn, under tre dage gul, ældre rød. Auctionators almindelige scan (når du åbner auktionshuset) og dens **Full Scan** giver de samme priser, så begge tæller.
+- **Disenchant-resultater:** shards, dust og essences tælles ikke med. I en dungeon kommer de fra nogen, der disenchanter et drop, som allerede er talt med (kan slås fra).
+
+**Disenchanting:** er der en enchanter med i gruppen, så slå **Use disenchant value** til (Options, menuen i vinduet eller `/dl de`). Kræver TSM.
+- Grønne, blå og lilla våben og armor regnes til TSM's disenchant-værdi, når den slår både vendor- og auktionsprisen (med samme vendor-margin). De får et lilla **DE**-mærke.
+- Det gear går til enchanteren som mats, så værdien bliver som standard **delt ligeligt i gruppen**, uanset hvem der lootede det. Det tæller med i alles andel i stedet for i lootet hos den, der fik det.
+- Slår du det til eller fra, regnes gearet i det aktuelle run om.
 
 **Item-regler:** højreklik på et item i Run-fanen (eller `/dl rules`) for at sætte en fast regel for det: altid vendor, altid auktion, en fast pris, ignorér (tæller som 0), eller altid/aldrig alert.
 
@@ -116,6 +124,8 @@ Et run **pauser**, når du går ud (død og run-back, en tur til vendor), og for
 | `/dl start`, `/dl stop`, `/dl new` | starter, stopper eller deler et run |
 | `/dl report [party\|raid\|say\|guild\|self]` | poster det viste run i chatten |
 | `/dl reprice` | regner det viste run om med de nuværende priser |
+| `/dl prices` | hvor gamle TSM-data og den seneste Auctionator-scan er |
+| `/dl de` | disenchant-værdi til og fra |
 | `/dl mini` | minivinduet til og fra |
 | `/dl rules` | item-regler |
 | `/dl cap` | instances brugt den sidste time (`/dl cap reset` nulstiller tælleren) |

@@ -36,6 +36,7 @@ function W.Button(parent, text, width, height, accent)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:SetText(self.tooltip, 1, 1, 1, 1, true)
 			if self.tooltipSub then GameTooltip:AddLine(self.tooltipSub, nil, nil, nil, true) end
+			if self.tooltipFill then self.tooltipFill(GameTooltip) end
 			GameTooltip:Show()
 		end
 	end)

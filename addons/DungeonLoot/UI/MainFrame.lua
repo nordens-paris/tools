@@ -128,6 +128,7 @@ function MF:Build()
 			{ text = "DungeonLoot", isTitle = true },
 			{ text = "Options", func = function() ns.Options:Open() end },
 			{ text = "Item rules", func = function() self:ShowRules() end },
+			{ text = "Disenchant value (enchanter in group)", checked = ns.settings.deValue, func = function() ns.ToggleDisenchant() end },
 			{ text = ns.Alerts.unlocked and "Lock alert position" or "Move alerts", func = function() ns.Alerts:SetUnlocked(not ns.Alerts.unlocked) end },
 			{ text = ns.settings.locked and "Unlock window" or "Lock window", func = function() ns.SetSetting("locked", not ns.settings.locked) end },
 			{ text = "Reset window size", func = function()
@@ -289,6 +290,10 @@ function MF:Build()
 	local reprice = W.Button(footer, "Reprice", 68, 22)
 	reprice:SetPoint("LEFT", split, "RIGHT", 6, 0)
 	reprice.tooltip = "Revalue every item with the current TSM / Auctionator data"
+	reprice.tooltipFill = function(tt)
+		tt:AddLine(" ")
+		ns.Pricing:FillDataTooltip(tt, "Price data")
+	end
 	reprice:SetScript("OnClick", function()
 		ns.Tracker:Reprice((self:DisplayedRun()))
 	end)
@@ -370,7 +375,7 @@ function MF:RefreshHeader()
 		h.sub:SetText(ns.settings.autoTrack and "Waiting for a dungeon..." or "Auto-tracking is off")
 		h.total:SetText(ns.Money(0, true))
 		h.totalLabel:SetText("TOTAL VALUE")
-		h.summary:SetText(ns.Pricing:HasAnyAH() and "" or "|cffe6b450TSM and Auctionator not found: everything is valued at vendor price.|r")
+		h.summary:SetText(ns.Pricing:HasAnyAH() and self:PriceDataText() or "|cffe6b450TSM and Auctionator not found: everything is valued at vendor price.|r")
 		return
 	end
 	local t = ns.Tracker:Totals(run)
@@ -396,12 +401,25 @@ function MF:RefreshHeader()
 	-- Kept short so it fits the default width: the drop count lives in the line above.
 	local sep = "  |cff5c6170|||r  "
 	local parts = { "Items " .. ns.Money(t.items, true) }
+	if t.shared > 0 then parts[#parts + 1] = Theme.Colorize("DE", C.de) .. " " .. ns.Money(t.shared, true) end
 	if t.trash > 0 then parts[#parts + 1] = "Trash " .. ns.Money(t.trash, true) end
 	if t.groupCoin > 0 then parts[#parts + 1] = "Coin " .. ns.Money(t.groupCoin, true) end
 	if t.gph then parts[#parts + 1] = ns.Money(t.gph, true) .. "|cff8c94a3/h|r" end
 	if t.gphEach then parts[#parts + 1] = ns.Money(t.gphEach, true) .. "|cff8c94a3/h each|r" end
 	if t.pending > 0 then parts[#parts + 1] = string.format("|cffe6b450%d loading|r", t.pending) end
 	h.summary:SetText(table.concat(parts, sep))
+end
+
+-- "Prices: TSM 3h ago  Auctionator 2d ago", for the header while no run is shown.
+function MF:PriceDataText()
+	local P, parts = ns.Pricing, {}
+	if P:HasTSM() then parts[#parts + 1] = "TSM " .. P.AgeText(P:TSMDataTime()) end
+	if P:HasAuctionator() then
+		local t = P:AuctionatorScanTime()
+		parts[#parts + 1] = "Auctionator " .. (t and P.AgeText(t) or "|cff8c94a3no scan yet|r")
+	end
+	if ns.settings.deValue then parts[#parts + 1] = Theme.Colorize("disenchant value on", C.de) end
+	return "|cff8c94a3Prices:|r " .. table.concat(parts, "   ")
 end
 
 function MF:RefreshFooter()

@@ -22,6 +22,7 @@ Theme.colors = {
 	finished = { 0.55, 0.58, 0.64, 1 },
 	ah       = { 0.40, 0.75, 1.00, 1 },
 	vendor   = { 0.80, 0.70, 0.50, 1 },
+	de       = { 0.78, 0.55, 1.00, 1 }, -- disenchant value
 }
 
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"

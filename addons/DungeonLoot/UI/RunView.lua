@@ -21,6 +21,7 @@ local function ShowTooltip(row)
 	if not e.pending then
 		if e.qty > 1 then GameTooltip:AddDoubleLine("Per item", ns.Money(rec.unit or 0), 0.7, 0.7, 0.7, 1, 1, 1) end
 		local srcText = rec.src == "ah" and Theme.Colorize("Auction house", C.ah)
+			or rec.src == "de" and Theme.Colorize(rec.shared and "Disenchant (split)" or "Disenchant", C.de)
 			or rec.src == "custom" and Theme.Colorize("Fixed price (item rule)", C.accent)
 			or rec.src == "ignored" and "|cffff6060Ignored (item rule)|r"
 			or Theme.Colorize("Vendor", C.vendor)
@@ -40,6 +41,21 @@ local function ShowTooltip(row)
 			if rec.closeToVendor then
 				GameTooltip:AddLine("Auction price is too close to vendor, so vendor is used.", 0.55, 0.58, 0.64, true)
 			end
+		end
+		if rec.de then
+			GameTooltip:AddDoubleLine("Disenchant value", "|cff8c94a3TSM|r  " .. ns.Money(rec.de), 0.7, 0.7, 0.7, 1, 1, 1)
+		end
+		if rec.shared then
+			local t = RV.run and ns.Tracker:Totals(RV.run)
+			GameTooltip:AddLine(string.format("Goes to the enchanter for mats, so the value is split evenly%s.",
+				t and t.groupSize > 1 and string.format(": %s each", ns.Money(e.value / t.groupSize, true)) or ""), 0.55, 0.58, 0.64, true)
+		end
+		-- How old the data behind this price is.
+		if rec.src == "de" or rec.ahFrom == "TSM" then
+			GameTooltip:AddDoubleLine("TSM data", ns.Pricing.AgeText(ns.Pricing:TSMDataTime()), 0.7, 0.7, 0.7)
+		elseif rec.ahFrom == "AUCTIONATOR" then
+			local scan = ns.Pricing:AuctionatorScanTime()
+			GameTooltip:AddDoubleLine("Auctionator scan", scan and ns.Pricing.AgeText(scan) or "|cff8c94a3never|r", 0.7, 0.7, 0.7)
 		end
 		local bind = ns.Pricing.BIND_LABEL[rec.bind or 0] or "?"
 		GameTooltip:AddDoubleLine("Binding", bind, 0.7, 0.7, 0.7, 1, 1, 1)
@@ -105,6 +121,8 @@ local function UpdateRow(row, e, index)
 		row.value:SetAlpha(rec.stale and 0.6 or 1)
 		if rec.src == "ah" then
 			row.badge:SetText(Theme.Colorize("AH", C.ah))
+		elseif rec.src == "de" then
+			row.badge:SetText(Theme.Colorize("DE", C.de))
 		elseif rec.src == "custom" then
 			row.badge:SetText(Theme.Colorize("SET", C.accent))
 		elseif rec.ignored then
