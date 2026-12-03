@@ -149,6 +149,25 @@ function deletePlayer(pid, text) {
   if (S.db) enqueueTracked({ kind: 'player', id: pid, op: 'delete' }, () => S.db.doc('players/' + pid).delete());
   record([{ p: 'p/' + pid, b: old, a: null }], text || `Deleted ${name}`);
 }
+// Deleting from the Players tab also takes the player out of draft weeks' rosters; final weeks keep their history.
+function removePlayer(pid) {
+  const name = charOf(pid);
+  let n = 0;
+  logged(`Deleted ${name}`, () => {
+    deletePlayer(pid);
+    for (const old of Object.values(S.weeks)) {
+      if (!old || old.status === 'final' || !old.raids) continue;
+      const w = clone(old);
+      const hit = Object.keys(w.raids).filter(rid => w.raids[rid] && (w.raids[rid].roster || []).some(e => e.p === pid));
+      for (const rid of hit) {
+        const raid = w.raids[rid];
+        w.raids[rid] = { ...raid, roster: raid.roster.filter(e => e.p !== pid), groups: (raid.groups || []).map(g => g.filter(p => p !== pid)) };
+      }
+      if (hit.length) { n += hit.length; commitRaids(w, null, `Took ${name} out of ${weekName(w.id)}`); }
+    }
+  });
+  toast(n ? `Deleted ${name} and took them out of ${n} roster${n > 1 ? 's' : ''}. Re-optimize to fill the spot.` : `Deleted ${name}.`, { act: 'undo', label: 'Undo' });
+}
 let settingsTimer;
 // A patch that clears a field, which a merge cannot do.
 const clearsField = v => v === null || (isObj(v) && Object.values(v).some(clearsField));
@@ -2496,7 +2515,7 @@ document.addEventListener('click', e => {
     case 'att-from-plan': if (guard()) recordFromPlan(el.dataset.rid); break;
     case 'sel-move': if (S.sel && guard()) moveChip(S.sel.rid, S.sel.pid, S.sel.rid, el.dataset.zone, null); break;
     case 'sel-close': S.sel = null; schedule(); break;
-    case 'p-del': if (guard() && confirmTwice('p-' + el.dataset.pid)) deletePlayer(el.dataset.pid); break;
+    case 'p-del': if (guard() && confirmTwice('p-' + el.dataset.pid)) removePlayer(el.dataset.pid); break;
     case 'card': S.card = el.dataset.pid; schedule(); break;
     case 'card-close': S.card = null; S.explain = null; schedule(); break;
     case 'explain': S.explain = el.dataset.rid; S.card = null; schedule(); break;

@@ -252,7 +252,8 @@ function dayAvailability(week, dayId, players) {
   for (const su of list) {
     const pl = players[su.p];
     // 'none' is an officer's "not signed up", kept so a re-import doesn't bring the signup back.
-    if (su.st === 'none' || (pl && pl.active === false)) continue;
+    // A signup whose player was deleted is ignored; importing it again adds the player back.
+    if (su.st === 'none' || !pl || pl.active === false) continue;
     const opts = playerOpts(pl, su);
     if (!opts.length) continue;
     // A planned absence counts as absent, unless an officer set the status by hand.
