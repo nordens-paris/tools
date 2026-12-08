@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+- **Newest data:** nyt valg under "Auction price from" og den nye standard (også når du opdaterer). For hvert item tages den nyeste pris, på minuttet: tiden for TSM's app-data mod den scan eller søgning, der sidst opdaterede itemet i Auctionator. Item-tooltips viser begge tider.
+- **Instance-grænsen regner som serveren:** en instance tæller nu, til en time efter du går ud (eller logger ud), ikke en time efter du gik ind, og hver gang du går ind, tæller med det samme, ligesom i Nova Instance Tracker. Tooltippet og `/dl cap` viser hver instance, og hvornår den bliver fri. Grænsen afhænger ikke længere af, om et run trackes.
+- **Ingen spam om "fresh copy":** WoW Forever giver hver spell-cast sit eget id, og det blev forvekslet med en ny kopi af dungeonen. Runs, der blev delt af den fejl, sættes sammen igen én gang.
+- **Reset, mens du er logget ud:** resetter en alt i gruppen dungeonen, mens du er logget ud inde i den, slutter det gamle run, da du loggede ud, og et nyt starter, når du logger ind. Alten skal have DungeonLoot slået til, for den ser reset-beskeden og gemmer den for hele kontoen. Ellers opdages det fra, at serveren sætter dig ved indgangen til den nye kopi.
+
 ## 1.1.0
 
 - **Disenchant-værdi (valgfri):** med en enchanter i gruppen regnes våben og armor til TSM's disenchant-værdi, når den slår vendor- og auktionsprisen. Som standard deles værdien ligeligt i gruppen. Slås til i Options, menuen i vinduet eller med `/dl de`.

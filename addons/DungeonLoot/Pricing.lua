@@ -101,6 +101,64 @@ function P:AuctionPrice(link, itemID)
 	return price, age, hasAge
 end
 
+local DAY = 86400
+
+-- Exact times Auctionator updated an item's price this session (scans and single searches), by
+-- item id. Auctionator itself only keeps the day it last saw an item.
+local seenAt = {}
+function P:HookAuctionator()
+	local db = Auctionator and Auctionator.Database
+	if self.auctionatorHooked or type(db) ~= "table" or type(db.SetPrice) ~= "function" or not hooksecurefunc then return end
+	self.auctionatorHooked = true
+	hooksecurefunc(db, "SetPrice", function(_, dbKey)
+		local id = tonumber(tostring(dbKey):match("^%a*:?(%d+)"))
+		if id then seenAt[id] = time() end
+	end)
+end
+
+function P:OnLogin()
+	self:HookAuctionator()
+end
+
+-- When Auctionator's price for an item is from, as close as it can be told:
+--   updated this session: that exact moment;
+--   seen today, and its newest scan was today: that scan's time;
+--   otherwise: the start of the day it was last seen.
+-- nil when Auctionator has no age for it (never seen, or not in the last 21 days).
+function P:AuctionatorItemTime(itemID, age)
+	if itemID and seenAt[itemID] then return seenAt[itemID] end
+	if not age then return nil end
+	local now = time()
+	local day0 = (Auctionator and Auctionator.Constants and Auctionator.Constants.SCAN_DAY_0) or nil
+	local dayStart
+	if day0 then
+		dayStart = day0 + (math.floor((now - day0) / DAY) - age) * DAY
+	else
+		local t = date("*t", now)
+		dayStart = time({ year = t.year, month = t.month, day = t.day, hour = 0 }) - age * DAY
+	end
+	if age == 0 then
+		local scan = self:AuctionatorScanTime()
+		if scan and scan >= dayStart then return scan end
+	end
+	return dayStart
+end
+
+-- "Newest data": per item, Auctionator when its price is at least as recent as TSM's data, TSM
+-- otherwise. TSM's time is when the app last downloaded its data; Auctionator's is the best guess
+-- above. On a tie Auctionator wins, as it is your own scan of your own auction house. Without a
+-- TSM time, Auctionator wins unless its price is stale.
+function P:NewestFirst(link, itemID)
+	local price, age = self:AuctionPrice(link, itemID)
+	local seen = price and self:AuctionatorItemTime(itemID, age)
+	if not seen then return { "TSM", "AUCTIONATOR" } end
+	local tsmTime = self:TSMDataTime()
+	if tsmTime then
+		return seen >= tsmTime and { "AUCTIONATOR", "TSM" } or { "TSM", "AUCTIONATOR" }
+	end
+	return age and age <= (ns.settings.staleDays or 7) and { "AUCTIONATOR", "TSM" } or { "TSM", "AUCTIONATOR" }
+end
+
 -- Auction price from the source the settings pick for this item. Most items fall back to the
 -- other addon when the preferred one is missing or has no price. Random-suffix gear only uses its
 -- own source: without it the item is valued at vendor price.
@@ -110,6 +168,8 @@ function P:AuctionValue(link, itemID)
 	local order
 	if P.IsSuffixItem(link) then
 		order = { s.suffixSource == "AUCTIONATOR" and "AUCTIONATOR" or "TSM" }
+	elseif s.priceSource == "NEWEST" then
+		order = self:NewestFirst(link, itemID)
 	else
 		order = (s.priceSource or "TSM") == "TSM" and { "TSM", "AUCTIONATOR" } or { "AUCTIONATOR", "TSM" }
 	end

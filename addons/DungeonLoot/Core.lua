@@ -69,7 +69,7 @@ ns.defaults = {
 	ahForUnbound = true,       -- price unbound trade goods (cloth, mats, recipes) with Auctionator too
 	staleDays = 7,             -- Auctionator data older than this is shown as stale
 	vendorMargin = 30,         -- use the AH price only when it is this many percent above vendor
-	priceSource = "TSM",       -- auction price for most items: TSM | AUCTIONATOR (falls back to the other)
+	priceSource = "NEWEST",    -- auction price for most items: TSM | AUCTIONATOR | NEWEST (falls back to the other)
 	suffixSource = "TSM",      -- auction price for random-suffix gear ("of the Bear"); vendor without it
 	tsmSource = "dbmarket",    -- TSM price source key
 	deductCut = true,          -- take the auction house's 5% cut off auction prices
@@ -148,7 +148,9 @@ local function InitDB()
 		if db.settings.deductCut == false then db.settings.deductCut = true end
 		if next(db.history or {}) or next(db.chars or {}) then db.cleanEnchantMats = true end
 	end
-	db.version = 4
+	-- v5: auction prices come from whichever of TSM and Auctionator is newer, by default.
+	if (db.version or 1) < 5 and db.settings.priceSource ~= nil then db.settings.priceSource = "NEWEST" end
+	db.version = 5
 	ApplyDefaults(db.settings, ns.defaults)
 	for _, key in ipairs(OBSOLETE) do db.settings[key] = nil end
 	db.window = db.window or {}
@@ -324,10 +326,9 @@ local commands = {
 			ns.Print("instance counter reset.")
 			return
 		end
-		local used, limit, nextFree = ns.Cap:Hour()
-		ns.Print(string.format("%d of %d instances used this hour%s.", used, limit,
-			nextFree and (", next slot frees in " .. ns.Duration(nextFree)) or ""))
+		ns.Cap:Print()
 	end,
+	copy = function() ns.Tracker:PrintCopyInfo() end,
 	changes = function() ns.ShowChanges() end,
 	session = function(arg)
 		local sub, rest = (arg or ""):match("^(%S*)%s*(.-)$")

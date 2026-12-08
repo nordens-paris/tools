@@ -96,8 +96,13 @@ function O:Build()
 		{ value = "TSM", label = "TSM" },
 		{ value = "AUCTIONATOR", label = "Auctionator" },
 	}
-	Dropdown("priceSource", STR, "Auction price from", SOURCES,
-		"Where auction prices come from. If that addon is not installed or has no price for an item, the other one is used.")
+	local PRICE_SOURCES = {
+		{ value = "TSM", label = "TSM" },
+		{ value = "AUCTIONATOR", label = "Auctionator" },
+		{ value = "NEWEST", label = "Newest data" },
+	}
+	Dropdown("priceSource", STR, "Auction price from", PRICE_SOURCES,
+		"Where auction prices come from. If that addon is not installed or has no price for an item, the other one is used. Newest data: per item, whichever price is more recent. TSM's is when its app data was loaded (log in or /reload after the app updates). Auctionator's is the moment it updated the item this session, otherwise the time of your last scan if that scan saw it today.")
 	Dropdown("suffixSource", STR, "Auction price for \"of the ...\" gear", SOURCES,
 		"Random-suffix gear like \"... of the Bear\". Only this source is used for them: if it isn't installed or has no price, the vendor price is used. TSM gives every suffix of an item the same price, while Auctionator keeps a price per suffix but often from a single listing.")
 	Dropdown("tsmSource", STR, "TSM price source", ns.Pricing.TSM_SOURCES, "Which TSM price is used when TSM is the source.")
@@ -143,7 +148,7 @@ function O:Build()
 	Settings.CreateCheckbox(category, moveAlerts, "Shows a box where the alerts appear. Drag it, then untick this (or type /dl movealerts).")
 
 	Header("Instance cap")
-	Checkbox("showCap", "Show the instance cap", "Show how many new instances you entered in the last hour, in the title bar, the mini window and the minimap tooltip. Classic rules allow 5 an hour, counted per account.")
+	Checkbox("showCap", "Show the instance cap", "Show how many instances count against the hourly cap, in the title bar, the mini window and the minimap tooltip. Classic rules allow 5 an hour, counted per account. Each instance counts until an hour after you leave it (zone out or log out), and going back into the same copy doesn't count again.")
 	Slider(Setting("capHour", NUM, "Instances per hour"), 1, 10, 1, "The hourly limit on this server.", Plain)
 	Checkbox("capWarn", "Warn in chat near the cap", "A chat message when you enter your last instance of the hour, and when you are at the cap.")
 	Button("Instance log", "Reset counter", function()
