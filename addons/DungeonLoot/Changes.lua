@@ -3,6 +3,15 @@ local _, ns = ...
 
 ns.CHANGES = {
 	{
+		version = "1.1.1",
+		notes = {
+			"Auction prices now come from the newest data by default: per item, Auctionator or TSM, whichever price is more recent. Scan, then Reprice.",
+			"Instance cap matches the server: an instance counts until an hour after you leave it. Hover the counter or type /dl cap for each instance and when it frees up.",
+			"No more \"fresh copy\" chat spam when using abilities. Runs split by it are joined again.",
+			"An alt in your group resetting the dungeon while you're logged out inside now starts a new run when you log back in (the alt needs DungeonLoot enabled).",
+		},
+	},
+	{
 		version = "1.1.0",
 		notes = {
 			"Disenchant value (optional, needs TSM): with an enchanter in the group, gear is worth its disenchant value when that is higher, split evenly over the group. Options, the window menu, or /dl de.",

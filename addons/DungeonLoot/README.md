@@ -1,6 +1,6 @@
 # DungeonLoot (addon)
 
-**Version 1.1.0**
+**Version 1.1.1**
 
 Registrerer alt, der dropper i en dungeon, for hele gruppen. Regner ud, hvad runnet var værd, og viser, hvad du og hver spiller tjente. Resultatet kan postes i party-chatten med ét klik.
 
@@ -28,7 +28,7 @@ Registrerer alt, der dropper i en dungeon, for hele gruppen. Regner ud, hvad run
 
 ### 1. Hent addon'et
 
-**Den nemme vej:** hent `DungeonLoot-1.1.0.zip` fra den nyeste [DungeonLoot-release](https://github.com/nordens-paris/tools/releases?q=dungeon-loot&expanded=true).
+**Den nemme vej:** hent `DungeonLoot-1.1.1.zip` fra den nyeste [DungeonLoot-release](https://github.com/nordens-paris/tools/releases?q=dungeon-loot&expanded=true).
 
 **Direkte fra koden** (hvis der ikke er en release endnu):
 1. Gå til forsiden af [repoet](https://github.com/nordens-paris/tools) og tryk **Code → Download ZIP**.
@@ -41,13 +41,13 @@ Registrerer alt, der dropper i en dungeon, for hele gruppen. Regner ud, hvad run
    (Kan du ikke finde den: åbn Battle.net, vælg WoW Forever, tryk på tandhjulet ved **Play** og vælg **Show in Explorer**.)
 2. Kopiér mappen `DungeonLoot` ind i `AddOns`, så stien bliver:
    `...\Interface\AddOns\DungeonLoot\DungeonLoot.toc`
-   Mappen må ikke ligge et niveau for dybt, fx `AddOns\DungeonLoot-1.1.0\DungeonLoot\`. Så finder spillet den ikke.
+   Mappen må ikke ligge et niveau for dybt, fx `AddOns\DungeonLoot-1.1.1\DungeonLoot\`. Så finder spillet den ikke.
 
 ### 3. Start spillet
 
 1. Genstart spillet, eller skriv `/reload`, hvis du allerede er logget ind.
 2. Tjek på character select under **AddOns**, at **DungeonLoot** er slået til.
-3. Når du logger ind, står der `DungeonLoot: v1.1.0 installed.` i chatten.
+3. Når du logger ind, står der `DungeonLoot: v1.1.1 installed.` i chatten.
 
 `## Interface: 16001` passer til WoW Forever. Viser addon'et sig som "out of date", så slå **Load out of date AddOns** til, eller ret tallet i `DungeonLoot.toc` til det, `/dump select(4, GetBuildInfo())` viser.
 
@@ -65,7 +65,7 @@ Slet den gamle `DungeonLoot`-mappe i `AddOns` og kopiér den nye ind. Dine runs 
 - `/dl test` lægger eksempel-loot ind, så du kan prøve det hele uden for en dungeon.
 - Indstillinger ligger under **Options → AddOns → DungeonLoot**.
 
-Et run **pauser**, når du går ud (død og run-back, en tur til vendor), og fortsætter, når du kommer ind igen. Det slutter, når dungeonen bliver resat, når du går ind i en anden instance, når du har været ude i mere end 15 minutter, eller når du trykker **Stop**. Addon'et opdager selv en resat dungeon, også uden reset-beskeden. **New run** starter et nyt run i hånden. Små raid-instances som UBRS tælles som dungeons.
+Et run **pauser**, når du går ud (død og run-back, en tur til vendor), og fortsætter, når du kommer ind igen. Det slutter, når dungeonen bliver resat, når du går ind i en anden instance, når du har været ude i mere end 15 minutter, eller når du trykker **Stop**. Logger du ud inde i en dungeon, og en alt i gruppen resetter den imens, slutter det gamle run, da du loggede ud, og et nyt starter, når du logger ind igen (alten skal have DungeonLoot slået til). **New run** starter et nyt run i hånden. Små raid-instances som UBRS tælles som dungeons.
 
 ## Sådan regnes værdien
 
@@ -76,7 +76,7 @@ Et run **pauser**, når du går ud (død og run-back, en tur til vendor), og for
 | Bind on Equip / Bind on Use | auktionspris, hvis den er tydeligt over vendor-prisen, ellers vendor-pris |
 | Trade goods uden binding (cloth, ore, herbs, recipes ...) | som BoE (kan slås fra) |
 
-- **Auktionspris:** TSM market value som standard. Har den valgte addon ingen pris, bruges den anden.
+- **Auktionspris:** **Newest data** som standard, eller altid TSM (market value) eller altid Auctionator. Har den valgte addon ingen pris, bruges den anden. **Newest data** tager for hvert item den nyeste pris: TSM-data er så nye som de app-data, spillet sidst har indlæst (log ind eller `/reload`, når TSM-appen har opdateret), og en Auctionator-pris er så ny som den scan eller søgning, der sidst opdaterede itemet. Scan auktionshuset og tryk **Reprice**, så bruger de items, scannen så, Auctionators priser. Hold musen over et item for at se begge tider.
 - **Random-suffix-gear** ("... of the Bear") har sin egen indstilling, TSM som standard. Den bruger kun den kilde: uden TSM (eller en TSM-pris) regnes itemet til vendor-pris.
 - **Vendor først:** auktionsprisen bruges kun, når den er mere end 30 % over vendor-prisen. Auktionshusets 5 % trækkes fra som standard (kan slås fra).
 - **Coin:** hver delt coin-andel krediteres alle i gruppen, der var tæt på dig, da den droppede. Bruger de også DungeonLoot, sender de deres præcise coin.
@@ -93,7 +93,7 @@ Et run **pauser**, når du går ud (død og run-back, en tur til vendor), og for
 
 ## Vinduet
 
-**Run:** alt, der er droppet i runnet, hvem der lootede det, og hvad det er værd (**AH** = auktionspris, **V** = vendor-pris). Hold musen over et item for at se, hvordan prisen er regnet. Øverst står den samlede værdi, din andel, guld i timen og dit **tempo** i forhold til dit gennemsnit i den dungeon. Titellinjen viser **instance-grænsen**: hvor mange nye instances du har været i den sidste time (grænsen er 5).
+**Run:** alt, der er droppet i runnet, hvem der lootede det, og hvad det er værd (**AH** = auktionspris, **V** = vendor-pris). Hold musen over et item for at se, hvordan prisen er regnet. Øverst står den samlede værdi, din andel, guld i timen og dit **tempo** i forhold til dit gennemsnit i den dungeon. Titellinjen viser **instance-grænsen** (5 i timen): en instance tæller, fra du går ind, til en time efter du går ud eller logger ud, ligesom serveren regner. Hold musen over den eller skriv `/dl cap` for at se hver instance, og hvornår den bliver fri.
 
 **Players:** hver spillers drops, loot-værdi, total (loot + coin) og guld i timen. Gruppestørrelsen er det største antal spillere, der var i dungeonen med dig på samme tid. Folk, der byttes ind eller ud undervejs, står med det, de fik, mens de var der.
 
@@ -128,7 +128,7 @@ Et run **pauser**, når du går ud (død og run-back, en tur til vendor), og for
 | `/dl de` | disenchant-værdi til og fra |
 | `/dl mini` | minivinduet til og fra |
 | `/dl rules` | item-regler |
-| `/dl cap` | instances brugt den sidste time (`/dl cap reset` nulstiller tælleren) |
+| `/dl cap` | instances, der tæller lige nu, og hvornår hver bliver fri (`/dl cap reset` nulstiller tælleren) |
 | `/dl session [report\|new]` | resumé af spilleaftenen |
 | `/dl who` | hvem i gruppen der har DungeonLoot |
 | `/dl alerts`, `/dl movealerts` | viser eller flytter alerts |
@@ -158,7 +158,7 @@ Knappen virker også i Titan Panel og andre LDB-visninger.
 ## Kendte begrænsninger
 
 - **Loot langt væk:** spillet viser kun andre spilleres loot-beskeder, når de er tæt på dig. Loot, de samler op langt væk, fx mens du løber tilbage som ghost, kommer ikke med.
-- **Instance-grænsen:** tæller kun dungeons, mens addon'et tracker. Har du slået automatisk tracking fra, kommer dine instances ikke med.
+- **Kopier af samme dungeon:** WoW Forever giver ikke addons et id for den kopi, du er i. Instance-grænsen tæller derfor hver gang, du går ind (ligesom Nova Instance Tracker), og en reset opdages fra reset-beskeden, eller fra at du logger ind et andet sted i dungeonen, end hvor du loggede ud.
 - **Coin for andre:** coin for spillere uden addon'et er et skøn ud fra, hvem der var tæt på dig. Med DungeonLoot er det præcist.
 
 ## Vedligeholdes af

@@ -519,21 +519,124 @@ function T:Split()
 	self:ManualStart()
 end
 
-function T:CheckZone()
+-- The area of the dungeon you're in ("Earth Song Falls"), or nil.
+function T.Spot()
+	local spot = (GetSubZoneText and GetSubZoneText()) or ""
+	if spot == "" and GetMinimapZoneText then spot = GetMinimapZoneText() or "" end
+	return spot ~= "" and spot or nil
+end
+
+-- Logged back in somewhere else in the dungeon than where you logged out.
+function T:MovedSinceLogout(run)
+	local before, now = run.logoutSpot, T.Spot()
+	run.logoutSpot = nil
+	return before ~= nil and now ~= nil and before ~= now
+end
+
+-- Names in your group (offline members too), short form.
+local function GroupNames()
+	local names = {}
+	for _, unit in ipairs(GroupUnits()) do
+		local name = UnitName(unit)
+		if name and ns.canaccess(name) then names[name] = true end
+	end
+	return names
+end
+
+-- "X has been reset" messages are kept account-wide, so a reset done on an alt is known when you
+-- log back in on the character that was inside.
+local function RememberReset(name)
+	ns.db.resets = ns.db.resets or {}
+	local now = time()
+	for k, rec in pairs(ns.db.resets) do
+		if now - (rec.t or 0) > 6 * 3600 then ns.db.resets[k] = nil end
+	end
+	ns.db.resets[name] = { t = now, by = UnitName("player"), group = GroupNames() }
+end
+
+-- A reset of this run's dungeon, by someone in its group, after you logged out. Returns who did it.
+function T:ResetWhileAway(run)
+	local me = UnitName("player")
+	for name, rec in pairs(ns.db.resets or {}) do
+		if (rec.t or 0) > (run.lastSeen or run.startTime or 0) and rec.by ~= me
+			and (SameName(run.instance, name) or SameName(run.zone, name))
+			and ((run.party and run.party[rec.by]) or (rec.group and rec.group[me])) then
+			return rec.by or "your group"
+		end
+	end
+end
+
+-- You logged in at the entrance of a copy that was reset while you were away: end the old run
+-- and start one for the new copy.
+function T:RestartAfterReset()
+	local name, instanceType, difficultyName, mapID, _, zone = InstanceInfo()
+	-- Spotted just after the run resumed: it still ends when you logged out.
+	local run = self:GetRun()
+	if run and run.state == "active" and run.lastPausedAt then
+		run.state, run.pausedAt = "paused", run.lastPausedAt
+	end
+	self:Finish("reset")
+	ns.Print(string.format("you logged in somewhere else in |cffffffff%s|r than where you logged out: it was reset, started a new run.", name or "the dungeon"))
+	if ns.settings.autoTrack and mapID then
+		local fresh = self:NewRun(name, mapID, difficultyName, instanceType, false)
+		fresh.zone = zone
+	end
+end
+
+-- reload: the UI was reloaded without zoning. login: you just logged in. See PLAYER_ENTERING_WORLD.
+function T:CheckZone(reload, login)
 	local s = ns.settings
 	local name, instanceType, difficultyName, mapID, maxPlayers, zone = InstanceInfo()
 	local tracked = IsTracked(instanceType, maxPlayers)
 	local run = self:GetRun()
-	-- When you zoned in: a reset spotted later from creature GUIDs still dates the new copy (and its
-	-- instance cap slot) from the moment you entered it.
-	if tracked then
-		if self.insideMap ~= mapID then self.insideMap, self.enteredAt = mapID, time() end
-	else
+	-- Which dungeon you're standing in, and since when: a reset spotted later from GUIDs still dates
+	-- the new run from the moment you entered. The instance cap logs every entry, tracked or not.
+	local inDungeon = instanceType == "party" or instanceType == "raid"
+	if inDungeon and mapID then
+		if self.insideMap ~= mapID then
+			if self.insideMap then ns.Cap:Left() end -- straight from one instance into another
+			self.insideMap, self.enteredAt = mapID, time()
+			self:ResetCopyStreaks()
+			if ns.Cap.Counts(instanceType, maxPlayers) then ns.Cap:Entered(mapID, name, reload) end
+		end
+	elseif self.insideMap then
 		self.insideMap = nil
+		self:ResetCopyStreaks()
+		ns.Cap:Left()
+	end
+	-- Your group reset the dungeon from an alt while you were logged out (the alt saw the message).
+	if login and run and run.state == "paused" and not run.test then
+		local by = self:ResetWhileAway(run)
+		if by then
+			run.logoutSpot = nil
+			self:Finish("reset")
+			ns.Print(string.format("%s reset |cffffffff%s|r while you were logged out: the run ended at logout.", by, run.instance or "the dungeon"))
+			run = nil
+		end
 	end
 	if tracked then
 		if run then
 			if run.mapID == mapID then
+				if login and run.state == "paused" then
+					-- The server puts you at the entrance when the copy you logged out in was reset
+					-- (by your group while you were offline). WoW Forever gives addons no copy id,
+					-- so where you are is the tell.
+					local spot = run.logoutSpot
+					if self:MovedSinceLogout(run) then
+						self:RestartAfterReset()
+						return
+					end
+					-- The move can land a moment after the loading screen: look once more.
+					if spot then
+						C_Timer.After(4, function()
+							local now = T.Spot()
+							if self:GetRun() == run and run.state == "active" and self.insideMap == run.mapID
+								and now and now ~= spot then
+								self:RestartAfterReset()
+							end
+						end)
+					end
+				end
 				if run.state == "paused" then
 					self:Resume()
 					ns.Print(string.format("back in |cffffffff%s|r, run resumed.", run.instance))
@@ -543,7 +646,6 @@ function T:CheckZone()
 				-- A manual run started outside adopts the first dungeon you enter.
 				run.instance, run.mapID, run.difficulty, run.instanceType, run.zone = name, mapID, difficultyName, instanceType, zone
 				self:Resume()
-				ns.Cap:OnRunStarted(run)
 				ns:Fire("RUN_UPDATED", run)
 				return
 			else
@@ -560,58 +662,89 @@ function T:CheckZone()
 end
 
 -------------------------------------------------------------------------------
--- Reset detection: creature GUIDs carry the id of the instance copy they live in
--- (Creature-0-server-mapID-zoneUID-npcID-spawn). A new copy of the same dungeon means a reset.
+-- Reset detection: creature GUIDs, and the GUIDs of your own spell casts, can carry the id of the
+-- instance copy they belong to (Creature-0-server-mapID-zoneUID-npcID-spawn,
+-- Cast-3-server-mapID-zoneUID-spellID-castID). A new copy of the same dungeon means a reset.
+--
+-- Not every client fills that field with a steady copy id (on WoW Forever cast GUIDs change from
+-- cast to cast), so a value only counts once it has come up several times in a row from the same
+-- kind of GUID, and values are only ever compared with ones of the same kind.
 -------------------------------------------------------------------------------
 
-local RESET_CONFIRMATIONS = 3
+local CONFIRMATIONS = 3
+local streaks = {} -- kind ("Creature" | "Cast") -> { value, count, guids }
+
+-- Last GUID samples, kept for troubleshooting (/dl copy).
+local samples = {}
+local function Sample(kind, mapID, zoneUID)
+	table.insert(samples, 1, string.format("%s %s map %s id %s", date("%H:%M:%S"), kind, tostring(mapID), tostring(zoneUID)))
+	samples[13] = nil
+end
+
+-- A new copy of the dungeon the live run is in: the old run ends, a new one starts.
+local function NewCopy(run, kind, value)
+	local wasManual = run.manual
+	local leftAt = run.lastPausedAt
+	-- The old copy was really over when we last left it, not now.
+	if leftAt then
+		run.state, run.pausedAt = "paused", leftAt
+	end
+	T:Finish("reset")
+	if ns.settings.autoTrack or wasManual then
+		local name, instanceType, difficultyName, instanceMap, _, zone = InstanceInfo()
+		local enteredAt = T.insideMap == instanceMap and T.enteredAt or nil
+		if enteredAt and leftAt and enteredAt < leftAt then enteredAt = nil end
+		local fresh = T:NewRun(name, instanceMap, difficultyName, instanceType, false, enteredAt)
+		fresh.zone = zone
+		fresh.shards = { [kind] = value }
+		ns.Print("this is a fresh copy of the dungeon (it was reset), started a new run.")
+	end
+end
+
+local function SeenGUID(guid)
+	if not guid or not ns.canaccess(guid) or not T.insideMap then return end
+	local kind, _, _, mapID, zoneUID = strsplit("-", guid)
+	if (kind ~= "Creature" and kind ~= "Cast") or not zoneUID or zoneUID == "0" then return end
+	Sample(kind, mapID, zoneUID)
+	if tonumber(mapID) ~= T.insideMap then return end
+	local streak = streaks[kind]
+	if not streak or streak.value ~= zoneUID then
+		streak = { value = zoneUID, count = 0, guids = {} }
+		streaks[kind] = streak
+	end
+	if streak.guids[guid] then return end
+	streak.guids[guid] = true
+	streak.count = streak.count + 1
+	if streak.count ~= CONFIRMATIONS then return end
+	-- Confirmed: this kind of GUID says we're in copy zoneUID.
+	ns.Cap:SeenShard(T.insideMap, kind, zoneUID)
+	local run = T:GetRun()
+	if not run or run.state ~= "active" or run.mapID ~= T.insideMap then return end
+	run.shards = run.shards or {}
+	local known = run.shards[kind]
+	if not known then
+		run.shards[kind] = zoneUID
+	elseif known ~= zoneUID then
+		NewCopy(run, kind, zoneUID)
+	end
+end
+
+-- Forget the streaks when you zone, so values from the last copy don't carry over.
+function T:ResetCopyStreaks()
+	wipe(streaks)
+end
+
+function T:PrintCopyInfo()
+	local run = self:GetRun()
+	ns.Print(string.format("inside map %s. Run copy ids: creatures %s, casts %s.", tostring(self.insideMap),
+		run and run.shards and tostring(run.shards.Creature) or "-", run and run.shards and tostring(run.shards.Cast) or "-"))
+	for _, line in ipairs(samples) do print("  " .. line) end
+	if #samples == 0 then print("  no GUIDs seen yet: target a mob or cast a spell inside a dungeon.") end
+end
 
 local function CheckUnit(unit)
-	local run = T:GetRun()
-	if not run or run.state ~= "active" or not run.mapID then return end
-	if not UnitExists(unit) or UnitPlayerControlled(unit) or not UnitCanAttack("player", unit) then return end
-	local guid = UnitGUID(unit)
-	if not guid or not ns.canaccess(guid) then return end
-	local unitType, _, _, mapID, zoneUID = strsplit("-", guid)
-	if unitType ~= "Creature" or tonumber(mapID) ~= run.mapID or not zoneUID then return end
-	if not run.shard then
-		run.shard = zoneUID
-		ns.Cap:SetShard(run, zoneUID)
-		return
-	end
-	if run.shard == zoneUID then
-		run.shardSeen = nil
-		return
-	end
-	-- Need a few different creatures from the new copy before acting on it.
-	run.shardSeen = run.shardSeen or {}
-	local seen = run.shardSeen
-	if seen.zone ~= zoneUID then
-		wipe(seen)
-		seen.zone, seen.count = zoneUID, 0
-	end
-	if not seen[guid] then
-		seen[guid] = true
-		seen.count = seen.count + 1
-	end
-	if seen.count >= RESET_CONFIRMATIONS then
-		local wasManual = run.manual
-		local leftAt = run.lastPausedAt
-		-- The old copy was really over when we last left it, not now.
-		if leftAt then
-			run.state, run.pausedAt = "paused", leftAt
-		end
-		T:Finish("reset")
-		if ns.settings.autoTrack or wasManual then
-			local name, instanceType, difficultyName, instanceMap, _, zone = InstanceInfo()
-			local enteredAt = T.insideMap == instanceMap and T.enteredAt or nil
-			if enteredAt and leftAt and enteredAt < leftAt then enteredAt = nil end
-			local fresh = T:NewRun(name, instanceMap, difficultyName, instanceType, false, enteredAt)
-			fresh.shard, fresh.zone = zoneUID, zone
-			ns.Cap:SetShard(fresh, zoneUID)
-			ns.Print("this is a fresh copy of the dungeon (it was reset), started a new run.")
-		end
-	end
+	if not T.insideMap or not UnitExists(unit) or UnitPlayerControlled(unit) or not UnitCanAttack("player", unit) then return end
+	SeenGUID(UnitGUID(unit))
 end
 
 -------------------------------------------------------------------------------
@@ -744,6 +877,7 @@ end)
 ns:RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg)
 	if not RESET_PTN or type(msg) ~= "string" or not ns.canaccess(msg) then return end
 	local name = msg:match(RESET_PTN)
+	if name then RememberReset(name) end
 	local run = T:GetRun()
 	if not name or not run or not run.mapID or run.test then return end
 	if not (SameName(run.zone, name) or SameName(run.instance, name)) then return end
@@ -757,11 +891,21 @@ ns:RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg)
 	if run.state == "paused" then T:Finish("reset") end
 end)
 
-ns:RegisterEvent("PLAYER_ENTERING_WORLD", function()
-	-- Instance info can lag a moment behind the loading screen.
-	C_Timer.After(1, function() T:CheckZone() end)
+ns:RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isLogin, isReload)
+	-- Instance info can lag a moment behind the loading screen. A UI reload inside a dungeon carries
+	-- on in the same instance; logging in inside one counts as entering it again, as the server may
+	-- have put you in a fresh copy (someone reset it while you were offline).
+	C_Timer.After(1, function()
+		T:CheckZone(isReload and not isLogin, isLogin)
+		T.zoneReady = true
+	end)
 end)
-ns:RegisterEvent("ZONE_CHANGED_NEW_AREA", function() T:CheckZone() end)
+-- Your own casts tell which copy of the dungeon you're in, right after zoning in.
+ns:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, castGUID)
+	if unit == "player" and T.insideMap then SeenGUID(castGUID) end
+end)
+-- Only after the first PLAYER_ENTERING_WORLD check, so a UI reload is never mistaken for zoning in.
+ns:RegisterEvent("ZONE_CHANGED_NEW_AREA", function() if T.zoneReady then T:CheckZone() end end)
 ns:RegisterEvent("GROUP_ROSTER_UPDATE", function()
 	T:UpdateRoster()
 	T:UpdatePresence()
@@ -773,7 +917,14 @@ ns:RegisterEvent("PLAYER_TARGET_CHANGED", function() CheckUnit("target") end)
 ns:RegisterEvent("UPDATE_MOUSEOVER_UNIT", function() CheckUnit("mouseover") end)
 ns:RegisterEvent("PLAYER_LOGOUT", function()
 	local run = T:GetRun()
-	if run and run.state == "active" then run.lastSeen = time() end
+	if run and run.state == "active" then
+		run.lastSeen = time()
+		-- Where in the dungeon you logged out, to spot a reset copy when you log back in.
+		run.logoutSpot = T.insideMap == run.mapID and T.Spot() or nil
+	end
+	-- Logging out inside a dungeon leaves it as far as the instance cap is concerned. A UI reload
+	-- fires this too; the instance carries on when the reload is seen (CheckZone(true)).
+	if T.insideMap then ns.Cap:Left() end
 end)
 
 -- Takes disenchanting results (shards, dust, essences) out of a run. Returns how many records went.
@@ -789,7 +940,78 @@ function T:RemoveEnchantMats(run)
 	return removed
 end
 
+-- Moves everything from run b into run a (same dungeon, one run that got split in two).
+local function MergeInto(a, b)
+	for _, rec in ipairs(b.items or {}) do a.items[#a.items + 1] = rec end
+	table.sort(a.items, function(x, y) return (x.t or 0) < (y.t or 0) end)
+	a.coin = (a.coin or 0) + (b.coin or 0)
+	for _, field in ipairs({ "coinBy", "syncCoin" }) do
+		if b[field] then
+			a[field] = a[field] or {}
+			for k, v in pairs(b[field]) do a[field][k] = (a[field][k] or 0) + v end
+		end
+	end
+	for _, field in ipairs({ "present", "party", "addonUsers" }) do
+		if b[field] then
+			a[field] = a[field] or {}
+			for k, v in pairs(b[field]) do if a[field][k] == nil or a[field][k] == false then a[field][k] = v end end
+		end
+	end
+	a.peak = math.max(a.peak or 1, b.peak or 1)
+	a.maxGroup = math.max(a.maxGroup or 1, b.maxGroup or 1)
+	a.startTime = math.min(a.startTime or b.startTime, b.startTime or a.startTime)
+	if a.endTime or b.endTime then a.endTime = math.max(a.endTime or 0, b.endTime or 0) end
+end
+
+-- 1.1.1 took every spell cast for a new copy of the dungeon and split runs into many small ones.
+-- Those pieces overlap in time (each started when you entered), which a real reset never does.
+function T:RepairSplitRuns()
+	local history, cutoff, merged = ns.db.history, time() - 3 * 86400, 0
+	local function Split(older, newer)
+		return older and newer and older.mapID and older.mapID == newer.mapID and older.reason == "reset"
+			and (older.endTime or 0) > cutoff and (newer.startTime or 0) <= (older.endTime or 0)
+	end
+	local i = #history
+	while i > 1 do
+		local older, newer = history[i], history[i - 1]
+		if Split(older, newer) then
+			MergeInto(older, newer)
+			older.reason = newer.reason
+			table.remove(history, i - 1)
+			merged = merged + 1
+		end
+		i = i - 1
+	end
+	local live = self:GetRun()
+	while live and Split(history[1], live) do
+		local older = table.remove(history, 1)
+		MergeInto(live, older)
+		live.endTime = nil
+		merged = merged + 1
+	end
+	for _, run in ipairs(history) do self:Compact(run) end
+	if merged > 0 then
+		ns.Print(string.format("joined %d run piece%s that v1.1.1 split off by mistake.", merged, merged == 1 and "" or "s"))
+		ns:Fire("HISTORY_CHANGED")
+	end
+end
+
 function T:OnLogin()
+	if not ns.db.repairedCastSplits then
+		ns.db.repairedCastSplits = true
+		self:RepairSplitRuns()
+	end
+	-- Logged out inside a dungeon a while ago: the run stopped when you logged out. If you log back
+	-- in to the same copy it resumes; if the copy was reset meanwhile, the old run ends at logout.
+	-- (A UI reload is back within seconds; logging out to an alt and back takes longer.)
+	local live = self:GetRun()
+	if live and live.state == "active" and live.mapID and live.lastSeen and time() - live.lastSeen > 20 then
+		local loggedOut = live.lastSeen
+		self:Pause()
+		live.pausedAt = loggedOut
+	elseif live then
+		live.logoutSpot = nil -- a reload, not a logout
+	end
 	-- Runs saved before 1.1.0 counted disenchanting results as loot; clean them out once.
 	if ns.db.cleanEnchantMats then
 		ns.db.cleanEnchantMats = nil

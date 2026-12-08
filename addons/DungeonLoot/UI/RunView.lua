@@ -51,11 +51,16 @@ local function ShowTooltip(row)
 				t and t.groupSize > 1 and string.format(": %s each", ns.Money(e.value / t.groupSize, true)) or ""), 0.55, 0.58, 0.64, true)
 		end
 		-- How old the data behind this price is.
-		if rec.src == "de" or rec.ahFrom == "TSM" then
-			GameTooltip:AddDoubleLine("TSM data", ns.Pricing.AgeText(ns.Pricing:TSMDataTime()), 0.7, 0.7, 0.7)
-		elseif rec.ahFrom == "AUCTIONATOR" then
-			local scan = ns.Pricing:AuctionatorScanTime()
-			GameTooltip:AddDoubleLine("Auctionator scan", scan and ns.Pricing.AgeText(scan) or "|cff8c94a3never|r", 0.7, 0.7, 0.7)
+		-- With "Newest data" both show, so you can see why one was picked.
+		local P = ns.Pricing
+		local both = ns.settings.priceSource == "NEWEST" and rec.tradeable
+		if (rec.src == "de" or rec.ahFrom == "TSM" or both) and P:HasTSM() then
+			GameTooltip:AddDoubleLine("TSM data", P.AgeText(P:TSMDataTime()), 0.7, 0.7, 0.7)
+		end
+		if (rec.ahFrom == "AUCTIONATOR" or both) and P:HasAuctionator() then
+			local _, age = P:AuctionPrice(rec.link, rec.id)
+			local seen = P:AuctionatorItemTime(rec.id, age)
+			GameTooltip:AddDoubleLine("Auctionator data", seen and P.AgeText(seen) or "|cff8c94a3not seen lately|r", 0.7, 0.7, 0.7)
 		end
 		local bind = ns.Pricing.BIND_LABEL[rec.bind or 0] or "?"
 		GameTooltip:AddDoubleLine("Binding", bind, 0.7, 0.7, 0.7, 1, 1, 1)

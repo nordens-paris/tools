@@ -2,7 +2,7 @@
 ## Title: |cff33d6c4Dungeon|rLoot
 ## Notes: Records every drop in a dungeon run and values it: BoP at vendor price, tradeable items at their TSM or Auctionator price when it beats vendor. Post the run to party chat.
 ## Author: Darkfade (Nordens Paris)
-## Version: 1.1.0
+## Version: 1.1.1
 ## Category: Inventory
 ## IconTexture: Interface\Icons\INV_Misc_Bag_10_Green
 ## OptionalDeps: Auctionator, TradeSkillMaster
