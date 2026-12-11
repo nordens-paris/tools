@@ -35,6 +35,11 @@ const AVAILABLE = new Set(['yes', 'late', 'tentative', 'bench']);
 
 // Moonkin and Leader of the Pack are one raid-wide crit buff, so any one of these Druids covers it.
 const CRIT_BUFF = { id: 'b6', label: 'Raid crit (Moonkin / Leader of the Pack)', cls: 'Druid', specs: ['Balance', 'Feral', 'Guardian'], min: 1 };
+// A 3rd Paladin lets hybrids have Kings, Wisdom and Might at once.
+const THIRD_PALADIN = { id: 'b12', label: '3rd Paladin (Kings, Wisdom & Might)', cls: 'Paladin', specs: [], min: 3 };
+// Buffs added to the defaults after teams saved their own list. Each goes in once, so removing it later sticks.
+const BUFFS_VERSION = 2;
+const NEW_BUFFS = [{ v: 2, buff: THIRD_PALADIN, before: 'b9' }];
 const DEFAULT_SETTINGS = {
   // The raid team's name, shown in the top bar and on the roster image.
   teamName: '',
@@ -49,8 +54,10 @@ const DEFAULT_SETTINGS = {
     { id: 'b10', label: '2nd Shaman (Agility & more totems)', cls: 'Shaman', specs: [], min: 2 },
     // Party-wide 15% spirit; the groups put a Shadow Priest with the healers.
     { id: 'b11', label: 'Spirit (Shadow Priest, healer group)', cls: 'Priest', specs: ['Shadow'], min: 1 },
+    THIRD_PALADIN,
     { id: 'b9', label: 'Arcane Intellect', cls: 'Mage', specs: [], min: 1 },
   ],
+  buffsVersion: BUFFS_VERSION,
   types: {
     '20': { size: 20, tanks: 2, healMin: 3, healMax: 4, healTarget: 3 },
     '10': { size: 10, tanks: 2, healMin: 2, healMax: 3, healTarget: 2 },
@@ -72,6 +79,16 @@ function mergeCritBuffs(buffs) {
   return buffs.filter(b => b === first || (b.id !== 'b6' && b.id !== 'b7')).map(b => (b === first ? { ...CRIT_BUFF } : b));
 }
 
+function addNewBuffs(buffs, version) {
+  let out = buffs;
+  for (const n of NEW_BUFFS) {
+    if ((Number(version) || 0) >= n.v || out.some(b => b.id === n.buff.id)) continue;
+    const i = out.findIndex(b => b.id === n.before);
+    out = i < 0 ? [...out, { ...n.buff }] : [...out.slice(0, i), { ...n.buff }, ...out.slice(i)];
+  }
+  return out;
+}
+
 function withDefaults(s) {
   const d = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   if (!s) return d;
@@ -82,7 +99,8 @@ function withDefaults(s) {
     ...d, ...s,
     types,
     weights: { ...d.weights, ...(s.weights || {}) },
-    buffs: Array.isArray(s.buffs) ? mergeCritBuffs(s.buffs) : d.buffs,
+    buffs: Array.isArray(s.buffs) ? addNewBuffs(mergeCritBuffs(s.buffs), s.buffsVersion) : d.buffs,
+    buffsVersion: BUFFS_VERSION,
     raids: Array.isArray(s.raids) ? s.raids : d.raids,
     defaultDays: Array.isArray(s.defaultDays) ? s.defaultDays : d.defaultDays,
   };
@@ -689,6 +707,7 @@ const isArcane = e => e.c === 'Mage' && e.s === 'Arcane';
 // ranged 3>4>2>1 with hunters after the casters. Shadow Priests and Arcane Mages take what is left of the
 // healer group before anyone else. A 10-man has no ranged group, so its ranged fill 2>1.
 // Shamans go where their Tremor Totem is needed before the groups fill, so nobody has to move for them.
+// Paladins come next, one per group for their party-wide auras: tanks, healers, melee, then ranged.
 function makeGroups(roster, size) {
   const nG = Math.max(1, Math.ceil(size / 5));
   const groups = Array.from({ length: nG }, () => []);
@@ -699,6 +718,7 @@ function makeGroups(roster, size) {
 
   roster.filter(e => e.r === 'Tank').forEach(e => place(e, groups));
   const placed = placeShamans(roster, groups, healGroup);
+  placed.push(...placePaladins(roster.filter(e => e.r !== 'Tank' && !placed.includes(e)), groups, healGroup));
   const free = roster.filter(e => !placed.includes(e));
   free.filter(e => e.r === 'Healer').sort((a, b) => (b.c === 'Shaman') - (a.c === 'Shaman')).forEach(e => place(e, backToFront));
   const ranged = free.filter(e => e.r === 'Ranged').sort((a, b) => CASTER_ORDER.indexOf(a.c) - CASTER_ORDER.indexOf(b.c));
@@ -725,6 +745,24 @@ function placeShamans(roster, groups, healGroup) {
     left.splice(left.indexOf(s), 1);
     placed.push(s);
     t.push(s);
+  }
+  return placed;
+}
+
+// One Paladin per group in the order tank group, healer group, melee group, ranged group. A group that
+// already has one (a Protection Paladin tank) is skipped. Each group takes the Paladin whose role fits it best.
+function placePaladins(roster, groups, healGroup) {
+  const nG = groups.length;
+  const targets = [...new Set([groups[0], healGroup, groups[1], nG > 2 ? groups[nG - 2] : null])].filter(Boolean);
+  const left = roster.filter(e => e.c === 'Paladin'), placed = [];
+  const spreadOrder = { Melee: 0, Healer: 1, Ranged: 2 }, healOrder = { Healer: 0, Ranged: 1, Melee: 2 };
+  for (const t of targets) {
+    if (!left.length || t.length >= 5 || t.some(e => e.c === 'Paladin')) continue;
+    const order = t === healGroup ? healOrder : spreadOrder;
+    const p = left.slice().sort((a, b) => order[a.r] - order[b.r])[0];
+    left.splice(left.indexOf(p), 1);
+    placed.push(p);
+    t.push(p);
   }
   return placed;
 }

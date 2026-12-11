@@ -110,7 +110,7 @@ Raids af samme størrelse er samme lockout: ingen kommer med i begge 10-mænd. O
 | Ranged | 3 > 4 > 2 > 1 | 2 > 1 |
 | Hunters | 3 > 4 > 2 > 1, efter de andre ranged | 2 > 1, efter de andre ranged |
 
-Melee fyldes på i rækkefølgen Rogue, Druid, Paladin, Shaman, Warrior. Af hensyn til Tremor Totem kommer den første shaman altid i gruppe 1 hos tanks, den anden hos healerne (en Restoration Shaman, hvis der er en) og den tredje i gruppe 2 i en 20-mand. Det går forud for alt andet, undtagen tanks. **Re-sort groups** bruger også reglerne på et roster, der allerede er lavet.
+Melee fyldes på i rækkefølgen Rogue, Druid, Paladin, Shaman, Warrior. Af hensyn til Tremor Totem kommer den første shaman altid i gruppe 1 hos tanks, den anden hos healerne (en Restoration Shaman, hvis der er en) og den tredje i gruppe 2 i en 20-mand. Det går forud for alt andet, undtagen tanks. Derefter spredes paladins for deres auraer: én i tankgruppen, én hos healerne, én i melee-gruppen og én i ranged-gruppen, i den rækkefølge. En gruppe med en Protection Paladin som tank har allerede sin. Er den eneste paladin Holy, kommer den altså i gruppe 1. **Re-sort groups** bruger også reglerne på et roster, der allerede er lavet.
 
 ### Flyt spillere
 
