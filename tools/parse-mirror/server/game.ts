@@ -7,6 +7,8 @@ export interface BossInfo {
   armor: number;
   /** WoWSims MobType; matters for gear and talents that only work on some creature types. */
   mobType: string;
+  /** The game zone (AreaTable ID in the sim's db.json) the fight is in; see ENCOUNTER_ZONES. */
+  zoneId?: number;
 }
 
 export interface GameProfile {
@@ -95,10 +97,20 @@ export const RAID_ZONES: Record<number, { name: string; size: number; bosses: st
 
 export const game: GameProfile = { ...FOREVER, reportHost: process.env.WCL_HOST || FOREVER.reportHost };
 
-/** Level, armor and creature type of a boss, for the sim. */
+/**
+ * The game zone of each raid's Warcraft Logs encounter IDs. The sim reads it only for the Flasks of Natural Accuracy,
+ * Aggression, Precision and Swiftness: their 2 % counts in Hyjal Summit and the Barrow Deeps.
+ */
+const ENCOUNTER_ZONES: { from: number; to: number; zoneId: number }[] = [
+  { from: 3337, to: 3349, zoneId: 16597 }, // Hyjal Summit
+  { from: 3483, to: 3491, zoneId: 16871 }, // The Barrow Deeps
+];
+
+/** Level, armor, creature type and zone of a boss, for the sim. */
 export const bossInfo = (encounterId: number): BossInfo => ({
   ...game.raidBoss,
   ...game.bosses[encounterId],
+  zoneId: ENCOUNTER_ZONES.find((z) => encounterId >= z.from && encounterId <= z.to)?.zoneId,
 });
 
 /** What the web UI needs to know. No secrets here: this is served to anyone. */

@@ -9,6 +9,20 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.1 (12 December 2026)
+
+### Fixed
+
+- **WoW Forever's new flasks** (Natural Accuracy, Aggression, Precision and Swiftness) now show on the raid and
+  guild pages and in the analysis. The log's combatant info doesn't list them, so they showed as "elixirs, no
+  flask". Parse Mirror now finds them from a flask event elsewhere in the log, or from the player's Stamina
+  against their other pulls: 30 more than with an old flask is a new one. The log doesn't say which new flask that
+  was, so it's the one the player used elsewhere in the log, else a guess by spec, marked "(guessed)": Aggression
+  for melee, hunters and tanks, Accuracy for casters, Swiftness for healers.
+- **Flask of Natural Swiftness** no longer shows as Flask of Natural Accuracy: the game gives its buff that name.
+- **The sim gives the new flasks their 2 %.** It only does so in Hyjal Summit and the Barrow Deeps, and Parse Mirror
+  didn't tell the sim which raid the fight was in, so a Flask of Natural Aggression only added its Stamina.
+
 ## v0.9.0 (12 December 2026) · Windows package
 
 Parse Mirror now runs on **WoW Forever**. TBC Anniversary is removed entirely. Fury and Arms Warrior, all

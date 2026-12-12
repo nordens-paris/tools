@@ -42,6 +42,8 @@ const categoryOf = (c: Consumable): ConsumeUse['category'] | undefined => {
 const CLASS_SPELLS = new Set([133, 143]);
 const BY_SPELL = new Map<number, Consumable>();
 for (const c of consumables) for (const id of c.buffs ?? []) if (!BY_SPELL.has(id) && !CLASS_SPELLS.has(id) && categoryOf(c)) BY_SPELL.set(id, c);
+/** Every flask's buff ID (the old ones and WoW Forever's Flasks of Natural Accuracy, Aggression, Precision, Swiftness). */
+export const FLASK_BUFF_IDS = [...BY_SPELL].filter(([, c]) => categoryOf(c) === 'Flask').map(([id]) => id);
 // Well Fed aura -> the strongest food that leads to it. Forever's foods share one Well Fed per stat (a fish's
 // spell damage is always 1249520) and hand it their own value, so the log can't tell Lobster Stew from Nightfin
 // Soup: raiders eat the best one, so that's what the sim gets.

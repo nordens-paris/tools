@@ -425,6 +425,7 @@ export function buildRequest(opts: {
       // step comes from the log when we have it; 35% is the WoWSims UI default (linear health), kept in order.
       executeProportion20: execute20,
       executeProportion35: Math.max(0.35, execute20),
+      ...(boss.zoneId ? { zoneId: boss.zoneId } : {}),
       targets: [
         {
           name: encounter.name,
