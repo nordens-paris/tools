@@ -1,0 +1,234 @@
+# Installation and operations
+
+Parse Mirror is a small Node server that fetches and analyzes logs from Warcraft Logs, and
+a web page. **Sims run in the visitor's browser** (WoWSims built for WebAssembly), so
+the server uses almost no CPU and can live on a free host.
+
+## How it fits together
+
+1. The browser asks the server to analyze a kill. The server fetches logs (with the server's
+   Warcraft Logs key, or the visitor's own if they entered one) and does the analysis.
+2. The server decides which sims to run (what-ifs, luck, kill time) and sends them one at a
+   time to the browser.
+3. The browser fetches the sim the first time (7 MB, cached after that), runs it in a few Web Workers
+   (one per CPU core, at most 6, or 10 if the browser reports at least 8 GB of memory) and sends
+   the results back. An analysis takes 10–40 seconds depending on the computer. Workers close
+   a minute after the last sim, so the memory (130–200 MB per worker) is given back.
+4. The server collects the results and shows them.
+
+The results are the same as with WoWSims on the command line (same code, same seed).
+
+### Why is the browser slower than the command line?
+
+The command line sim spreads each sim's iterations across all CPU cores; WebAssembly in the browser
+runs on one core per worker. Measured on a 16-core machine (same kill, 2500 iterations):
+one sim takes 0.2 s native and 1.7 s in the browser, and a whole analysis about 4 s native vs 13 s in
+the browser. So if the server runs on your own machine, you can set `SIM_MODE=cli` in `.env`, while
+the hosted version uses the browser.
+
+## Local development
+
+Needs Node.js 22.9+. Go is only needed to rebuild the sim.
+
+```bash
+npm install
+cp .env.example .env    # fill in WCL_API_KEY, and WCL_CLIENT_ID/WCL_CLIENT_SECRET for rankings
+npm run dev
+```
+
+Open http://localhost:5173. `npm run dev` starts the API server (port 5174) and Vite (port 5173,
+which proxies `/api`).
+
+| Command | What it does |
+|---|---|
+| `npm run typecheck` | TypeScript check of server, web, tests and dev scripts |
+| `npm test` | The tests in `tests/`, also run by GitHub on every change |
+| `npm run check-threat -- <folder>` | Checks the tank threat values against a WoWSims source folder |
+| `npm run build` | Typecheck and production build of the web page into `dist/` |
+| `npm start` | The server alone; also serves `dist/`, so page and API share one port |
+| `npm run update-wowsims -- <folder>` | Rebuilds the sim and its data from a new WoWSims Forever release (see [forever.md](forever.md)) |
+
+### The sim
+
+The built sim lives in `web/public/sim/` (`wowsim.wasm.gz` and Go's `wasm_exec.js`) and is
+checked in, so a host doesn't need Go. Prebuilt files aren't allowed in the guild's repo
+(`nordens-paris/tools`), so `wowsim.wasm.gz` is under
+[Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true) instead: download it
+and put it in `web/public/sim/`, or build it yourself. It only needs a rebuild when WoWSims or
+our patches change:
+
+```bash
+go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.10
+npm run update-wowsims -- "WoW Forever Wowsims/forever-<version>"   # WebAssembly + command line sim in bin/ + data
+node scripts/build-wowsims.mjs "WoW Forever Wowsims/forever-<version>" --wasm-only  # WebAssembly only
+```
+
+The command line sim (`bin/wowsimcli`) is used by dev scripts and when the server should sim itself
+(`SIM_MODE=cli`, the fastest locally: also set `WOWSIMS_CLI=bin/wowsimcli.exe`).
+
+### The Windows package for the guild
+
+Guildmates without technical know-how run Parse Mirror locally with a ready package: `parse-mirror-windows.zip`
+under a `parse-mirror-v*` release in `nordens-paris/tools`. It has two files at the top, **Start Parse
+Mirror** and **Update Parse Mirror**, and the tool itself in `app/`, with `wowsim.wasm.gz` and
+the command line sim `bin/wowsimcli.exe` (sims on the pc's own cores).
+
+- `windows/start.ps1` installs Node.js with winget if it's missing, asks for the Warcraft
+  Logs key and a v2 client (saved in `app/.env` and `%APPDATA%\ParseMirror\.env`, so they survive an
+  update), runs `npm ci` and `vite build` when something changed, starts the server on port 5174
+  and opens the page. WoW Forever's rankings and parses are only in the v2 API, so without a client the
+  install has no Top 10; the script tests the client against Warcraft Logs' token endpoint before saving it, asks
+  once on an install from before v0.9.0 too, and Enter alone skips it (`WCL_CLIENT_ID=` empty).
+- `windows/update.ps1` fetches the newest package from releases and replaces `app/`; `.env` and
+  `node_modules` move along.
+- Build the package from a committed tree with `node scripts/package-windows.mjs parse-mirror-vX.Y` (writes
+  `dist-windows/parse-mirror-windows.zip`, about 23 MB) and attach it to the release as an asset.
+
+Every change on `main` gets a new third number in `package.json` (`0.3.1`, `0.3.2`), or a new second number for
+a bigger release (`0.4.0`), and its own section in
+[CHANGELOG.md](../CHANGELOG.md), in the same commit. The package doesn't follow by itself: **Update Parse
+Mirror** only fetches the newest release, so guildmates get changes when a release with
+the same number is made (`parse-mirror-v0.3.2`). Mark the version with **Windows package** in the changelog, and take
+the release notes from there.
+
+The scripts are saved as UTF-8 with BOM; otherwise Windows PowerShell shows non-ASCII characters wrong.
+
+## `.env`
+
+| Variable | Meaning |
+|---|---|
+| `WCL_API_KEY` | The server's Warcraft Logs v1 key (from the profile on forever.warcraftlogs.com, "V1 Client Key"). Optional: without it visitors must enter their own |
+| `WCL_CLIENT_ID` / `WCL_CLIENT_SECRET` | Warcraft Logs v2 client (forever.warcraftlogs.com/api/clients) for rankings, parses and raid rankings. Server only: set in `.env` and in the Render dashboard, never logged or shown. Without them rankings are empty, and the server writes one warning |
+| `WCL_V2_HOST` | Where the v2 API and tokens are fetched (default `classic.warcraftlogs.com`; `forever.warcraftlogs.com` has no v2 API) |
+| `WCL_CONCURRENCY` | Calls to Warcraft Logs at once (default 8). Each takes about 0.4 s, so this sets the speed; the per-minute limit still applies |
+| `ROLES_NEED_OWN_KEY` | `true`: healer and tank analyses and their panels only run with the visitor's own key, so they don't spend the server's hourly budget. Set in `render.yaml`; off locally. The old name `HEALERS_NEED_OWN_KEY` also works |
+| `SIM_MODE` | `browser` (default) or `cli` (WoWSims on the server; needs `WOWSIMS_CLI`) |
+| `WCL_HOST` | The site v1 report data is fetched from (default `classic.warcraftlogs.com`, which also reads WoW Forever logs) |
+| `SIM_ITERATIONS` | Iterations per sim (default 2500) |
+| `SIM_PARALLEL` | Sims side by side with `cli` (default: cores minus one, at most 8) |
+| `VISITOR_LOOKUPS_PER_HOUR` | Lookups per hour per visitor on the server's key (default 60, 0 = no limit). With their own key there's no limit |
+| `MAX_ANALYSES` | Analyses kept in memory (default 50) |
+| `API_PORT` / `PORT` | The server's port. Locally `API_PORT` (5174, from `.env`); hosts like Render set `PORT`, which is used when `API_PORT` isn't set |
+| `HOST` | Where the server listens. Default: `127.0.0.1` with `API_PORT` (a local install has no login), otherwise every network interface, which hosts need |
+| `WCL_CACHE_MB` | Largest size of `.cache/wcl` in MB (default 2048). The oldest responses are deleted at startup |
+
+## Free hosting
+
+### Where?
+
+| Host | Pros | Cons |
+|---|---|---|
+| **[Render](https://render.com) (recommended for testing)** | Easiest: connect a GitHub repo and it builds and starts by itself. Free HTTPS address (`*.onrender.com`). `render.yaml` is ready | Sleeps after 15 minutes without visits; the first visit after that takes 30–60 s. 512 MB RAM. The cache resets on restart |
+| [Koyeb](https://www.koyeb.com) | Like Render | The same kind of limits; needs a bit more setup |
+| Oracle Cloud "Always Free" | A real Linux machine, always on, plenty of RAM | Most setup (account with card, firewall, service, HTTPS) |
+
+Check the host's current terms before you make an account; free plans change.
+
+**Speed on Render free.** The plan has a tenth of a CPU core. Unpacking, parsing and analyzing one
+healer kill takes about 0.1 s of CPU on an ordinary pc and 2–3 s on Render, even when the log is already
+cached; two requests at once share the same core. So everything that fetches
+many logs (healer and tank pages with peers, the raid pages) feels slower than locally, where the cache
+is also full. That's why the healer and tank pages (the healer and tank analysis, the healer score's
+kills, **Show healers**/**Show tanks** and the healer and tank rows on a player's raid page) run in
+the browser on the visitor's own key; the server only decides which analysis a player gets, and builds
+the tank sims. The DPS pages are computed on the server, often on its own key, which must not reach the browser.
+Render's paid Starter plan (0.5 core) or an always-on machine with more cores makes them
+faster without code changes.
+
+For a test in the guild, Render is the obvious choice. If the site gets used a lot, or the sleep
+gets annoying, it can move to an always-on machine later without code changes.
+
+### Render, step by step
+
+**1. Put the code on GitHub.** Render builds from a GitHub repo (private is fine). From the project folder:
+
+```bash
+git init
+git add .
+git commit -m "Parse Mirror proof of concept"
+```
+
+Make an empty repo on GitHub (e.g. `parse-mirror`, private), and follow GitHub's guide to
+push an existing folder (`git remote add origin ...` and `git push -u origin main`).
+`.env`, `bin/`, `.cache/` and `dist/` are in `.gitignore`, so the key doesn't go along.
+
+**2. Create the service.**
+
+1. Log in to render.com with GitHub.
+2. Choose **New → Blueprint** and the repo. Render reads `render.yaml` and creates a free
+   web service with the right build and start commands.
+3. Render asks for the value of `WCL_API_KEY`: paste your v1 key. It's only stored at Render.
+   Add `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET` the same way for rankings.
+4. Press **Apply**. The first build takes a few minutes.
+
+(Without the blueprint: **New → Web Service**, choose the repo, set *Build Command* to
+`npm ci --include=dev && npm run build`, *Start Command* to `npm start`, *Instance Type* to
+Free, and add the environment variables `WCL_API_KEY` and `NODE_VERSION=22`.)
+
+**3. Test.** Open the address Render shows (`https://parse-mirror-xxxx.onrender.com`), click one of
+the examples and wait for the sims to finish under the Sim tab.
+
+**4. Share the address** with the guild. Visitors can use the server's key (60 lookups an hour each) or
+enter their own under "API key".
+
+**Updates:** push to GitHub, and Render builds and restarts automatically.
+
+### Always-on machine (e.g. Oracle Cloud)
+
+```bash
+# Ubuntu with Node.js 22.9+ and git
+git clone <repo> parse-mirror && cd parse-mirror
+npm ci
+cp .env.example .env     # set WCL_API_KEY
+npm run build
+npm start                # page and API on port 5174
+```
+
+Run it as a service with systemd (`/etc/systemd/system/parse-mirror.service`):
+
+```ini
+[Unit]
+Description=Parse Mirror
+After=network.target
+
+[Service]
+WorkingDirectory=/home/ubuntu/parse-mirror
+ExecStart=/usr/bin/npm start
+Restart=on-failure
+User=ubuntu
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl enable --now parse-mirror
+```
+
+Put [Caddy](https://caddyserver.com) in front for HTTPS (`reverse_proxy 127.0.0.1:5174` in
+`Caddyfile`) and open only ports 80/443 to the outside. With `API_PORT` in `.env` the server only listens on
+the machine itself, so it can't be reached around Caddy.
+
+## Running it
+
+- **Quota:** the server's Warcraft Logs key has an hourly budget (1,000 calls on new keys, 3,600 on older ones). An analysis costs
+  about 80 calls the first time, a healer or tank analysis up to 100 (peers are shared by everyone with the same spec
+  on the same boss), and a tank analysis's Sim tab about 10 more per tank; repeat views come from
+  the cache. The per-visitor limit
+  (`VISITOR_LOOKUPS_PER_HOUR`) protects the budget: a whole raid page counts as 5 lookups, an analysis as 3.
+  Uploads of tank analyses for sims are limited to 30 an hour per visitor. Don't click "Use New Limits" on Warcraft Logs;
+  it lowers the budget to 1,000.
+- **Visitors' own keys** are only stored in their browser, only sent with their own requests,
+  and never stored or logged on the server.
+- **Cache:** `.cache/wcl` holds only public log data (gzipped, about 0.2 MB per kill for
+  healer data), is kept under `WCL_CACHE_MB` and can be deleted at any time. The Windows update keeps it.
+- **Memory:** analyses are kept in memory so sims can reuse them (the latest 50). If
+  the server restarts in the middle of an analysis, the page runs it again automatically.
+- **Secrets:** `.env` must never go into git.
+
+## The screenshots in the README
+
+```bash
+npm run dev                          # in one terminal
+npx tsx scripts/screenshots.ts       # in another; needs Chrome or Edge
+```

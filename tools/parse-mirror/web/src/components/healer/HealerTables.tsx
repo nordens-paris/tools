@@ -1,6 +1,6 @@
 import type { HealerAnalysis, HealerDeath, HealerRow } from '../../../../shared/types.ts';
 import { specIcon } from '../../brand.ts';
-import { abilityIcon, fmt, fmtTime, wclReportUrl } from '../../format.ts';
+import { abilityIcon, fmt, fmtTime, wclUrl } from '../../format.ts';
 import { Hint } from '../Hint.tsx';
 
 export const fmtRow = (format: HealerRow['format'], v: number | null) =>
@@ -93,14 +93,17 @@ export function RowTable({ title, subtitle, rows, peers }: { title: string; subt
 /** Share of healing, healing per mana and overheal per spell, you vs the peer medians. */
 export function SpellTable({ analysis: a }: { analysis: HealerAnalysis }) {
   const ranks = a.you.spells.filter((s) => s.ranks);
+  // With no peers there's nothing to put after the slash.
+  const peers = a.peers.length > 0;
   return (
     <section className="panel">
       <div className="panel-head">
         <div>
           <h2>Spells</h2>
           <p className="sub">
-            What your healing came from, next to the peers (medians; healing per mana only over peers who cast the spell). Bigger gaps in healing per mana usually
-            mean the spell landed on targets that didn't need all of it.
+            {peers
+              ? "What your healing came from, next to the peers (medians; healing per mana only over peers who cast the spell). Bigger gaps in healing per mana usually mean the spell landed on targets that didn't need all of it."
+              : 'What your healing came from.'}
           </p>
         </div>
       </div>
@@ -128,21 +131,21 @@ export function SpellTable({ analysis: a }: { analysis: HealerAnalysis }) {
                   </td>
                   <td className="num mono">{s.you.casts || '–'}</td>
                   <td>
-                    <div className="share-bars" title={`You ${pct(s.you.share)} · peers ${pct(s.peers.share)} (${s.peers.users} of ${a.peers.length} cast it)`}>
+                    <div className="share-bars" title={peers ? `You ${pct(s.you.share)} · peers ${pct(s.peers.share)} (${s.peers.users} of ${a.peers.length} cast it)` : undefined}>
                       <div className="share-bar you" style={{ width: `${s.you.share * 100}%` }} />
-                      <div className="share-bar peer" style={{ width: `${s.peers.share * 100}%` }} />
+                      {peers && <div className="share-bar peer" style={{ width: `${s.peers.share * 100}%` }} />}
                       <span className="mono small">
-                        {pct(s.you.share)} <span className="muted">/ {pct(s.peers.share)}</span>
+                        {pct(s.you.share)} {peers && <span className="muted">/ {pct(s.peers.share)}</span>}
                       </span>
                     </div>
                   </td>
                   <td className="num mono">
                     <span className={hpmTone ? `tone-${hpmTone}` : ''}>{s.you.healPerMana === null ? '–' : s.you.healPerMana.toFixed(1)}</span>
-                    <span className="muted"> / {s.peers.healPerMana === null ? '–' : s.peers.healPerMana.toFixed(1)}</span>
+                    {peers && <span className="muted"> / {s.peers.healPerMana === null ? '–' : s.peers.healPerMana.toFixed(1)}</span>}
                   </td>
                   <td className="num mono">
                     {s.you.share ? pct(s.you.overheal) : '–'}
-                    <span className="muted"> / {s.peers.users ? pct(s.peers.overheal) : '–'}</span>
+                    {peers && <span className="muted"> / {s.peers.users ? pct(s.peers.overheal) : '–'}</span>}
                   </td>
                 </tr>
               );
@@ -151,7 +154,7 @@ export function SpellTable({ analysis: a }: { analysis: HealerAnalysis }) {
         </table>
       </div>
       <div className="muted small">
-        Each cell: you / peers.
+        {peers && 'Each cell: you / peers.'}
         {ranks.length > 0 && ` Ranks used: ${ranks.map((s) => `${s.name} (${s.ranks!.length})`).join(', ')}.`}
       </div>
     </section>
@@ -208,7 +211,7 @@ export function PeerTable({ analysis: a }: { analysis: HealerAnalysis }) {
             {a.peers.map((p) => (
               <tr key={`${p.peer.report}:${p.name}`}>
                 <td>
-                  <a className="spell-name" href={`${wclReportUrl(p.peer.report)}?fight=${p.peer.fight}&source=${p.source}&type=healing`} target="_blank" rel="noreferrer">
+                  <a className="spell-name" href={wclUrl(p.peer.report, p.peer.fight, p.source, 'healing')} target="_blank" rel="noreferrer">
                     <img src={iconOf(p.icon)} alt="" />
                     {p.name}
                     <span className="muted small">{p.peer.region}</span>
@@ -216,7 +219,7 @@ export function PeerTable({ analysis: a }: { analysis: HealerAnalysis }) {
                 </td>
                 <td>
                   <span className="muted small">
-                    {p.peer.raidRanking.guild ?? 'Raid'} · {p.peer.raidRanking.metric} #{p.peer.raidRanking.rank} · {fmtTime(p.durationSec)}
+                    {p.peer.raidRanking ? `${p.peer.raidRanking.guild ?? 'Raid'} · ${p.peer.raidRanking.metric} #${p.peer.raidRanking.rank}` : 'This kill'} · {fmtTime(p.durationSec)}
                   </span>
                 </td>
                 <td className="num mono">{p.peer.raid.healers}</td>

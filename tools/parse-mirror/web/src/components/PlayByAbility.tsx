@@ -28,21 +28,29 @@ export function abilityFindingText(hit: NonNullable<ReturnType<typeof biggestAbi
   const { row, reason } = hit;
   const unit = row.byHits ? 'hits' : 'casts';
   const title = `${row.name}: ${fmt(row.gap)} DPS behind ${G.noun}`;
+  // The reason's own part of the gap; "of those N" when the rest of the gap comes from elsewhere.
+  const about = (part: number) => `about ${fmt(part)} DPS${Math.abs(part - row.gap) >= 5 ? ` of those ${fmt(row.gap)}` : ''}`;
   if (reason === 'casts' && row.perMinute !== undefined && row.simPerMinute !== undefined) {
-    // Time spent on another ability instead shows up as a gain in that ability's row.
-    const instead = ' If you spent that time on something else, its row shows what that brought back.';
+    // Time spent on another ability instead shows up as a gain in that ability's row. Hits without casts (melee,
+    // procs, Windfury Totem) follow the time spent hitting the boss instead.
+    const instead = row.byHits
+      ? ' Hits like these follow your time on the boss: movement, a late start or fewer swings to proc from cost them.'
+      : ' If you spent that time on something else, its row shows what that brought back.';
     if (!row.perMinute) {
-      return { title, detail: `The sim of your setup casts ${row.name} ${fmt(row.simPerMinute, 1)} times per minute and you didn't cast it: about ${fmt(-row.castsPart!)} DPS.${instead}` };
+      return {
+        title,
+        detail: `The sim of your setup ${row.byHits ? 'lands' : 'casts'} ${row.name} ${fmt(row.simPerMinute, 1)} times per minute and you didn't ${row.byHits ? 'land' : 'cast'} it: ${about(-row.castsPart!)}.${instead}`,
+      };
     }
     return {
       title,
-      detail: `You ${row.byHits ? 'landed' : 'cast'} ${row.name} ${fmt(row.simPerMinute - row.perMinute, 1)} fewer times per minute than your setup allows in the sim (${fmt(row.perMinute, 1)} vs ${fmt(row.simPerMinute, 1)}); that's about ${fmt(-row.castsPart!)} DPS.${instead}`,
+      detail: `You ${row.byHits ? 'landed' : 'cast'} ${row.name} ${fmt(row.simPerMinute - row.perMinute, 1)} fewer times per minute than your setup allows in the sim (${fmt(row.perMinute, 1)} vs ${fmt(row.simPerMinute, 1)}); that's ${about(-row.castsPart!)}.${instead}`,
     };
   }
   if (reason === 'perCast' && row.perCast !== undefined && row.simPerCast !== undefined) {
     return {
       title,
-      detail: `Your ${row.name} did ${fmt(row.perCast)} per ${unit === 'hits' ? 'hit' : 'cast'} against ${fmt(row.simPerCast)} in the sim, luck removed: about ${fmt(-row.perCastPart!)} DPS. Missing buffs or debuffs, clipped DoTs and hits on adds lower it.`,
+      detail: `Your ${row.name} did ${fmt(row.perCast)} per ${unit === 'hits' ? 'hit' : 'cast'} against ${fmt(row.simPerCast)} in the sim, luck removed: ${about(-row.perCastPart!)}. Missing buffs or debuffs, clipped DoTs and hits on adds lower it.`,
     };
   }
   const pace = row.groupPerMinute !== undefined && row.perMinute !== undefined ? ` They ${row.byHits ? 'landed' : 'cast'} it ${fmt(row.groupPerMinute, 1)} times per minute (median), you ${fmt(row.perMinute, 1)}.` : '';
@@ -105,7 +113,11 @@ function AxisHead({ label, axis }: { label: string; axis: [number, number] }) {
   );
 }
 
-const range = (r?: [number, number]) => (r ? ` (${fmt(r[0] * 100)}–${fmt(r[1] * 100)}%)` : '');
+// A range of one player (or players level with each other) is just that value, shown next to it already.
+const range = (r?: [number, number]) => (r && fmt(r[0] * 100) !== fmt(r[1] * 100) ? ` (${fmt(r[0] * 100)}–${fmt(r[1] * 100)}%)` : '');
+/** "Ref range (90–110%)", "Ref 143%" for one value, "Ref range –" for none: for hover titles. */
+const rangeTitle = (short: string, r?: [number, number]) =>
+  !r ? `${short} range –` : range(r) ? `${short} range${range(r)}` : `${short} ${fmt(r[0] * 100)}%`;
 
 /**
  * Play by ability: where the Play tile comes from. Per ability, how often you cast it and how hard
@@ -185,8 +197,8 @@ export function PlayByAbilityPanel({ execution }: { execution: SimPlayerResult[]
           </div>
           {table.rows.map((r) => {
             const unit = r.byHits ? 'hits' : 'casts';
-            const castsTitle = `${perMin(r.perMinute)} ${unit} per minute; the sim of your setup ${perMin(r.simPerMinute)}${r.groupPerMinute !== undefined ? `; ${G.short} median ${perMin(r.groupPerMinute)}` : ''}. ${G.short} range${range(r.groupCastsRange) || ' –'}.`;
-            const perCastTitle = `${r.perCast !== undefined ? fmt(r.perCast) : '–'} per ${r.byHits ? 'hit' : 'cast'} with luck removed; the sim ${r.simPerCast !== undefined ? fmt(r.simPerCast) : '–'}. ${G.short} range${range(r.groupPerCastRange) || ' –'}.`;
+            const castsTitle = `${perMin(r.perMinute)} ${unit} per minute; the sim of your setup ${perMin(r.simPerMinute)}${r.groupPerMinute !== undefined ? `; ${G.short} median ${perMin(r.groupPerMinute)}` : ''}. ${rangeTitle(G.short, r.groupCastsRange)}.`;
+            const perCastTitle = `${r.perCast !== undefined ? fmt(r.perCast) : '–'} per ${r.byHits ? 'hit' : 'cast'} with luck removed; the sim ${r.simPerCast !== undefined ? fmt(r.simPerCast) : '–'}. ${rangeTitle(G.short, r.groupPerCastRange)}.`;
             return (
               <div key={r.name} className="pba-row">
                 <span className="pba-name">

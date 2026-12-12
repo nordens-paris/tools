@@ -1,0 +1,920 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import { aplGroupsFor, loadRotation, raidAurasOf, setupFromRaw, unsimmedGear, type SimPlayerSetup } from '../server/sim/request.ts';
+import { startingStance, stancesFor } from '../server/analysis/stance.ts';
+import { warriorFury } from '../server/specs/warrior-fury.ts';
+import { imbueFromDamage } from '../server/specs/shaman-enhancement.ts';
+import { assignedJudgement } from '../server/specs/paladin-retribution.ts';
+import { druidFeral } from '../server/specs/druid-feral.ts';
+import { tankSpecFor } from '../server/specs/tanks.ts';
+import { weaponTotemUp } from '../server/sim/environment.ts';
+import { bossDodgePct, specialMissPct, spellMissPct } from '../server/analysis/weaponSkill.ts';
+import { debuffWindows, dropDungeonRuns, freeManaOf, isBossEnemy, isBossSource, talentPointsOf, talentsFromTree } from '../server/wcl/forever.ts';
+import { isPending, optionalParses, percentileOf } from '../server/analysis/characters.ts';
+import { diedAt, potionsUsed } from '../server/analysis/raidAudit.ts';
+import type { WclParse } from '../server/wcl/types.ts';
+import { isPlayer, type WclCombatantInfo, type WclFight, type WclFightsResponse } from '../server/wcl/types.ts';
+import type { WclReader } from '../server/wcl/reader.ts';
+import { bossMeleeShare, bossMeleeShares, bossMeleeSwingShare, heldAuraBands, keptAuraUp, TANKED_SHARE } from '../server/analysis/tank/data.ts';
+import { flatThreat, ruleMult, talentDefense, talentThreatMult } from '../server/analysis/tank/metrics.ts';
+import { FightModel } from '../server/analysis/healer/model.ts';
+import type { HealerFightData } from '../server/analysis/healer/data.ts';
+import { tankSpecs } from '../server/specs/tanks.ts';
+import { tankSimSpecs } from '../server/specs/tank-sim.ts';
+import { foldTickedChannels, hitChance, manaTicksAsBuffs, petFamily, raidTotems, resourceAt } from '../server/analysis/collect.ts';
+import { hunterAplFile, hunterPet, hunterPlaystyle, hunterSurvival, hunterWhatIfs, weaveDamage } from '../server/specs/hunter.ts';
+import { simRatesByName } from '../server/sim/luck.ts';
+import { mageAplFile, mageArmor, mageArcane } from '../server/specs/mage.ts';
+import { parseArmoryPage, simRace } from '../server/armory/race.ts';
+import { curseOf, demonsOf, sacrificeTickPct, warlockAplFile, warlockWhatIfs } from '../server/specs/warlock.ts';
+import { druidBalance, innervateUse } from '../server/specs/druid-balance.ts';
+import { elementalImbue, shamanElemental } from '../server/specs/shaman-elemental.ts';
+import { shamanEnhancement } from '../server/specs/shaman-enhancement.ts';
+import { talentRank } from '../server/data/talents.ts';
+import type { PlayerFightRaw } from '../server/analysis/collect.ts';
+import type { WclEvent } from '../server/wcl/types.ts';
+import type { WclClient } from '../server/wcl/client.ts';
+import { AUTO_HEALS, HEALER_COOLDOWNS, healerSpecFor } from '../server/specs/healers.ts';
+
+test('dungeon runs leave the boss lists, raid kills in the same report stay', () => {
+  const resp = {
+    fights: [
+      { id: 6, name: 'Upper Blackrock Spire', boss: 10255, start_time: 0, end_time: 2_000_000, dungeonPulls: [{ boss: 3062 }] },
+      { id: 8, name: 'Onyxia', boss: 251084, start_time: 2_600_000, end_time: 2_900_000, kill: true },
+    ],
+    friendlies: [],
+    enemies: [],
+  } as unknown as WclFightsResponse;
+  const out = dropDungeonRuns(resp);
+  assert.deepEqual(out.fights.map((f) => [f.id, f.boss]), [[6, 0], [8, 251084]]);
+  // A report without dungeon runs comes back as it was.
+  const raid = { fights: [resp.fights[1]], friendlies: [], enemies: [] } as unknown as WclFightsResponse;
+  assert.equal(dropDungeonRuns(raid), raid);
+});
+
+test("a log's talent tree becomes the sim's talent string", () => {
+  // Trait entry 130661 is Enrage, 5 of 5 (wago.tools TraitNodeEntry, build 1.60.1).
+  const { className, talents, unknown } = talentsFromTree([{ id: 130661, rank: 5 }]);
+  assert.equal(className, 'Warrior');
+  assert.deepEqual(unknown, []);
+  const trees = talents!.split('-');
+  assert.equal(trees.length, 3);
+  assert.equal([...talents!].filter((c) => c !== '-').reduce((s, c) => s + Number(c), 0), 5);
+});
+
+test("the Fury APL still has every group the spec switches by the player's casts", () => {
+  for (const file of ['warrior-fury.apl.json', 'warrior-fury-2h.apl.json']) {
+    const apl = JSON.parse(readFileSync(`data/wowsims/${file}`, 'utf8')) as { groups?: { name: string }[] };
+    const names = new Set((apl.groups ?? []).map((g) => g.name));
+    for (const group of Object.keys(warriorFury.sim.aplGroupsByCast ?? {})) assert.ok(names.has(group), `${file} has no group "${group}"`);
+  }
+});
+
+test('APL groups follow what the player cast', () => {
+  const { enable, disable } = aplGroupsFor(warriorFury, { used: { used: ['Sunder Armor', 'Overpower'] } } as never);
+  assert.ok(enable.includes('Sunder Armor') && enable.includes('Overpower Weaving'));
+  assert.ok(disable.includes('Recklessness ON/OFF') && disable.includes('Rend Weave ON/OFF'));
+});
+
+test("special attacks' miss chance follows the sim's weapon skill table", () => {
+  // Level 63 boss: 8% at no bonus skill, 6% at +5 (the gap drops to 10), 5.9% at +6.
+  assert.equal(specialMissPct(0), 8);
+  assert.equal(specialMissPct(5), 6);
+  assert.ok(Math.abs(specialMissPct(6) - 5.9) < 1e-9);
+});
+
+test('a player who took a third of the boss melee tanked; one who pulled aggro for a moment did not', async () => {
+  // The Beast in w3RL1CVh2nczjkXg: the warrior tank took 75%, the paladin 12% and a rogue 13% of the boss's melee.
+  const entries = [
+    { id: 1, name: 'Tank', icon: 'Warrior-Protection', total: 0, sources: [{ total: 7500, type: 'Boss' }, { total: 900, type: 'NPC' }] },
+    { id: 2, name: 'Off-tank', icon: 'Paladin-Protection', total: 0, sources: [{ total: 1200, type: 'Boss' }] },
+    { id: 3, name: 'Rogue', icon: 'Rogue-Assassination', total: 0, sources: [{ total: 1300, type: 'Boss' }] },
+  ];
+  const client = { table: async () => ({ entries }) } as unknown as WclReader;
+  const share = await bossMeleeShares(client, 'x', { start_time: 0, end_time: 1 });
+  assert.equal(share(1), 0.75);
+  assert.ok(share(1) >= TANKED_SHARE);
+  assert.ok(share(3) < TANKED_SHARE);
+  assert.equal(share(4), 0);
+});
+
+test('starting rage is the last rage reading in the 5 s before the pull, else 0 (rage decays unlogged)', async () => {
+  const graph = (data: [number, number][]) => ({ table: async () => ({ series: [{ data }] }) }) as unknown as Pick<WclClient, 'table'>;
+  // Jace on General Drakkisath: 70 rage 3.7 s before the pull.
+  assert.equal(await resourceAt(graph([[96_300, 70]]), 'x', 100_000, 1, 101), 70);
+  // The last of several readings counts, and none after the pull.
+  assert.equal(await resourceAt(graph([[95_500, 30], [99_000, 45], [100_500, 60]]), 'x', 100_000, 1, 101), 45);
+  // No reading in the window (Razza on Quartermaster Zigris, 25 rage 21 s before): decayed to 0.
+  assert.equal(await resourceAt(graph([]), 'x', 100_000, 1, 101), 0);
+  assert.equal(await resourceAt({ table: async () => ({}) } as unknown as Pick<WclClient, 'table'>, 'x', 100_000, 1, 101), 0);
+});
+
+test("an Enhancement shaman's imbue comes from its damage in the log, Windfury Weapon when none shows", () => {
+  assert.equal(imbueFromDamage(['Melee', 'Windfury Weapon', 'Windfury Totem']), 'WindfuryWeapon');
+  assert.equal(imbueFromDamage(['Melee', 'Flametongue Attack']), 'FlametongueWeapon');
+  assert.equal(imbueFromDamage(['Melee', 'Stormstrike']), 'WindfuryWeapon');
+});
+
+test('the Enhancement APL still casts the spells the spec tracks', () => {
+  const apl = readFileSync(new URL('../data/wowsims/shaman-enhancement.apl.json', import.meta.url), 'utf8');
+  for (const id of [17364, 10414, 10448, 15208, 408345, 10614]) assert.ok(apl.includes(`"spellId": ${id}`), `spell ${id}`);
+});
+
+test("a paladin's assigned judgement comes from its debuff on the boss, else the seal it had up", () => {
+  assert.equal(assignedJudgement({ used: [], ownAuras: ['Judgement of Wisdom'], buffs: ['Seal of the Crusader'] })?.spell.spellId, 20357);
+  assert.equal(assignedJudgement({ used: [], ownAuras: [], buffs: ['Seal of the Crusader', 'Seal of Command'] })?.spell.spellId, 20308);
+  assert.equal(assignedJudgement({ used: [], ownAuras: [], buffs: ['Seal of Command'] }), undefined);
+});
+
+test('the Retribution APLs have the groups and variables the spec sets', () => {
+  for (const file of ['paladin-retribution.apl.json', 'paladin-retribution-holy-shock.apl.json', 'paladin-retribution-uw-sof.apl.json']) {
+    const apl = JSON.parse(readFileSync(`data/wowsims/${file}`, 'utf8')) as { groups?: { name: string }[]; valueVariables?: { name: string }[] };
+    const groups = new Set((apl.groups ?? []).map((g) => g.name));
+    for (const g of ['Activate assigned aura', 'Cast assigned judgement']) assert.ok(groups.has(g), `${file} has no group "${g}"`);
+    assert.ok(apl.valueVariables?.some((v) => v.name === 'Has assigned judgement'), `${file} has no "Has assigned judgement"`);
+  }
+});
+
+test('a weapon totem counts when its hits per swing show it up at least 40% of the fight', () => {
+  // A cat with 3 Windfury Totem hits in 69 swings had the totem a fifth of the time; 58 Flametongue hits were most of it.
+  assert.equal(weaponTotemUp(3, 69, 0.2), false);
+  assert.equal(weaponTotemUp(58, 69, 1), true);
+  assert.equal(weaponTotemUp(5, 23, 0.2), true);
+  assert.equal(weaponTotemUp(2, 4, 0.2), false);
+});
+
+test('a "Druid-Feral" who was longer in bear form than in Cat Form is a bear tank; a cat is not', () => {
+  const uptimes = (u: Record<string, number>) => (aura: string) => u[aura] ?? 0;
+  assert.equal(tankSpecFor('Druid-Feral', uptimes({ 'Dire Bear Form': 0.26, 'Cat Form': 0.1 }))?.label, 'Feral Tank (Bear)');
+  assert.equal(tankSpecFor('Druid-Feral', uptimes({ 'Cat Form': 0.98 })), undefined);
+  assert.equal(tankSpecFor('Druid-Feral'), undefined);
+  assert.equal(tankSpecFor('Warrior-Fury', uptimes({ 'Defensive Stance': 1 })), undefined);
+});
+
+test('the Feral APL casts Faerie Fire at the top level, so onlyIfCast can switch it off', () => {
+  const apl = JSON.parse(readFileSync('data/wowsims/druid-feral.apl.json', 'utf8')) as { priorityList: { action: { castSpell?: { spellId?: { spellId?: number } } } }[] };
+  for (const { spellId } of druidFeral.sim.onlyIfCast ?? []) assert.ok(apl.priorityList.some((i) => i.action.castSpell?.spellId?.spellId === spellId), `spell ${spellId}`);
+});
+
+test('Arcane Missiles logged one cast per missile folds into one channel per run of missiles', () => {
+  const ev = (timestamp: number, guid: number, name: string, type = 'cast') => ({ timestamp, type, sourceID: 1, ability: { guid, name, type: 64, abilityIcon: '' } }) as unknown as WclEvent;
+  // Two Missile Barrage channels (0.5 s missiles) back to back, the second clipped at three, then an Arcane Blast.
+  const events = [ev(10410, 1239700, 'Arcane Blast'), ...[10920, 11410, 11920, 12410, 12900, 13400, 13900, 14400].map((t) => ev(t, 10274, 'Arcane Missiles')), ev(14400, 1239700, 'Arcane Blast', 'begincast')];
+  foldTickedChannels(events, mageArcane.tickedChannels!);
+  const missiles = events.filter((e) => e.ability?.name === 'Arcane Missiles');
+  assert.deepEqual(missiles.map((e) => [e.type, Math.round(e.timestamp)]), [['begincast', 10425], ['cast', 12900], ['begincast', 12900], ['cast', 14400]]);
+  assert.equal(events.length, 6);
+});
+
+test('the mage rotation follows Frostfire Bolt casts, the deepest tree and Heating Up', () => {
+  const raw = (talents: string, casts: string[] = []) => ({ fight: { talents, casts: casts.map((name) => ({ name })) } }) as unknown as Parameters<typeof mageAplFile>[0];
+  assert.equal(mageAplFile(raw('050205223101311531-5500003-003')), 'mage-arcane.apl.json');
+  assert.equal(mageAplFile(raw('050205203100311531-525000012001-003')), 'mage-arcane-fire.apl.json');
+  assert.equal(mageAplFile(raw('0502052001001-55500001230133031-003')), 'mage-fire.apl.json');
+  assert.equal(mageAplFile(raw('-5550000123011303-2035010311013002', ['Frostfire Bolt'])), 'mage-ffb.apl.json');
+  // Deeper in Frost: the Frost rotation, Frostfire Bolt or not (Apmbillion Mage on Khalith).
+  assert.equal(mageAplFile(raw('000000000000000000-25500300030020000-213500033121331201', ['Frostfire Bolt'])), 'mage-frost.apl.json');
+  assert.equal(mageAplFile(raw('203205-5-053500011121331251')), 'mage-frost.apl.json');
+  for (const file of ['mage-arcane.apl.json', 'mage-arcane-fire.apl.json', 'mage-fire.apl.json', 'mage-ffb.apl.json', 'mage-frost.apl.json']) {
+    assert.ok(JSON.parse(readFileSync(`data/wowsims/${file}`, 'utf8')).priorityList.length > 0, file);
+  }
+});
+
+test("a mage's armor comes from the buffs, with none when the log shows none", () => {
+  assert.equal(mageArmor([{ name: 'Mage Armor', uptimePct: 100 }]), 'MageArmorMageArmor');
+  assert.equal(mageArmor([{ name: 'Ice Armor', uptimePct: 80 }]), 'MageArmorFrostArmor');
+  assert.equal(mageArmor([{ name: 'Arcane Brilliance', uptimePct: 100 }]), 'MageArmorNone');
+});
+
+test("an armory page's character gives the class and the sim's race", () => {
+  const page = '<script>var characterProfileInitialState = {"character":{"avatar":{},"class":{"id":8,"name":"Mage","enum":"MAGE"},"race":{"id":95,"name":"High Order Skyborne","enum":"HIGHORDERSKYBORNE"}}};</script>';
+  assert.deepEqual(parseArmoryPage(page), { className: 'Mage', race: 'High Order Skyborne' });
+  assert.equal(parseArmoryPage('<html>Not found</html>'), undefined);
+  assert.equal(simRace('High Order Skyborne'), 'RaceHighOrderSkyborne');
+  assert.equal(simRace('Night Elf'), 'RaceNightElf');
+  assert.equal(simRace('Pandaren'), undefined);
+});
+
+test('the warlock build follows the deepest tree, Wrack, and Searing Pain against Shadow Bolt', () => {
+  const raw = (talents: string, casts: Record<string, number> = {}) =>
+    ({ fight: { talents, casts: Object.entries(casts).map(([name, n]) => ({ name, casts: n })) } }) as unknown as Parameters<typeof warlockAplFile>[0];
+  assert.equal(warlockAplFile(raw('25500020135201351-0050203001-05')), 'warlock-aff-wrack.apl.json');
+  assert.equal(warlockAplFile(raw('2550002013520105--0550205003')), 'warlock-sm-ruin.apl.json');
+  assert.equal(warlockAplFile(raw('011-0305003201220301351-0050055003', { 'Searing Pain': 20, 'Shadow Bolt': 2 })), 'warlock-demo-fire-brand.apl.json');
+  assert.equal(warlockAplFile(raw('011-0005003231220301351-0550005003', { 'Shadow Bolt': 20 })), 'warlock-demo-shadow-brand.apl.json');
+  assert.equal(warlockAplFile(raw('2550002013--0050355103101351')), 'warlock-destro.apl.json');
+  for (const file of ['warlock-aff-wrack', 'warlock-sm-ruin', 'warlock-demo-fire-brand', 'warlock-demo-shadow-brand', 'warlock-destro']) {
+    assert.ok(JSON.parse(readFileSync(`data/wowsims/${file}.apl.json`, 'utf8')).priorityList.length > 0, file);
+  }
+});
+
+test("a warlock's curse, demon out and demon sacrificed come from the log", () => {
+  const raw = (casts: string[], pets: { summon: string; damage: number }[], buffs: { id: number; name: string; uptimePct: number }[] = []) =>
+    ({ fight: { casts: casts.map((name) => ({ name, casts: 1 })), pets: pets.map((p) => ({ ...p, kind: 'pet' })), buffs } }) as unknown as Parameters<typeof demonsOf>[0];
+  assert.equal(curseOf(raw(['Curse of Recklessness', 'Bane of Agony'], [])), 'Recklessness');
+  assert.equal(curseOf(raw(['Bane of Agony'], [])), 'NoCurse');
+  assert.deepEqual(demonsOf(raw([], [{ summon: 'Summon Imp', damage: 900 }])), { summon: 'Imp', sacrificedDemon: 'NoSummon' });
+  // A phase-shifted Imp does no damage: not out. Touch of Fire (18791) is the Succubus sacrificed.
+  assert.deepEqual(demonsOf(raw([], [{ summon: 'Summon Imp', damage: 0 }], [{ id: 18791, name: 'Touch of Fire', uptimePct: 100 }])), { summon: 'NoSummon', sacrificedDemon: 'Succubus' });
+});
+
+test("the Shadow APL comes out of the defaults' saved player and casts the spells the spec tracks", () => {
+  const apl = readFileSync('data/wowsims/priest-shadow.apl.json', 'utf8');
+  assert.ok(!JSON.parse(apl).player, 'player.rotation, not the whole player');
+  // Mind Flay, Mind Blast, Shadow Word: Pain, Devouring Plague, Shadow Word: Death, Shadowform.
+  for (const id of [18807, 10947, 10894, 19280, 1309636, 15473]) assert.ok(apl.includes(`"spellId": ${id}`), `spell ${id}`);
+});
+
+test("the Balance APL comes out of the defaults' saved player and casts the spells the spec tracks", () => {
+  const apl = readFileSync('data/wowsims/druid-balance.apl.json', 'utf8');
+  assert.ok(!JSON.parse(apl).player, 'player.rotation, not the whole player');
+  // Wrath, Starfire, Moonfire, Insect Swarm, Innervate (onlyIfCast switches it off), Read Leyline.
+  for (const id of [9912, 9876, 9835, 24977, 29166, 1259705]) assert.ok(apl.includes(`"spellId": ${id}`), `spell ${id}`);
+});
+
+test("a Balance druid's Innervate goes where it went in the log: themselves, a target dummy, or nowhere", () => {
+  const raw = (casts: string[], ownAuras: string[]) =>
+    ({
+      fight: { name: 'Druid', talents: '', casts: casts.map((name) => ({ name, casts: 1 })), pets: [], cooldowns: [], buffs: [{ name: 'Innervate', uptimePct: 15, uses: 1 }], bossDebuffs: [] },
+      ownAuras,
+      raceProto: 'RaceTauren',
+      consumes: { list: [], flags: {} },
+    }) as unknown as PlayerFightRaw;
+  const self = raw(['Wrath', 'Innervate'], ['Innervate']);
+  const given = raw(['Wrath', 'Innervate'], []);
+  const none = raw(['Wrath'], []);
+  assert.deepEqual([innervateUse(self), innervateUse(given), innervateUse(none)], ['self', 'other', 'none']);
+  // Given away: to raid slot 1, a target dummy; Dreamstate's share on the druid isn't a raid Innervate too.
+  const setup = setupFromRaw(given, druidBalance);
+  assert.equal(setup.targetDummies, 1);
+  assert.deepEqual(setup.specOptions, { options: { classOptions: { innervateTarget: { type: 'Player', index: 1 } } } });
+  assert.deepEqual(setup.skipSpells, []);
+  assert.ok(!raidAurasOf(given, druidBalance).buffs.some((b) => b.name === 'Innervate'));
+  // Never cast: the sim skips it, and an Innervate from another druid stays a raid buff.
+  assert.deepEqual(setupFromRaw(none, druidBalance).skipSpells, [29166]);
+  assert.equal(setupFromRaw(none, druidBalance).targetDummies, undefined);
+  assert.ok(raidAurasOf(none, druidBalance).buffs.some((b) => b.name === 'Innervate'));
+  // A cat's Innervate always lands on itself in the sim: only one it cast on itself counts.
+  assert.ok(setupFromRaw(given, druidFeral).skipSpells!.includes(29166));
+  assert.ok(!setupFromRaw(self, druidFeral).skipSpells!.includes(29166));
+});
+
+test("Nature's Reach is in both druid trees' hit (the Feral presets take it too)", () => {
+  assert.equal(talentRank('Druid', druidFeral.talentPresets[1].talents, "Nature's Reach"), 2);
+  assert.ok(druidBalance.hit.talents.some((t) => t.name === "Nature's Reach" && t.pctPerPoint === 2));
+  assert.ok(druidFeral.hit.talents.some((t) => t.name === "Nature's Reach"));
+});
+
+test("the Elemental APL comes out of the defaults' saved player and casts the spells the spec tracks", () => {
+  const apl = readFileSync('data/wowsims/shaman-elemental.apl.json', 'utf8');
+  assert.ok(!JSON.parse(apl).player, 'player.rotation, not the whole player');
+  // Lightning Bolt, Chain Lightning, Flame Shock, Lightning Mastery (timed), Searing Totem, Mana Tide Totem.
+  for (const id of [15208, 10605, 10448, 16166, 10438, 1325256]) assert.ok(apl.includes(`"spellId": ${id}`), `spell ${id}`);
+});
+
+test("an Elemental's imbue comes from its procs in the log, none (an oil) when nothing shows", () => {
+  const raw = (names: string[]) => ({ outcomes: names.map((name) => ({ name })) }) as unknown as Parameters<typeof elementalImbue>[0];
+  assert.equal(elementalImbue(raw(['Lightning Bolt', 'Flametongue Attack'])), 'FlametongueWeapon');
+  assert.equal(elementalImbue(raw(['Lightning Bolt', 'Searing Totem'])), undefined);
+});
+
+test("an Elemental's own Mana Tide is left out of the raid buffs when it cast Mana Tide Totem, another's is kept", () => {
+  const raw = (casts: string[]) =>
+    ({ fight: { casts: casts.map((name) => ({ name, casts: 1 })), buffs: [{ name: 'Mana Tide', uptimePct: 10, uses: 1 }, { name: 'Mana Spring', uptimePct: 100, uses: 0 }], bossDebuffs: [] }, ownAuras: [] }) as unknown as PlayerFightRaw;
+  // The rotation drops Mana Spring itself either way.
+  assert.deepEqual(raidAurasOf(raw(['Lightning Bolt', 'Mana Tide Totem']), shamanElemental).buffs.map((b) => b.name), []);
+  assert.deepEqual(raidAurasOf(raw(['Lightning Bolt']), shamanElemental).buffs.map((b) => b.name), ['Mana Tide']);
+});
+
+test("Tidal Focus counts in both shaman specs' hit (the sim's builds take it)", () => {
+  assert.equal(talentRank('Shaman', shamanElemental.talentPresets[0].talents, 'Tidal Focus'), 5);
+  assert.equal(talentRank('Shaman', shamanEnhancement.talentPresets[0].talents, 'Tidal Focus'), 2);
+  for (const spec of [shamanElemental, shamanEnhancement]) assert.ok(spec.hit.talents.some((t) => t.name === 'Tidal Focus' && t.pctPerPoint === 1));
+});
+
+test("the hit cap and the boss's dodge follow the boss's level as in the sim's attack table (a dungeon boss is 62)", () => {
+  assert.deepEqual([spellMissPct(2), spellMissPct(3)], [6, 17]);
+  assert.deepEqual([specialMissPct(0, 2), specialMissPct(0, 3)], [6, 8]);
+  assert.deepEqual([bossDodgePct(2), bossDodgePct(3)], [6, 6.5]);
+});
+
+const hunterRaw = (durationSec: number, casts: Record<string, number>) =>
+  ({ fight: { durationSec, casts: Object.entries(casts).map(([name, n]) => ({ name, casts: n })) } }) as unknown as PlayerFightRaw;
+
+test("a hunter's playstyle comes from its casts: melee attacks and how many Auto Shots went on beside them", () => {
+  // Turret: Auto Shots and shots, a Raptor Strike once while the boss stood on them.
+  assert.equal(hunterPlaystyle(hunterRaw(60, { 'Auto Shot': 20, 'Aimed Shot': 5, 'Raptor Strike': 1 })), 'turret');
+  // Melee: Raptor Strike, Mongoose Bite and Strider Kick, Auto Shot only on the way in.
+  assert.equal(hunterPlaystyle(hunterRaw(38, { 'Raptor Strike': 6, 'Mongoose Bite': 5, 'Strider Kick': 5, 'Auto Shot': 1 })), 'melee');
+  // Weave: melee attacks between Auto Shots.
+  assert.equal(hunterPlaystyle(hunterRaw(60, { 'Raptor Strike': 9, 'Auto Shot': 18 })), 'weave');
+  assert.equal(hunterAplFile(hunterRaw(60, { 'Auto Shot': 20, 'Summon Hawk': 3 })), 'hunter-turret-hawk.apl.json');
+  assert.equal(hunterAplFile(hunterRaw(60, { 'Auto Shot': 20 })), 'hunter-turret.apl.json');
+  // A weaver is simmed as a turret; a melee hunter keeps the melee rotation.
+  assert.equal(hunterAplFile(hunterRaw(60, { 'Raptor Strike': 9, 'Auto Shot': 18 })), 'hunter-turret.apl.json');
+  assert.equal(hunterAplFile(hunterRaw(60, { 'Raptor Strike': 9, 'Auto Shot': 18, 'Summon Hawk': 2 })), 'hunter-turret-hawk.apl.json');
+  assert.equal(hunterAplFile(hunterRaw(38, { 'Raptor Strike': 6, 'Mongoose Bite': 5, 'Strider Kick': 5, 'Auto Shot': 1 })), 'hunter-melee.apl.json');
+});
+
+test("a weaver's melee damage from the log, and the full weave as a what-if once it's a real share", () => {
+  const out = (o: Record<string, number>, pet: Record<string, number> = {}) => [
+    ...Object.entries(o).map(([name, total]) => ({ name, total })),
+    ...Object.entries(pet).map(([name, total]) => ({ name, total, pet: true })),
+  ];
+  const weaver = { ...hunterRaw(100, { 'Raptor Strike': 9, 'Auto Shot': 30 }), outcomes: out({ 'Auto Shot': 50000, 'Aimed Shot': 30000, Melee: 6000, 'Raptor Strike': 4000 }, { 'Cat: Melee': 20000 }) } as unknown as PlayerFightRaw;
+  // The pet's Melee doesn't count: 10,000 of the player's 90,000.
+  const w = weaveDamage(weaver);
+  assert.equal(w.dps, 100);
+  assert.equal(w.pct.toFixed(1), '11.1');
+  assert.deepEqual(hunterWhatIfs(weaver).map((x) => [x.key, x.setup({ aplFile: 'hunter-turret.apl.json' } as SimPlayerSetup).aplFile]), [['weave', 'hunter-weave.apl.json']]);
+  // A couple of Raptor Strikes is no weave, and a turret gets no what-if.
+  const light = { ...weaver, outcomes: out({ 'Auto Shot': 90000, 'Raptor Strike': 1000 }) } as unknown as PlayerFightRaw;
+  assert.deepEqual(hunterWhatIfs(light), []);
+  assert.deepEqual(hunterWhatIfs({ ...weaver, fight: hunterRaw(100, { 'Auto Shot': 30 }).fight } as PlayerFightRaw), []);
+});
+
+test("the hunter APLs cast the log's spell ids and have the toggles aplVariables sets", () => {
+  const vars: Record<string, string[]> = {
+    turret: ['Use Aimed Shot', 'Use Multi-Shot', 'Use Arcane Shot', 'Use Sniper Shot', 'Use Summon Hawk'],
+    'turret-hawk': ['Use Aimed Shot', 'Use Multi-Shot', 'Use Arcane Shot', 'Use Summon Hawk'],
+    weave: ['Use Aimed Shot', 'Use Multi-Shot', 'Use Arcane Shot', 'Use Summon Hawk'],
+    melee: ['Use Summon Hawk'],
+  };
+  for (const [file, names] of Object.entries(vars)) {
+    const text = readFileSync(`data/wowsims/hunter-${file}.apl.json`, 'utf8');
+    const apl = JSON.parse(text) as { valueVariables: { name: string }[] };
+    for (const name of names) assert.ok(apl.valueVariables.some((v) => v.name === name), `${file}: ${name}`);
+    // Serpent Sting, Arcane Shot, Hunter's Mark, Summon Hawk.
+    for (const id of [13555, 14287, 14325, 1293527]) assert.ok(text.includes(`"spellId": ${id}`), `${file}: spell ${id}`);
+  }
+  // Aimed Shot and Sniper Shot at range, Raptor Strike, Mongoose Bite and Strider Kick in melee.
+  for (const id of [20904, 1310786]) assert.ok(readFileSync('data/wowsims/hunter-turret.apl.json', 'utf8').includes(`"spellId": ${id}`));
+  for (const id of [14266, 14271, 1317257]) assert.ok(readFileSync('data/wowsims/hunter-melee.apl.json', 'utf8').includes(`"spellId": ${id}`));
+});
+
+test("a hunter pet's family comes from its own ability, the sim's Forever families", () => {
+  assert.equal(petFamily(['Melee', 'Bite', 'Lightning Breath']), 'WindSerpent');
+  assert.equal(petFamily(['Melee', 'Claw', 'Bite']), 'Cat');
+  assert.equal(petFamily(['Melee', 'Claw']), 'BirdOfPrey');
+  assert.equal(petFamily(['Melee']), undefined);
+  // A pet that only swung is a Cat; no pet out (Lone Wolf) is none.
+  assert.equal(hunterPet({ fight: { pets: [{ kind: 'pet', uptimePct: 48 }] }, hasPet: true } as unknown as PlayerFightRaw).petType, 'Cat');
+  assert.deepEqual(hunterPet({ fight: { pets: [] }, hasPet: false } as unknown as PlayerFightRaw), { petType: 'PetNone', petUptime: 1 });
+});
+
+test("Surefooted counts in the hunters' hit, and the sim's Auto Shots count as casts", () => {
+  assert.equal(talentRank('Hunter', hunterSurvival.talentPresets[0].talents, 'Surefooted'), 3);
+  assert.equal(talentRank('Hunter', '-00530501114-500230230050221051', 'Surefooted'), 3);
+  assert.ok(hunterSurvival.hit.talents.some((t) => t.name === 'Surefooted' && t.pctPerPoint === 1));
+  const shoot = { id: { otherId: 'OtherActionShoot' }, targets: [{ casts: 18, hits: 15, crits: 3, damage: 9000 }] };
+  const rates = simRatesByName({ actions: [shoot] } as unknown as Parameters<typeof simRatesByName>[0]);
+  assert.equal(rates.get('Auto Shot')?.casts, 18);
+});
+
+test("a stance held from before the pull is up from the pull until it's dropped, and again once it's back", () => {
+  const ev = (timestamp: number, type: string) => ({ timestamp, type, ability: { guid: 71, name: 'Defensive Stance' } }) as WclEvent;
+  const [held] = heldAuraBands([{ ability: 71, name: 'Defensive Stance' }], [ev(5000, 'removebuff'), ev(8000, 'applybuff')], 0, 20_000);
+  assert.deepEqual(held.bands, [
+    { startTime: 0, endTime: 5000 },
+    { startTime: 8000, endTime: 20_000 },
+  ]);
+  assert.equal(held.totalUptime, 17_000);
+  // Never dropped: the whole pull.
+  assert.equal(heldAuraBands([{ ability: 71, name: 'Defensive Stance' }], [], 0, 20_000)[0].totalUptime, 20_000);
+});
+
+test("WoW Forever logs absolute health, and the model reads a tank's max health from it", () => {
+  const data = {
+    report: 'abcdABCD12345678',
+    fight: { id: 1, name: 'Boss', start_time: 0, end_time: 60_000, boss: 1 },
+    players: [{ id: 1, name: 'Tank', icon: 'Warrior-Protection', type: 'Warrior', fights: [{ id: 1 }] }],
+    healing: [],
+    damage: [
+      { timestamp: 1000, type: 'damage', sourceID: 9, targetID: 1, amount: 2000, resourceActor: 2, hitPoints: 7704, maxHitPoints: 9704 },
+      { timestamp: 2000, type: 'damage', sourceID: 9, targetID: 1, amount: 2000, resourceActor: 2, hitPoints: 5704, maxHitPoints: 9704 },
+    ],
+    casts: [],
+    buffs: [],
+    deaths: [],
+    resources: [],
+    combatants: [],
+    healingDone: [],
+    meleeTaken: [],
+  } as unknown as HealerFightData;
+  const model = new FightModel(data);
+  assert.deepEqual(model.maxHp(1), { value: 9704, from: 'log' });
+  assert.ok(Math.abs(model.hpAt(1, 1500) - 79.4) < 0.1);
+});
+
+test("the Protection Warrior's threat is WoWSims Forever's", () => {
+  const warrior = tankSpecs.find((s) => s.className === 'Warrior')!;
+  // Defensive Stance +80%; Heroic Strike and Shield Slam by rank, Revenge a multiplier, Sunder 206 + 5% of attack power.
+  assert.equal(warrior.tankAura.mult, 1.8);
+  assert.equal(flatThreat(warrior.spells['Heroic Strike'], 11567), 145);
+  assert.equal(flatThreat(warrior.spells['Heroic Strike'], 25286), 150);
+  assert.equal(flatThreat(warrior.spells['Shield Slam']), 254);
+  assert.equal(flatThreat(warrior.spells.Revenge), 0);
+  assert.equal(warrior.spells.Revenge.mult, 2.25);
+  assert.equal(warrior.spells['Sunder Armor'].apCoef, 0.05);
+  assert.ok(warrior.spells.Cleave.split);
+  assert.equal(warrior.spells['Battle Shout'], undefined);
+
+  // Defiance by rank, only with a shield; full rank without talents.
+  const gear = (offHand: number) => Array.from({ length: 19 }, (_, i) => ({ id: i === 16 ? offHand : 0 }));
+  const info = (talentsString: string | undefined, offHand: number) => ({ sourceID: 1, talentsString, gear: gear(offHand) }) as unknown as Parameters<typeof talentThreatMult>[1];
+  const prot = '03000000000000000-050500050100000000-050530120301021351';
+  assert.equal(talentRank('Warrior', prot, 'Defiance'), 3);
+  assert.equal(talentThreatMult(warrior, info(prot, 1168)), 1.2);
+  assert.equal(talentThreatMult(warrior, info(prot, 754)), 1);
+  assert.equal(talentThreatMult(warrior, info(undefined, 1168)), 1.2);
+  assert.equal(talentThreatMult(warrior, info(prot.replace(/^(\d+-\d+-\d{9})3/, '$11'), 1168)), 1.07);
+  // Anticipation: 4 defense per rank.
+  assert.equal(talentDefense(warrior, info(prot, 1168)), talentRank('Warrior', prot, 'Anticipation') * 4);
+  // Rage threat takes the stance, except Bloodrage's instant rage and Shield Specialization.
+  assert.ok(warrior.rageScaled && warrior.unscaledRage?.includes(2687) && warrior.unscaledRage.includes('Shield Specialization'));
+});
+
+test("the Protection Warrior's tank sim is on the Forever sim's options and rotation", () => {
+  const spec = tankSimSpecs.Warrior;
+  const raw = { fight: { casts: [{ name: 'Battle Shout', id: 25289, casts: 2 }] }, resourceAtPull: 40 } as unknown as PlayerFightRaw;
+  const opts = spec.sim.specOptions(raw, spec.talentPresets[0].talents) as { options: { classOptions: Record<string, unknown> } };
+  assert.deepEqual(opts.options.classOptions, { queueDelay: 250, startingRage: 0, useBattleShout: true, hasBattleShoutRank7: true, hasBsT2: false, defaultStance: 'WarriorStanceDefensive', stanceSnapshot: true });
+  const apl = readFileSync('data/wowsims/warrior-protection.apl.json', 'utf8');
+  // Shield Slam, Revenge, Sunder Armor.
+  for (const id of [23925, 11601, 11597]) assert.ok(apl.includes(`"spellId":${id}`), `spell ${id}`);
+});
+
+test("a warrior's starting stance comes from its first swap, or from what it cast before it", () => {
+  const ev = (t: number, type: string, name: string, guid = 0) => ({ timestamp: t, type, ability: { guid, name } }) as WclEvent;
+  assert.deepEqual(stancesFor(11601, 'Revenge'), ['Defensive']);
+  assert.deepEqual(stancesFor(undefined, 'Whirlwind'), ['Berserker']);
+  assert.equal(stancesFor(23925, 'Shield Slam'), undefined);
+  // Revenge and Shield Slam, no swap: Defensive.
+  assert.equal(startingStance([ev(1, 'cast', 'Shield Slam', 23925), ev(2, 'cast', 'Revenge', 11601)], []), 'Defensive');
+  // The first swap drops Berserker Stance.
+  assert.equal(startingStance([ev(1, 'cast', 'Bloodthirst', 23894)], [ev(5, 'removebuff', 'Berserker Stance'), ev(5, 'applybuff', 'Battle Stance')]), 'Berserker');
+  // Execute (Battle or Berserker) before a swap into Battle Stance: Berserker.
+  assert.equal(startingStance([ev(1, 'cast', 'Execute', 20662), ev(6, 'cast', 'Overpower', 11585)], [ev(5, 'applybuff', 'Battle Stance')]), 'Berserker');
+  // Nothing stance-bound: unknown.
+  assert.equal(startingStance([ev(1, 'cast', 'Bloodthirst', 23894)], []), undefined);
+});
+
+test("a tank's situational cooldowns go when the player used them, with a stance swap where Defensive Stance can't cast them", () => {
+  const spec = tankSimSpecs.Warrior;
+  const player = (cooldowns: SimPlayerSetup['timing']['cooldowns']) =>
+    ({ aplFile: 'warrior-protection.apl.json', gear: [], specOptions: { options: { classOptions: { defaultStance: 'WarriorStanceDefensive' } } }, timing: { cooldowns } }) as unknown as SimPlayerSetup;
+  const never = { atSec: undefined };
+  const json = (x: unknown) => JSON.stringify(x);
+  const used = loadRotation(spec, player([
+    { spellId: 20230, atSec: 30, stanceSwap: true },
+    { spellId: 1719, ...never, stanceSwap: true },
+    { spellId: 12328, ...never },
+    { spellId: 871, ...never },
+    { spellId: 12975, ...never },
+  ])) as unknown as { prepullActions: unknown[]; priorityList: { action: Record<string, any> }[] };
+  // Retaliation: out of the pre-pull, at 30 s with Battle Stance before it and Defensive Stance after.
+  assert.ok(!json(used.prepullActions).includes('"spellId":20230'));
+  // Its Battle Stance and Defensive Stance swaps before the pull go with it.
+  assert.ok(!json(used.prepullActions).includes('"spellId":2457') && !json(used.prepullActions).includes('"spellId":71}'));
+  const retaliation = used.priorityList.find((i) => json(i.action.sequence ?? '').includes('"spellId":20230'))!;
+  assert.deepEqual(retaliation.action.sequence.actions.map((a: any) => a.castSpell.spellId.spellId), [2457, 20230, 71]);
+  assert.ok(json(retaliation.action.condition).includes('30.0s'));
+  // Unused: never, and the Execute group (which also casts Recklessness) isn't held back by it.
+  for (const id of [1719, 12328, 871, 12975]) {
+    for (const i of used.priorityList.filter((x) => x.action.castSpell?.spellId.spellId === id)) assert.equal(json(i.action.condition), json({ const: { val: 'false' } }), `spell ${id}`);
+  }
+  assert.equal(used.priorityList.find((i) => i.action.groupReference?.groupName === 'Execute')!.action.condition, undefined);
+  // Cast before the pull: the APL's own pre-pull Retaliation stays and none comes in the pull.
+  const before = loadRotation(spec, player([{ spellId: 20230, atSec: undefined, prepull: true, stanceSwap: true }])) as unknown as typeof used;
+  assert.ok(json(before.prepullActions).includes('"spellId":20230') && json(before.prepullActions).includes('"spellId":2457'));
+});
+
+
+test("the Protection Paladin's threat is WoWSims Forever's", () => {
+  const paladin = tankSpecs.find((s) => s.className === 'Paladin')!;
+  // Righteous Fury +80%, and +90% more on Holy: ×3.42. No flat threat.
+  assert.equal(paladin.tankAura.mult, 1.8);
+  assert.equal(paladin.holyMult?.mult, 1.9);
+  assert.equal(paladin.spells['Holy Shield'].mult, 1.2);
+  assert.ok(Object.values(paladin.spells).every((r) => !r.flat));
+  // Iron Creed: +10% a rank on Holy Strike, full rank without talents.
+  const info = (talentsString?: string) => ({ sourceID: 1, talentsString }) as unknown as Parameters<typeof ruleMult>[2];
+  const prot = '00000000000000000-05322102513001531-50233200000000000';
+  assert.equal(talentRank('Paladin', prot, 'Iron Creed'), 3);
+  assert.ok(Math.abs(ruleMult(paladin.spells['Holy Strike'], 'Paladin', info(prot)) - 1.3) < 1e-9);
+  assert.ok(Math.abs(ruleMult(paladin.spells['Holy Strike'], 'Paladin', info(prot.replace('-05322102513001531', '-05322102513001511'))) - 1.1) < 1e-9);
+  assert.ok(Math.abs(ruleMult(paladin.spells['Holy Strike'], 'Paladin', info()) - 1.3) < 1e-9);
+  assert.equal(ruleMult(paladin.spells['Holy Shield'], 'Paladin', info(prot)), 1.2);
+  // Holy Light and Flash of Light make half the healing threat.
+  assert.equal(paladin.spells['Holy Light'].healMult, 0.5);
+  assert.equal(paladin.spells['Flash of Light'].healMult, 0.5);
+  // Anticipation: 4 defense per rank.
+  assert.equal(talentDefense(paladin, info(prot)), 0);
+  assert.equal(talentDefense(paladin, info(prot.replace('-053221025130', '-053221025135'))), 20);
+  // Shield Specialization's mana makes no threat; Krol'dok Resolve's heal does.
+  const noThreat = JSON.parse(readFileSync('data/wowsims/no-threat.json', 'utf8')) as number[];
+  assert.ok(noThreat.includes(1310925) && !noThreat.includes(1324296));
+});
+
+test("Righteous Fury from before the pull: the report's last event before it decides, and with none the log's start", () => {
+  const ev = (timestamp: number, type: string) => ({ timestamp, type, ability: { guid: 25780, name: 'Righteous Fury' } }) as WclEvent;
+  const min = 60_000;
+  assert.equal(keptAuraUp([ev(1 * min, 'applybuff')], 20 * min, 30 * min), true);
+  assert.equal(keptAuraUp([ev(1 * min, 'applybuff')], 40 * min, 30 * min), false);
+  assert.equal(keptAuraUp([ev(1 * min, 'applybuff'), ev(25 * min, 'refreshbuff')], 40 * min, 30 * min), true);
+  assert.equal(keptAuraUp([ev(1 * min, 'applybuff'), ev(5 * min, 'removebuff')], 10 * min, 30 * min), false);
+  // A removebuff at a death doesn't count for a buff that stays through it: up from the refresh before.
+  assert.equal(keptAuraUp([ev(1 * min, 'refreshbuff'), ev(5 * min, 'removebuff')], 10 * min, 30 * min, [5 * min + 300]), true);
+  assert.equal(keptAuraUp([ev(1 * min, 'refreshbuff'), ev(5 * min, 'removebuff')], 10 * min, 30 * min, [7 * min]), false);
+  // Cast before the log began.
+  assert.equal(keptAuraUp([], 10 * min, 30 * min), true);
+  assert.equal(keptAuraUp([], 45 * min, 30 * min), false);
+  // Down at the pull: up from its applybuff.
+  const [held] = heldAuraBands([{ ability: 25780, name: 'Righteous Fury', down: true }], [ev(4000, 'applybuff')], 0, 20_000);
+  assert.deepEqual(held.bands, [{ startTime: 4000, endTime: 20_000 }]);
+  // The pull's first event overrules the guess: a removebuff first means it was up, an applybuff first that it wasn't.
+  const bear = (timestamp: number, type: string) => ({ timestamp, type, ability: { guid: 9634, name: 'Dire Bear Form' } }) as WclEvent;
+  const [reshifted] = heldAuraBands([{ ability: 9634, name: 'Dire Bear Form', down: true }], [bear(15_000, 'removebuff'), bear(16_000, 'applybuff')], 0, 20_000);
+  assert.equal(reshifted.totalUptime, 19_000);
+  const [fromCat] = heldAuraBands([{ ability: 9634, name: 'Dire Bear Form' }], [bear(5000, 'applybuff')], 0, 20_000);
+  assert.deepEqual(fromCat.bands, [{ startTime: 5000, endTime: 20_000 }]);
+});
+
+test("the Protection Paladin's tank sim keeps the player's seal and uses Templar's Bulwark only when they did", () => {
+  const spec = tankSimSpecs.Paladin;
+  const apl = JSON.stringify(JSON.parse(readFileSync('data/wowsims/paladin-protection.apl.json', 'utf8')));
+  // Righteous Fury before the pull, Holy Strike, Holy Shield, Consecration.
+  for (const id of [25780, 10333, 1239570, 20924]) assert.ok(apl.includes(`"spellId":${id}`), `spell ${id}`);
+  const player = (used: string[], bulwarkAt?: number) =>
+    ({ aplFile: spec.sim.aplFile, gear: [], specOptions: {}, used: { used, ownAuras: [] }, timing: { cooldowns: [{ spellId: 1311015, atSec: bulwarkAt }] } }) as unknown as SimPlayerSetup;
+  type Rot = { priorityList: { hide?: boolean; action: Record<string, any> }[] };
+  const shown = (r: Rot, id: number) => r.priorityList.some((i) => !i.hide && i.action.castSpell?.spellId.spellId === id);
+  const fury = loadRotation(spec, player(['Seal of Fury', 'Holy Strike'])) as unknown as Rot;
+  assert.ok(shown(fury, 20423) && !shown(fury, 20293));
+  const righteousness = loadRotation(spec, player(['Seal of Righteousness', 'Holy Strike'])) as unknown as Rot;
+  assert.ok(!shown(righteousness, 20423) && shown(righteousness, 20293));
+  // Templar's Bulwark: never without a use in the log, else from then.
+  const never = loadRotation(spec, player(['Seal of Fury'])) as unknown as Rot;
+  const bulwark = (r: Rot) => r.priorityList.filter((i) => i.action.castSpell?.spellId.spellId === 1311015);
+  assert.ok(bulwark(never).every((i) => JSON.stringify(i.action.condition) === JSON.stringify({ const: { val: 'false' } })));
+  const at = loadRotation(spec, player(['Seal of Fury'], 42)) as unknown as Rot;
+  assert.ok(bulwark(at).length && bulwark(at).every((i) => JSON.stringify(i.action.condition).includes('42.0s')));
+});
+
+test("the bear's threat is WoWSims Forever's", () => {
+  const bear = tankSpecs.find((s) => s.className === 'Druid')!;
+  // Bear Form (Passive2) +115%; Feral Instinct is no threat in Forever.
+  assert.equal(bear.tankAura.mult, 2.15);
+  assert.equal(bear.talent, undefined);
+  assert.equal(bear.spells.Maul.mult, 1.2);
+  assert.equal(bear.spells.Swipe.mult, 1.75);
+  assert.equal(bear.spells['Primal Bite'].mult, 2.1);
+  // Lacerate: 1.5 on the hit, 2.3 a tick.
+  assert.equal(bear.spells.Lacerate.mult, 1.5);
+  assert.equal(bear.spells.Lacerate.tickMult, 2.3);
+  // Faerie Fire: 2 per level, in bear form only; Demoralizing Roar 42 + 0.8 a level over 52.
+  assert.equal(flatThreat(bear.spells['Faerie Fire']), 120);
+  assert.ok(bear.spells['Faerie Fire'].onlyInTankAura);
+  assert.equal(flatThreat(bear.spells['Demoralizing Roar']), 48);
+  // Rage threat takes the form, except Blood Frenzy's; Enrage's ticks aren't in the log.
+  assert.ok(bear.rageScaled && bear.unscaledRage?.includes(16959));
+  assert.deepEqual([bear.unloggedRage?.spell, bear.unloggedRage?.perTick, bear.unloggedRage?.ticks], ['Enrage', 2, 10]);
+});
+
+test('a kept buff without a duration: the last event before the pull decides, and with none it is up', () => {
+  const ev = (timestamp: number, type: string) => ({ timestamp, type, ability: { guid: 25780, name: 'Righteous Fury' } }) as WclEvent;
+  const hour = 3_600_000;
+  assert.equal(keptAuraUp([ev(1000, 'applybuff')], hour, undefined), true);
+  assert.equal(keptAuraUp([ev(1000, 'applybuff'), ev(5000, 'removebuff')], hour, undefined), false);
+  assert.equal(keptAuraUp([], hour, undefined), true);
+  // A bear's form comes from what it cast in the pull instead.
+  assert.ok(tankSpecs.find((s) => s.className === 'Druid')!.tankAura.kept?.castIn?.includes('Maul'));
+});
+
+test("the bear's tank sim is on the Forever sim's rotation, with Barkskin and Frenzied Regeneration only when used", () => {
+  const spec = tankSimSpecs.Druid;
+  const apl = JSON.stringify(JSON.parse(readFileSync('data/wowsims/druid-bear.apl.json', 'utf8')));
+  // Enrage before the pull, Maul, Lacerate, Primal Bite, Swipe.
+  for (const id of [5229, 9881, 1235827, 1238070, 9908]) assert.ok(apl.includes(`"spellId":${id}`), `spell ${id}`);
+  const player = { aplFile: spec.sim.aplFile, gear: [], specOptions: {}, timing: { cooldowns: [{ spellId: 22812 }, { spellId: 22842, atSec: 30 }] } } as unknown as SimPlayerSetup;
+  const rot = loadRotation(spec, player) as unknown as { priorityList: { action: Record<string, any> }[] };
+  const of = (id: number) => rot.priorityList.filter((i) => i.action.castSpell?.spellId.spellId === id).map((i) => JSON.stringify(i.action.condition));
+  assert.ok(of(22812).length && of(22812).every((c) => c === JSON.stringify({ const: { val: 'false' } })));
+  assert.ok(of(22842).length && of(22842).every((c) => c.includes('30.0s')));
+});
+
+test("a bare class icon without talents gets its healer spec from WoW Forever's own heals", () => {
+  assert.equal(healerSpecFor('Shaman', ['Riptide'])?.label, 'Restoration Shaman');
+  assert.equal(healerSpecFor('Druid', ['Wild Growth'])?.label, 'Restoration Druid');
+  assert.equal(healerSpecFor('Priest', ['Holy Binding'])?.label, 'Holy Priest');
+  assert.equal(healerSpecFor('Priest', ['Divine Aegis'])?.label, 'Discipline Priest');
+  assert.equal(healerSpecFor('Paladin', ["Light's Vigil"])?.label, 'Holy Paladin');
+  // A spec icon that never heals stays out, whatever it cast.
+  assert.equal(healerSpecFor('Shaman-Enhancement', ['Riptide']), undefined);
+});
+
+test("Forever's proc heals aren't anyone's choice, and TBC-only cooldowns are gone", () => {
+  for (const proc of ['Holy Binding', 'Divine Aegis', 'Bloom', "Light's Vigil", 'Prayer of Mending']) assert.ok(AUTO_HEALS.has(proc), proc);
+  assert.equal(HEALER_COOLDOWNS['Dark Sacrifice'], 'Dark Sacrifice');
+  for (const tbc of ['Divine Illumination', 'Symbol of Hope', 'Arcane Torrent']) assert.equal(HEALER_COOLDOWNS[tbc], undefined);
+});
+
+test("any shaman in the raid gives everyone the usual totems, with Windfury in the air slot instead of Grace of Air", () => {
+  const raid = (...shamans: number[]) =>
+    ({
+      friendlies: [{ id: 1, name: 'Warrior', icon: 'Warrior-Fury', fights: [{ id: 5 }] }, ...shamans.map((id) => ({ id, name: `Shaman ${id}`, icon: 'Shaman-Restoration', fights: [{ id: 5 }] }))],
+    }) as unknown as WclFightsResponse;
+  const names = (fights: WclFightsResponse, windfury: boolean, wants = { physical: true, mana: false }, events: WclEvent[] = []) =>
+    raidTotems(fights, { id: 5 } as WclFight, 1, events, windfury, wants)
+      .map((t) => t.name)
+      .sort();
+  assert.deepEqual(names(raid(), false), []);
+  assert.deepEqual(names(raid(2), false), ['Grace of Air', 'Strength of Earth']);
+  // One shaman's air totem is Windfury; with two, the other can keep Grace of Air.
+  assert.deepEqual(names(raid(2), true), ['Strength of Earth']);
+  assert.deepEqual(names(raid(2, 3), true), ['Grace of Air', 'Strength of Earth']);
+  // Only what does something for the player: a caster gets Mana Spring, even from a cast the log shows.
+  const cast = [{ type: 'cast', sourceID: 2, timestamp: 0, ability: { guid: 10497, name: 'Mana Spring Totem' } }] as WclEvent[];
+  assert.deepEqual(names(raid(2), false, { physical: false, mana: true }, cast), ['Mana Spring']);
+  assert.equal(raidTotems(raid(2), { id: 5 } as WclFight, 1, cast, false, { physical: false, mana: true })[0].uses, 1);
+  // The player's own totems are their rotation, not a raid buff.
+  assert.deepEqual(names(raid(1), false), []);
+});
+
+test("a tank's share of the boss's swings counts swings, not damage, and leaves adds' swings out", () => {
+  const entries = [
+    // Main tank: 15 boss swings. Off-tank: 9 boss swings, plus an add's swings that took half their melee damage.
+    { id: 7, name: 'Main', type: 'Warrior', icon: 'Warrior-Protection', total: 9000, uses: 15, sources: [{ name: 'Boss', total: 9000, type: 'Boss' }] },
+    { id: 54, name: 'Off', type: 'Warrior', icon: 'Warrior-Protection', total: 10000, uses: 18, sources: [{ name: 'Boss', total: 5000, type: 'Boss' }, { name: 'Add', total: 5000, type: 'NPC' }] },
+  ] as unknown as Parameters<typeof bossMeleeSwingShare>[0];
+  assert.equal(bossMeleeSwingShare(entries, 7), 15 / 24);
+  assert.equal(bossMeleeSwingShare(entries, 54), 9 / 24);
+  assert.equal(bossMeleeSwingShare(entries, 99), 0);
+});
+
+test("an enchant named for another slot shows its stats: Forever's neck +5 Strength isn't a bracer enchant", async () => {
+  const { enchantLabel } = await import('../server/data/db.ts');
+  assert.equal(enchantLabel(856, 'Neck'), '+5 Strength');
+  assert.equal(enchantLabel(856, 'Wrist'), 'Enchant Bracer - Strength');
+});
+
+test("Furious Precision is off-hand hit: shown, but not counted against the specials' cap", () => {
+  const gear = Array.from({ length: 17 }, () => ({ id: 0 }));
+  gear[15] = { id: 811 };
+  gear[16] = { id: 871 };
+  // Furious Precision 3/3 (the Fury tree's fifth talent), nothing else.
+  const talents = '00000000000000000-000030000000000000-000000000000000000';
+  const hit = hitChance(warriorFury, { gear } as unknown as WclCombatantInfo, talents, 'RaceHuman')!;
+  assert.equal(hit.pct, 0);
+  assert.deepEqual(hit.extras, ['Furious Precision +10% off hand only']);
+  // Without an off-hand weapon it isn't mentioned at all.
+  gear[16] = { id: 0 };
+  assert.deepEqual(hitChance(warriorFury, { gear } as unknown as WclCombatantInfo, talents, 'RaceHuman')!.extras, []);
+});
+
+test('talent points tell a level 60 character (51) from one still levelling; friendly boss NPCs are not players', () => {
+  assert.equal(talentPointsOf({ talentsString: '30303213002-050530045122100231-0' }), 51);
+  assert.equal(talentPointsOf({ talentsString: '5-0-0' }), 5);
+  assert.equal(talentPointsOf({ talentsString: '5-0-0', unknownTalents: [1] }), undefined);
+  assert.equal(talentPointsOf(undefined), undefined);
+  assert.deepEqual(['Warrior', 'Unknown', 'Pet', 'NPC', 'Boss'].map((type) => isPlayer({ type })), [true, true, false, false, false]);
+});
+
+test('a parse Warcraft Logs has not worked out yet has no percentile', () => {
+  const base = { encounterID: 3345, encounterName: 'Gharalis', spec: 'Fury', reportID: 'r', fightID: 23, characterName: 'x', server: 's', total: 520, duration: 183000, startTime: 0 };
+  const fresh: WclParse = { ...base, percentile: 0, pending: true };
+  const cachedFresh: WclParse = { ...base, percentile: 0 }; // cached before `pending` existed
+  const ranked: WclParse = { ...base, percentile: 0, outOf: 40, rank: 40 }; // last of 40 really is 0
+  assert.equal(isPending(fresh), true);
+  assert.equal(isPending(cachedFresh), true);
+  assert.equal(isPending(ranked), false);
+  assert.equal(percentileOf(fresh), undefined);
+  assert.equal(percentileOf(ranked), 0);
+  assert.equal(percentileOf({ ...base, percentile: 87, outOf: 40 }), 87);
+});
+
+test('a rate limit leaves parses out of the raid pages instead of failing them', async () => {
+  let calls = 0;
+  const client = {
+    parses: async () => {
+      calls++;
+      throw new Error('Warcraft Logs is rate limiting rankings requests for another 43 min.');
+    },
+  } as unknown as WclReader;
+  const lookups = optionalParses();
+  assert.deepEqual(await lookups.of(client, 'A', 'PvP', 3002), []);
+  assert.deepEqual(await lookups.of(client, 'B', 'PvP', 3002), []);
+  assert.equal(calls, 1, 'one failure skips the remaining lookups');
+  assert.match(lookups.failed!, /rate limiting rankings requests for another 43 min\), so/);
+  assert.equal(optionalParses().failed, undefined);
+});
+
+test('the first death on a kill is found, deaths of others and outside the fight are not', () => {
+  const f = { id: 49, start_time: 1000, end_time: 417000, boss: 3341 } as WclFight;
+  const ev = (timestamp: number, targetID: number, type = 'death') => ({ timestamp, targetID, type }) as unknown as WclEvent;
+  assert.deepEqual(diedAt([ev(500, 17), ev(64000, 3), ev(98000, 17), ev(300000, 17)], f, 17), { diedAtSec: 97 });
+  assert.deepEqual(diedAt([ev(98000, 17, 'cast')], f, 17), {});
+});
+
+test('bosses the log types as NPCs count as the boss on their encounter only', () => {
+  assert.equal(isBossEnemy({ type: 'NPC', guid: 257638 }, 3340), true);
+  assert.equal(isBossEnemy({ type: 'NPC', guid: 257638 }, 3337), false);
+  assert.equal(isBossEnemy({ type: 'Boss', guid: 1 }, 3337), true);
+  assert.equal(isBossEnemy({ type: 'NPC' }, 3340), false);
+  // Khalith's spider takes most of the damage and all the tank melee; Well of Sorrow is an NPC in some reports.
+  assert.equal(isBossEnemy({ type: 'NPC', guid: 271308 }, 3489), true);
+  assert.equal(isBossEnemy({ type: 'NPC', guid: 259866 }, 3483), true);
+  // Tables name the source without an NPC ID: by name, on its encounter only.
+  assert.equal(isBossSource({ type: 'NPC', name: 'Broodweaver Arrax' }, 3489), true);
+  assert.equal(isBossSource({ type: 'NPC', name: 'Broodweaver Arrax' }, 3483), false);
+  assert.equal(isBossSource({ type: 'NPC', name: 'Broodweaver Arrax' }), false);
+  assert.equal(isBossSource({ type: 'Boss', name: 'Chillhowl' }), true);
+  const melee = [
+    { id: 1, name: 'Tank', icon: 'Paladin-Protection', total: 80, sources: [{ name: 'Broodweaver Arrax', total: 80, type: 'NPC' }] },
+    { id: 2, name: 'Rogue', icon: 'Rogue', total: 20, sources: [{ name: 'Broodweaver Arrax', total: 20, type: 'NPC' }] },
+  ] as unknown as Parameters<typeof bossMeleeShare>[0];
+  assert.equal(bossMeleeShare(melee, 1, 3489), 0.8);
+  assert.equal(bossMeleeShare(melee, 1), 0);
+});
+
+test('mana a boss mechanic paid for goes to the sim as MP5', () => {
+  const PO = { guid: 1293537 };
+  const cast = (t: number, cost: number, sourceID = 12) => ({ type: 'cast', timestamp: t, sourceID, ability: { guid: 10181 }, classResources: [{ type: 0, cost }] });
+  const events = [
+    { type: 'applydebuff', timestamp: 0, ability: PO }, // before the pull
+    cast(5_000, 260),
+    { type: 'removedebuff', timestamp: 20_000, ability: PO },
+    cast(30_000, 260),
+    { type: 'applydebuff', timestamp: 80_000, ability: PO }, // still up at the end
+    cast(90_000, 260),
+    cast(91_000, 260, 13), // someone else's cast
+  ];
+  assert.deepEqual(debuffWindows(events, 1293537, 10_000, 100_000), [[10_000, 20_000], [80_000, 100_000]]);
+  const free = freeManaOf(events, 12, 10_000, 100_000)!;
+  // The cast at 5 s was before the pull: only the one at 90 s counts.
+  assert.equal(free.name, 'Power Overwhelming');
+  assert.equal(free.mana, 260);
+  assert.equal(Math.round(free.uptimePct), 33);
+  assert.equal(Math.round(free.mp5 * 10) / 10, 14.4);
+  assert.equal(freeManaOf([cast(30_000, 260)], 12, 0, 100_000), undefined);
+});
+
+test('gear the sim lacks: a weapon or two items make the sim partial', () => {
+  // 990001-990003 stand for items WoWSims doesn't have yet (Onyxia's loot until 1.0.37); Lionheart Helm (12640) is in it.
+  const gear = (slots: Record<number, number>) => Array.from({ length: 19 }, (_, i) => (slots[i] ? { id: slots[i] } : { id: 0 })) as never;
+  assert.deepEqual(unsimmedGear(gear({ 0: 12640 }), false), { ids: [], partial: false });
+  assert.deepEqual(unsimmedGear(gear({ 0: 12640, 11: 990001 }), false), { ids: [990001], partial: false });
+  assert.deepEqual(unsimmedGear(gear({ 15: 990002 }), false), { ids: [990002], partial: true });
+  assert.equal(unsimmedGear(gear({ 11: 990001, 1: 990003 }), false).partial, true);
+  // A ranged weapon is a hunter's main weapon, anyone else's stat stick.
+  assert.equal(unsimmedGear(gear({ 17: 990002 }), false).partial, false);
+  assert.equal(unsimmedGear(gear({ 17: 990002 }), true).partial, true);
+});
+
+test('Blessing of Wisdom and Mana Tide come from their mana ticks, as WoW Forever logs no buff for them', () => {
+  const tick = (timestamp: number, guid: number, name: string, targetID = 3) =>
+    ({ timestamp, type: 'resourcechange', sourceID: 2, targetID, ability: { guid, name, type: 2, abilityIcon: 'x.jpg' }, resourceChange: 36, resourceChangeType: 0 }) as unknown as WclEvent;
+  // A 174 s kill: Blessing of Wisdom every 5 s from 4 s on (as on RJzQWtFX8yCr6vTG fight 1), two Mana Tides, someone else's tick.
+  const events = [
+    ...Array.from({ length: 34 }, (_, i) => tick(4_000 + i * 5_000, 19854, 'Blessing of Wisdom')),
+    ...[51_000, 54_000, 57_000, 60_000, 140_000, 143_000].map((t) => tick(t, 1325257, 'Mana Tide')),
+    tick(10_000, 25894, 'Greater Blessing of Wisdom', 9),
+  ];
+  const [wisdom, tide] = manaTicksAsBuffs(events, 3, 0, 174_000);
+  assert.equal(wisdom.name, 'Blessing of Wisdom');
+  assert.equal(wisdom.id, 19854);
+  assert.ok(wisdom.uptimePct > 95 && wisdom.uptimePct <= 100);
+  assert.equal(tide.uses, 2);
+  assert.deepEqual(manaTicksAsBuffs([], 3, 0, 174_000), []);
+});
+
+test('long class buffs read the whole log: a removal with no apply logged before it means the buff was up', async () => {
+  const { longBuffUptimes, withLongBuffs } = await import('../server/analysis/longBuffs.ts');
+  const ev = (timestamp: number, type: string, guid: number, name: string, targetID = 3) => ({ timestamp, type, sourceID: 9, targetID, ability: { guid, name, type: 1, abilityIcon: 'x.jpg' } }) as unknown as WclEvent;
+  // As in GxCpwQB94D8jnatZ: each death takes Arcane Brilliance off, and the rebuff after it isn't logged.
+  const events = [
+    ev(60_000, 'removebuff', 23028, 'Arcane Brilliance'), // a death on an early pull
+    ev(500_000, 'removebuff', 23028, 'Arcane Brilliance'), // a death on a later pull
+    ev(130_000, 'removebuff', 25898, 'Greater Blessing of Kings'), // Kings off before the kill...
+    ev(210_000, 'applybuff', 20217, 'Blessing of Kings'), // ...and back on 10 s into it
+    ev(205_000, 'removebuff', 21850, 'Gift of the Wild', 4), // someone else's
+  ];
+  const kill = longBuffUptimes(events, 3, 200_000, 300_000);
+  assert.deepEqual(kill.map((a) => [a.name, Math.round(a.uptimePct)]), [['Arcane Brilliance', 100], ['Blessing of Kings', 90]]);
+  // After the last removal of the night nothing follows: the raid rebuffed without a logged apply.
+  assert.equal(longBuffUptimes(events, 3, 600_000, 700_000).find((a) => a.id === 23028)?.uptimePct, 100);
+  // A death in the kill takes it off there.
+  assert.equal(Math.round(longBuffUptimes(events, 3, 450_000, 550_000).find((a) => a.id === 23028)!.uptimePct), 50);
+  // Never on the player in the log: nothing.
+  assert.deepEqual(longBuffUptimes(events, 5, 200_000, 300_000), []);
+  // Merged with the table: per buff, the higher uptime, and the table's other auras stay.
+  const table = [
+    { id: 10157, name: 'Arcane Intellect', uptimePct: 0.5, uses: 1 },
+    { id: 20217, name: 'Blessing of Kings', uptimePct: 95, uses: 1 },
+    { id: 17538, name: 'Elixir of the Mongoose', uptimePct: 100, uses: 1 },
+  ];
+  assert.deepEqual(withLongBuffs(table, kill).map((a) => [a.name, Math.round(a.uptimePct)]), [['Blessing of Kings', 95], ['Elixir of the Mongoose', 100], ['Arcane Brilliance', 100]]);
+});
+
+test('a log with two raids looks parses up in both zones, the region found once', async () => {
+  const { reportZones, rankingZoneOf } = await import('../server/wcl/forever.ts');
+  const { parsesFor } = await import('../server/analysis/characters.ts');
+  const fight = (id: number, zoneID: number, boss = 1) => ({ id, boss, start_time: id, end_time: id + 1, name: `f${id}`, kill: true, zoneID }) as WclFight;
+  // As TXtZLJH86qCjfQN3: the report says Onyxia (3001); its fights say Onyxia's Lair (249) and Hyjal Summit (2981).
+  const fights = { zone: 3001, fights: [fight(1, 249), fight(2, 2981), fight(3, 2981, 0), fight(4, 2981)] };
+  assert.deepEqual(reportZones(fights), [3001, 3002]);
+  assert.equal(rankingZoneOf(fight(5, 3052)), 3003);
+  assert.equal(rankingZoneOf({}), undefined);
+  const asked: string[] = [];
+  const client = {
+    parses: async (_n: string, _s: string, region: string, zone?: number) => {
+      asked.push(`${region}/${zone}`);
+      return region === 'US' ? [{ encounterID: zone } as unknown as WclParse] : [];
+    },
+  } as unknown as WclReader;
+  const r = await parsesFor(client, 'Twozones', 'Testserver', [3001, 3002], 'dps', 'R');
+  assert.deepEqual(r.parses.map((p) => p.encounterID), [3001, 3002]);
+  assert.equal(r.region, 'US');
+  assert.deepEqual(asked, ['EU/3001', 'US/3001', 'US/3002']);
+});
+
+test("Power Overwhelming's stacks give haste at their average over the kill, melee players included", async () => {
+  const { averageStacks } = await import('../server/wcl/forever.ts');
+  const po = (timestamp: number, type: string, stack?: number) => ({ timestamp, type, targetID: 5, ability: { guid: 1293537 }, ...(stack ? { stack } : {}) });
+  // 1 stack from 10 s, 2 from 13 s, 3 from 16 s to 40 s, then out of it; a 100 s kill.
+  const events = [po(10_000, 'applydebuff'), po(13_000, 'applydebuffstack', 2), po(16_000, 'applydebuffstack', 3), po(40_000, 'removedebuff')];
+  assert.equal(averageStacks(events, 1293537, 0, 100_000), (3 * 1 + 3 * 2 + 24 * 3) / 100);
+  // A warrior pays no mana, but still gets the haste: 0.81 stacks × 3%.
+  const free = freeManaOf(events as never, 5, 0, 100_000)!;
+  assert.equal(free.mana, 0);
+  assert.ok(Math.abs(free.hastePct - 2.43) < 1e-9);
+});
+
+test('class buffs count as up all fight when someone in the kill brings them, one blessing per paladin', async () => {
+  const { assumedClassBuffs, withAssumedBuffs } = await import('../server/analysis/longBuffs.ts');
+  const names = (icons: string[], player: string, physical: boolean) => assumedClassBuffs(icons, player, physical).map((a) => a.name);
+  // A mage, a priest, two paladins, no druid: a warrior gets Kings and Might, a mage Kings and Wisdom.
+  const raid = ['Warrior-Fury', 'Mage-Frost', 'Priest-Holy', 'Paladin-Holy', 'Paladin', 'Rogue'];
+  assert.deepEqual(names(raid, 'Warrior-Fury', true), ['Arcane Intellect', 'Fortitude', 'Divine Spirit', 'Shadow Protection', 'Blessing of Kings', 'Blessing of Might']);
+  assert.deepEqual(names(raid, 'Mage-Frost', false).slice(-2), ['Blessing of Kings', 'Blessing of Wisdom']);
+  // A hunter: Wisdom before Might; Might only with a third paladin. No Salvation, however many paladins.
+  assert.deepEqual(names(raid, 'Hunter-Survival', true).slice(-2), ['Blessing of Kings', 'Blessing of Wisdom']);
+  assert.deepEqual(names([...raid, 'Paladin-Retribution', 'Paladin'], 'Hunter-Survival', true).slice(-3), ['Blessing of Kings', 'Blessing of Wisdom', 'Blessing of Might']);
+  assert.deepEqual(names([...raid, 'Paladin-Retribution', 'Paladin'], 'Warrior-Fury', true).slice(-2), ['Blessing of Kings', 'Blessing of Might']);
+  // The hybrids: Might, and Wisdom from a third paladin.
+  assert.deepEqual(names(raid, 'Shaman-Enhancement', true).slice(-2), ['Blessing of Kings', 'Blessing of Might']);
+  for (const hybrid of ['Shaman-Enhancement', 'Paladin-Retribution', 'Druid-Feral'])
+    assert.deepEqual(names([...raid, 'Paladin-Retribution'], hybrid, true).slice(-3), ['Blessing of Kings', 'Blessing of Might', 'Blessing of Wisdom']);
+  // One paladin: Kings only. None of the buffing classes: nothing.
+  assert.deepEqual(names(['Warrior', 'Paladin-Protection'], 'Warrior', true), ['Blessing of Kings']);
+  assert.deepEqual(names(['Warrior', 'Rogue', 'Hunter'], 'Warrior', true), []);
+  // The log's own rank stays, at 100% and marked; other buffs are untouched.
+  const merged = withAssumedBuffs(
+    [
+      { id: 10157, name: 'Arcane Intellect', uptimePct: 20, uses: 1 },
+      { id: 17538, name: 'Elixir of the Mongoose', uptimePct: 100, uses: 1 },
+    ],
+    assumedClassBuffs(['Mage'], 'Warrior', true),
+  );
+  assert.deepEqual(merged.map((a) => [a.id, a.uptimePct, a.assumed ?? false]), [[17538, 100, false], [10157, 100, true]]);
+});
+
+test('a potion drunk before the pull counts from its buff in the combatant info, once', () => {
+  // Warcraft Logs has no events before the pull; Greater Stoneshield (17540) is in Dark Fade's auras at it.
+  const info = { sourceID: 17, auras: [{ ability: 17540, name: 'Greater Stoneshield', icon: 'inv_potion_69.jpg' }, { ability: 17626, name: 'Flask of the Titans' }] } as unknown as Parameters<typeof potionsUsed>[2];
+  const cast = (id: number, at: number, icon = 'inv_potion_69.jpg') => ({ type: 'cast', sourceID: 17, timestamp: at, ability: { guid: id, name: 'Greater Stoneshield Potion', abilityIcon: icon } }) as unknown as WclEvent;
+  assert.deepEqual(potionsUsed([], 17, info, 1000), [{ name: 'Greater Stoneshield Potion (pre-pull)', icon: 'inv_potion_69' }]);
+  // A second one in the fight: both.
+  assert.equal(potionsUsed([cast(17540, 120_000)], 17, info, 1000).length, 2);
+  // Its cast logged at the pull is the same drink.
+  assert.deepEqual(potionsUsed([cast(17540, 1500)], 17, info, 1000).map((p) => p.name), ['Greater Stoneshield Potion']);
+  // The log's placeholder icon gives way to the item's.
+  assert.equal(potionsUsed([cast(17540, 60_000, 'temp')], 17, undefined, 1000)[0].icon, 'inv_potion_69');
+});
+
+test("a kill's missing Demonic Sacrifice shows in its DoT ticks against the player's other fights with the same consumables", () => {
+  const fights = [1, 2, 3, 4].map((id) => ({ id, boss: 100 + id, start_time: id * 1000, end_time: id * 1000 + 900 }));
+  const ticks = (fight: number, ability: string, size: number) =>
+    Array.from({ length: 5 }, (_, i) => ({ type: 'damage', tick: true, hitType: 1, timestamp: fight * 1000 + i * 100, amount: size, unmitigatedAmount: size, ability: { name: ability } }) as unknown as WclEvent);
+  // Dotty Mcnutty's Bandalar: Corruption 265 and Wrack 332 against 305 and 382 on his other kills (1/1.15).
+  const events = [...ticks(1, 'Corruption', 265), ...ticks(1, 'Wrack', 332), ...[2, 3, 4].flatMap((f) => [...ticks(f, 'Corruption', 305), ...ticks(f, 'Wrack', 382)])];
+  const dots = ['Corruption', 'Wrack'];
+  assert.equal(sacrificeTickPct(events, fights, 1, dots)?.pct, 86.9);
+  assert.equal(sacrificeTickPct(events, fights, 2, dots)?.pct, 100);
+  // Fight 4 with an elixir of Shadow Power: higher ticks, but it isn't compared with the others.
+  const withElixir = [...events.filter((e) => e.timestamp < 4000), ...ticks(4, 'Corruption', 330), ...ticks(4, 'Wrack', 410)];
+  const setups = new Map([[1, 'Flask'], [2, 'Flask'], [3, 'Flask'], [4, 'Flask|Shadow Power']]);
+  assert.equal(sacrificeTickPct(withElixir, fights, 2, dots, setups)?.pct, 100);
+  assert.equal(sacrificeTickPct(withElixir, fights, 4, dots, setups), undefined);
+  // Missing: no sacrifice in the sim, and a what-if that puts the Imp back (no Demonic Pact, so no demon out).
+  const raw = (state: 'missing' | 'assumed') =>
+    ({ fight: { talents: '', buffs: [], pets: [], demonicSacrifice: { demon: 'Imp', buff: 'Burning Shadow', state } } }) as unknown as PlayerFightRaw;
+  assert.equal(demonsOf(raw('missing')).sacrificedDemon, 'NoSummon');
+  assert.equal(demonsOf(raw('assumed')).sacrificedDemon, 'Imp');
+  assert.deepEqual(warlockWhatIfs(raw('assumed')), []);
+  const [w] = warlockWhatIfs(raw('missing'));
+  const s = w.setup({ specOptions: { options: { classOptions: { summon: 'Succubus', sacrificedDemon: 'NoSummon' } } } } as unknown as SimPlayerSetup);
+  assert.deepEqual((s.specOptions as { options: { classOptions: object } }).options.classOptions, { summon: 'NoSummon', sacrificedDemon: 'Imp' });
+});

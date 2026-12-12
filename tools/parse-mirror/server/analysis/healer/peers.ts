@@ -12,6 +12,8 @@ import type { HealerPeer, HealerPeerGroup, HealerRole } from '../../../shared/ty
 import { TANK_ICON, type HealerSpec, healerSpecFor } from '../../specs/healers.ts';
 import { unlessOutage, type WclReader } from '../../wcl/reader.ts';
 import type { WclRaidRanking } from '../../wcl/types.ts';
+import { isPending } from '../characters.ts';
+import { rankingZoneOf } from '../../wcl/forever.ts';
 import { median } from '../stats.ts';
 
 const PEERS = 5;
@@ -80,11 +82,16 @@ async function healersIn(client: WclReader, raid: Candidate['raid'], spec: Heale
     .map(([name, v]) => ({ name, raid, tankShareIcon: (onTanks.get(name) ?? 0) / v }));
 }
 
-/** Median healing parse over the peer's kills this tier, for the same spec. */
-async function consistency(client: WclReader, name: string, server: string, region: string, zone: number | undefined, spec: HealerSpec) {
+/**
+ * Median healing parse over the peer's kills this tier, for the same spec. With too few worked-out
+ * percentiles (fresh rankings, see `isPending`) it says how many kills are waiting instead.
+ */
+async function consistency(client: WclReader, name: string, server: string, region: string, zone: number | undefined, spec: HealerSpec, report?: string) {
   const specNames = spec.icon === 'Druid-Restoration' ? ['Restoration', 'Dreamstate'] : [spec.icon.split('-')[1]];
-  const parses = (await client.parses(name, server, region, zone, 'hps')).filter((p) => specNames.includes(p.spec));
-  return parses.length ? { median: median(parses.map((p) => p.percentile)), kills: parses.length } : undefined;
+  const parses = (await client.parses(name, server, region, zone, 'hps', report)).filter((p) => specNames.includes(p.spec));
+  const done = parses.filter((p) => !isPending(p));
+  if (done.length >= MIN_KILLS) return { median: median(done.map((p) => p.percentile)), kills: done.length };
+  return parses.length ? { pending: parses.length } : undefined;
 }
 
 export async function findHealerPeers(client: WclReader, q: HealerPeerQuery, log: (msg: string) => void = () => {}): Promise<HealerPeerGroup> {
@@ -147,14 +154,18 @@ export async function findHealerPeers(client: WclReader, q: HealerPeerQuery, log
       chosen.map(async (c) => {
         const fl = await client.fights(c.raid.reportID);
         const actor = fl.friendlies.find((a) => a.name === c.name && a.fights.some((f) => f.id === c.raid.fightID));
+        const fight = fl.fights.find((f) => f.id === c.raid.fightID);
         const server = actor?.server ?? c.raid.serverName;
-        const cons = await consistency(client, c.name, server, c.raid.regionName, fl.zone, q.spec).catch(unlessOutage(undefined));
+        // An anonymous raid has no server or region to look parses up on.
+        const region = c.raid.regionName;
+        const cons = server && region ? await consistency(client, c.name, server, region, (fight && rankingZoneOf(fight)) ?? fl.zone, q.spec, c.raid.reportID).catch(unlessOutage(undefined)) : undefined;
         return { c, server, cons };
       }),
     );
     const considered: (HealerPeer & { tier: HealerPeerGroup['match'] })[] = [];
     for (const { c, server, cons } of checked) {
-      if (!cons || cons.kills < MIN_KILLS || cons.median < CONSISTENT_PCT) {
+      // Kills without percentiles yet can't be judged: enough of them takes the peer unchecked, after the checked ones.
+      if (!cons || (cons.pending !== undefined ? cons.pending < MIN_KILLS : cons.median < CONSISTENT_PCT)) {
         rejected.add(`${c.name}:${c.raid.reportID}`);
         continue;
       }
@@ -167,7 +178,7 @@ export async function findHealerPeers(client: WclReader, q: HealerPeerQuery, log
         raidRanking: { metric: c.raid.metric, rank: c.raid.rank, guild: c.raid.guildName },
         raid: { healers: c.raid.healers, dtpsPerHealer: perHealer(c.raid), deaths: c.raid.deaths, durationSec: c.raid.duration / 1000 },
         tankShareIcon: c.tankShareIcon,
-        consistency: cons,
+        consistency: cons.pending !== undefined ? undefined : { median: cons.median, kills: cons.kills },
         tier: tier.match,
       });
     }
@@ -185,5 +196,8 @@ export async function findHealerPeers(client: WclReader, q: HealerPeerQuery, log
     assignment: `No ${q.spec.label}s with your assignment were found in clean raids like yours, so these are the closest assignments.`,
     none: `No consistent ${q.spec.label}s were found in clean raids like yours on this boss.`,
   }[match];
-  return { match, description, you, peers: picked.map(({ tier: _tier, ...p }) => p), raidsChecked };
+  const unchecked = picked.some((p) => !p.consistency)
+    ? ' Warcraft Logs hasn’t worked out parses for this tier yet, so whether they parse well isn’t checked (– in the table).'
+    : '';
+  return { match, description: description + (match === 'none' ? '' : unchecked), you, peers: picked.map(({ tier: _tier, ...p }) => p), raidsChecked };
 }

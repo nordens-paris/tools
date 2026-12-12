@@ -20,16 +20,18 @@ export function ManaChart({ analysis: a }: { analysis: HealerAnalysis }) {
         <div>
           <h2>Mana over the kill</h2>
           <p className="sub">
-            Your mana (blue) and the peers' (grey), stretched to the same length so different kill times line up. Dots are your cooldowns and potions.
+            {a.peers.length ? "Your mana (blue) and the peers' (grey), stretched to the same length so different kill times line up." : 'Your mana over the kill.'} Dots are your cooldowns and potions.
           </p>
         </div>
         <div className="legend">
           <span>
             <i className="sw" style={{ background: 'var(--accent)' }} /> You
           </span>
-          <span>
-            <i className="sw" style={{ background: 'var(--range)' }} /> Peers
-          </span>
+          {a.peers.length > 0 && (
+            <span>
+              <i className="sw" style={{ background: 'var(--range)' }} /> Peers
+            </span>
+          )}
         </div>
       </div>
       <svg className="mana-chart" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Mana from ${pct(you.mana.curve[0]?.pct ?? 1)} to ${pct(you.mana.end)}`}>
@@ -74,7 +76,7 @@ export function ManaSources({ analysis: a }: { analysis: HealerAnalysis }) {
       <div className="panel-head">
         <div>
           <h2>Mana gained</h2>
-          <p className="sub">Potions, runes, totems and talents over the kill, you vs the peer median.</p>
+          <p className="sub">Potions, runes, totems and talents over the kill{a.peers.length ? ', you vs the peer median' : ''}.</p>
         </div>
       </div>
       <div className="mana-sources">
@@ -83,10 +85,10 @@ export function ManaSources({ analysis: a }: { analysis: HealerAnalysis }) {
             <span className="small">{r.n}</span>
             <div className="share-bars">
               <div className="share-bar you" style={{ width: `${(r.you / max) * 100}%` }} />
-              <div className="share-bar peer" style={{ width: `${(r.peers / max) * 100}%` }} />
+              {a.peers.length > 0 && <div className="share-bar peer" style={{ width: `${(r.peers / max) * 100}%` }} />}
             </div>
             <span className="mono small">
-              {fmt(r.you)} <span className="muted">/ {fmt(r.peers)}</span>
+              {fmt(r.you)} {a.peers.length > 0 && <span className="muted">/ {fmt(r.peers)}</span>}
             </span>
           </div>
         ))}
@@ -104,7 +106,7 @@ export function CooldownList({ analysis: a }: { analysis: HealerAnalysis }) {
       <div className="panel-head">
         <div>
           <h2>Cooldowns and potions</h2>
-          <p className="sub">When you used them (and your mana at the time), and how many of the {a.peers.length} peers used each.</p>
+          <p className="sub">When you used them (and your mana at the time){a.peers.length ? `, and how many of the ${a.peers.length} peers used each` : ''}.</p>
         </div>
       </div>
       <table className="t">
@@ -112,10 +114,17 @@ export function CooldownList({ analysis: a }: { analysis: HealerAnalysis }) {
           <tr>
             <th>Cooldown</th>
             <th>You</th>
-            <th className="num">Peers</th>
+            {a.peers.length > 0 && <th className="num">Peers</th>}
           </tr>
         </thead>
         <tbody>
+          {!names.length && (
+            <tr>
+              <td colSpan={3} className="muted small">
+                No cooldowns or potions used.
+              </td>
+            </tr>
+          )}
           {names.map((n) => {
             const mine = a.you.cooldowns.filter((c) => c.name === n);
             const users = a.peers.filter((p) => p.cooldowns.some((c) => c.name === n)).length;
@@ -125,9 +134,11 @@ export function CooldownList({ analysis: a }: { analysis: HealerAnalysis }) {
                 <td className={mine.length ? 'mono small' : 'muted small'}>
                   {mine.length ? mine.map((c) => `${fmtTime(c.atSec)}${c.manaPct !== undefined ? ` (${pct(c.manaPct)})` : ''}${c.from ? ` from ${c.from}` : ''}`).join(', ') : 'not used'}
                 </td>
-                <td className={`num mono ${!mine.length && users >= Math.ceil(a.peers.length * 0.6) ? 'tone-bad' : ''}`}>
-                  {users}/{a.peers.length}
-                </td>
+                {a.peers.length > 0 && (
+                  <td className={`num mono ${!mine.length && users >= Math.ceil(a.peers.length * 0.6) ? 'tone-bad' : ''}`}>
+                    {users}/{a.peers.length}
+                  </td>
+                )}
               </tr>
             );
           })}
@@ -142,7 +153,7 @@ const CAUSES = [
   { key: 'othersFilled', label: 'Others healed first', cls: 'ov-others', hint: 'The gap was there, but other heals filled it before yours landed' },
   { key: 'chainHealBounces', label: 'Chain Heal bounces', cls: 'ov-bounce', hint: 'Jumps you don’t aim' },
   { key: 'hotTicks', label: 'HoT ticks', cls: 'ov-hot', hint: 'Ticks on a full target' },
-  { key: 'procHeals', label: 'Procs', cls: 'ov-proc', hint: 'Prayer of Mending, Earth Shield' },
+  { key: 'procHeals', label: 'Procs', cls: 'ov-proc', hint: 'Prayer of Mending, Holy Binding, Bloom, Light’s Vigil and other heals that fire on their own' },
 ] as const;
 
 /** Overheal as a share of everything you put out, split by cause; peers below. */

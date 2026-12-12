@@ -1,7 +1,7 @@
 // Reading talent strings against the WoWSims talent trees.
 import { loadJson } from './db.ts';
 
-type TalentTrees = { name: string; talents: { name: string; spellIds: number[]; maxPoints: number }[] }[];
+type TalentTrees = { name: string; talents: { name: string; field: string; spellId: number; definitionId: number; maxPoints: number }[] }[];
 
 /** Points per talent name for a talent string. */
 export function talentPoints(className: string, talents: string): Map<string, number> {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, mock, test } from 'node:test';
 
-import { tbcNames } from '../server/analysis/healer/data.ts';
+import { gameNames } from '../server/analysis/healer/data.ts';
 import { iconByTalents } from '../server/analysis/raidAudit.ts';
 import { detectConsumes } from '../server/data/consumes.ts';
 import { enchantable } from '../server/data/db.ts';
@@ -48,33 +48,46 @@ test('pruneCache runs without a cache folder or with one under the limit', async
   await pruneCache();
 });
 
-test('non-English logs get TBC spell names back', () => {
+test('non-English logs get the English spell names back', () => {
   const fights = { lang: 'ko' } as WclFightsResponse;
-  const events = [{ ability: { guid: 12292, name: 'Bloodbath' } }] as unknown as WclEvent[];
-  const auras = { auras: [{ guid: 12292, name: 'Bloodbath' }] };
-  tbcNames(fights, [events], [auras]);
+  const events = [{ ability: { guid: 12328, name: '죽음의 소원' } }] as unknown as WclEvent[];
+  const auras = { auras: [{ guid: 12328, name: '죽음의 소원' }] };
+  gameNames(fights, [events], [auras]);
   assert.equal(events[0].ability!.name, 'Death Wish');
   assert.equal(auras.auras[0].name, 'Death Wish');
-  const english = [{ ability: { guid: 12292, name: 'Unchanged' } }] as unknown as WclEvent[];
-  tbcNames({ lang: 'en' } as WclFightsResponse, [english]);
+  const english = [{ ability: { guid: 12328, name: 'Unchanged' } }] as unknown as WclEvent[];
+  gameNames({ lang: 'en' } as WclFightsResponse, [english]);
   assert.equal(english[0].ability!.name, 'Unchanged');
 });
 
-test('every potion counts, simmed or not', () => {
-  const found = detectConsumes({ buffs: [], casts: [{ id: 38929, name: 'Fel Mana' }, { id: 22729, name: 'Something' }] }).list;
-  assert.deepEqual(found.map((c) => [c.category, c.name, c.simulated]), [['Potion', 'Fel Mana Potion', false], ['Potion', 'Something', false]]);
+test('potions are found by their cast, as the WoWSims item', () => {
+  const found = detectConsumes({ buffs: [], casts: [{ id: 17528, name: 'Mighty Rage' }, { id: 17531, name: 'Restore Mana' }] }).list;
+  assert.deepEqual(found.map((c) => [c.category, c.name, c.simId]), [['Potion', 'Mighty Rage Potion', 13442], ['Potion', 'Major Mana Potion', 13444]]);
 });
 
-test("Adept's Elixir is found by its buff ID whatever the log calls it", () => {
-  for (const name of ["Adept's Elixir", 'Spellpower Elixir']) {
-    const found = detectConsumes({ buffs: [{ id: 33721, name }], casts: [] }).list;
-    assert.deepEqual(found.map((c) => [c.category, c.name, c.simId]), [['Battle Elixir', "Adept's Elixir", 28103]]);
+test("Forever's shared Well Fed auras are simmed as the strongest food behind them", () => {
+  const found = detectConsumes({ buffs: [{ id: 1249520, name: 'Well Fed' }, { id: 999, name: 'Well Fed' }], casts: [] }).list;
+  assert.deepEqual(
+    found.map((c) => [c.name, c.simulated]),
+    [['Well Fed, simmed as Lobster Stew', true], ['Well Fed (buff 999)', false]],
+  );
+});
+
+test('a mage downranking Fireball is not using Magic Candle or Brimstone', () => {
+  const found = detectConsumes({ buffs: [], casts: [{ id: 133, name: 'Fireball' }, { id: 143, name: 'Fireball' }, { id: 12419, name: 'Solid Dynamite' }] }).list;
+  assert.deepEqual(found.map((c) => [c.category, c.name]), [['Engineering', 'Solid Dynamite']]);
+});
+
+test('a flask and an elixir are found by their buff IDs whatever the log calls them', () => {
+  for (const name of ['Elixir of the Mongoose', 'Mungo']) {
+    const found = detectConsumes({ buffs: [{ id: 17538, name }, { id: 17626, name: 'Flask' }], casts: [] }).list;
+    assert.deepEqual(found.map((c) => [c.category, c.name, c.simId]), [['Elixir', 'Elixir of the Mongoose', 13452], ['Flask', 'Flask of the Titans', 13510]]);
   }
 });
 
 test('both conjured items are kept', () => {
-  const found = detectConsumes({ buffs: [], casts: [{ id: 1, name: 'Flame Cap' }, { id: 2, name: 'Dark Rune' }] });
-  assert.deepEqual(found.conjuredIds, [22788, 12662]);
+  const found = detectConsumes({ buffs: [], casts: [{ id: 16666, name: 'Demonic Rune' }, { id: 27869, name: 'Dark Rune' }] });
+  assert.deepEqual(found.conjuredIds, [12662, 20520]);
 });
 
 test('a bare class icon takes its role from the talents', () => {

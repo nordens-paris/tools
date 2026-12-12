@@ -51,7 +51,8 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, loading, initia
     try {
       const info = await getReport(parsed.report);
       setReport({ ...info, code: parsed.report });
-      setFight(parsed.fight ?? WHOLE_RAID);
+      // A fight that isn't a boss fight (trash, a dungeon run without a boss pull) isn't in the list: the whole raid.
+      setFight(parsed.fight !== undefined && info.fights.some((f) => f.id === parsed.fight) ? parsed.fight : WHOLE_RAID);
     } catch (err) {
       setError((err as Error).message);
     }

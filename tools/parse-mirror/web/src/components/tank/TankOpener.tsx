@@ -74,7 +74,7 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
       </div>
       {v ? (
         <div className={`verdict ${VERDICT[v.verdict].cls}`}>
-          <strong>{VERDICT[v.verdict].text}</strong>
+          <strong>{v.verdict === 'fine' && v.tps >= v.peerTps * 1.25 ? 'Your opening threat was well above the peers’.' : VERDICT[v.verdict].text}</strong>
           {v.verdict !== 'fine' && <GapSplit v={v} />}
           {v.reasons.length > 0 && (
             <ul>

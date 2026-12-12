@@ -2,11 +2,14 @@
 // mitigation, cooldowns, threat (WoWSims' threat values, see specs/tanks.ts) and how well they held
 // the enemy they tanked. HP, deaths and tanks come from the healer FightModel.
 import type { TankBossMelee, TankFightSummary, TankGear, TankMetrics, TankOpener, TankOpenerAction, TankRole } from '../../../shared/types.ts';
+import { itemInfo } from '../../data/db.ts';
 import { gearStats } from '../../data/gear.ts';
-import { CAT_FORM_MULT, type TankSpec, tankSpecFor } from '../../specs/tanks.ts';
+import { talentRank } from '../../data/talents.ts';
+import { CAT_FORM_MULT, type ThreatRule, type TankSpec, tankSpecFor } from '../../specs/tanks.ts';
 import type { WclAura } from '../../wcl/types.ts';
+import noThreatIds from '../../../data/wowsims/no-threat.json' with { type: 'json' };
 import { FightModel, type LogEvent } from '../healer/model.ts';
-import { bossMeleeShare, type TankFightData } from './data.ts';
+import { bossMeleeShare, bossMeleeSwingShare, type TankFightData } from './data.ts';
 
 /** Warcraft Logs hit types. */
 const HIT = { miss: 0, hit: 1, crit: 2, block: 4, glancing: 6, dodge: 7, parry: 8, immune: 10, resist: 14, crush: 15 } as const;
@@ -22,9 +25,16 @@ const MANA = 0;
 const RAGE = 1;
 const THREAT_PER_RAGE = 5;
 const THREAT_PER_MANA = 0.5;
+/** Threat a point of health a heal restores (core/health.go ThreatPerHealingDone). */
+const THREAT_PER_HEAL = 0.5;
 const VAMPIRIC_TOUCH_MANA = 34919;
+/** Heals and mana gains that make no threat in the sim (the spell's NO_THREAT attribute: Shield Specialization's mana). */
+const NO_THREAT = new Set<number>(noThreatIds as number[]);
+/** The off-hand in combatant info's gear list, and a shield's weapon type in the item data. */
+const OFF_HAND_SLOT = 16;
+const SHIELD = 7;
 
-/** One thing that made threat; `cast` has no target (counts on whoever they tanked), `resource` is a rage or mana gain. */
+/** One thing that made threat; `cast` has no target (counts on whoever they tanked), `resource` is a rage or mana gain or a heal. */
 interface ThreatEvent {
   e: LogEvent;
   threat: number;
@@ -32,13 +42,13 @@ interface ThreatEvent {
   resource?: boolean;
 }
 
-/** Armor's damage reduction against a level 73 boss: armor / (armor + 467.5 × 73 − 22167.5), capped at 75%. */
-export const armorReduction = (armor: number) => Math.min(0.75, armor / (armor + 467.5 * 73 - 22167.5));
-/** Defense rating per point of defense skill at level 70. */
-const DEFENSE_RATING = 2.3654;
-/** Resilience rating per 1% less chance to be crit. */
-const RESILIENCE_RATING = 39.4;
-/** A level 73 boss crits a level 70 tank 5.6% of the time before defense. */
+/** Armor's damage reduction against a level 63 boss: armor / (armor + 400 + 85 × 63), capped at 75% (sim/core/spell_resistances.go). */
+export const armorReduction = (armor: number) => Math.min(0.75, armor / (armor + 400 + 85 * 63));
+/** Defense rating per point of defense skill in WoW Forever (DefenseRatingPerDefenseLevel). */
+const DEFENSE_RATING = 1;
+/** Defense skill of a level 60 character before gear and talents. */
+const BASE_DEFENSE = 300;
+/** A level 63 boss crits a level 60 tank 5.6% of the time before defense. */
 const BOSS_CRIT = 5.6;
 
 /** Potions and healthstones, by their cast name in the log, with the name to show. */
@@ -53,6 +63,51 @@ const CONSUMABLE_COOLDOWNS: Record<string, string> = {
   'Heroic Potion': 'Heroic Potion',
   'Nightmare Seed': 'Nightmare Seed',
 };
+
+/** A rule's flat threat for the rank that was cast (the highest rank listed for one that isn't). */
+export function flatThreat(rule: ThreatRule | undefined, guid?: number): number {
+  const flat = rule?.flat;
+  if (flat === undefined || typeof flat === 'number') return flat ?? 0;
+  return (guid !== undefined ? flat[guid] : undefined) ?? Math.max(...Object.values(flat));
+}
+
+type Combatant = TankFightData['raid']['combatants'][number];
+
+/** A rule's damage multiplier with its talent's share (Iron Creed on Holy Strike: +10% a rank, full rank without talents). */
+export function ruleMult(rule: ThreatRule | undefined, className: string, info: Combatant | undefined): number {
+  const t = rule?.talentMult;
+  const base = rule?.mult ?? 1;
+  if (!t) return base;
+  const rank = info?.talentsString ? talentRank(className, info.talentsString, t.name) : t.maxRank;
+  return base + t.perRank * Math.min(rank, t.maxRank);
+}
+
+/**
+ * The talent's threat multiplier for this tank: `mult`, or `perRank` by their rank (full rank when the log has no
+ * talents), and 1 without a shield when the talent needs one (gear that isn't in the log counts as a shield).
+ */
+export function talentThreatMult(spec: TankSpec, info: Combatant | undefined): number {
+  const t = spec.talent;
+  if (!t) return 1;
+  if (t.shieldOnly && info?.gear?.length) {
+    const offHand = info.gear[OFF_HAND_SLOT]?.id;
+    if (!offHand || itemInfo(offHand)?.w !== SHIELD) return 1;
+  }
+  if (t.perRank) {
+    const rank = info?.talentsString ? talentRank(spec.className, info.talentsString, t.name) : t.perRank.length;
+    return rank > 0 ? t.perRank[Math.min(rank, t.perRank.length) - 1] : 1;
+  }
+  return t.mult ?? 1;
+}
+
+/** Defense skill from talents: the spec's talent by rank (full rank without talents), else TBC's assumed +10. */
+export function talentDefense(spec: TankSpec, info: Combatant | undefined): number {
+  if (spec.className === 'Druid') return 0;
+  const t = spec.defenseTalent;
+  if (!t) return 10;
+  const rank = info?.talentsString ? talentRank(spec.className, info.talentsString, t.name) : 5;
+  return rank * t.perRank;
+}
 
 const inBands = (bands: { startTime: number; endTime: number }[] | undefined, t: number) => !!bands?.some((b) => t >= b.startTime && t <= b.endTime);
 const uptimeOf = (aura: WclAura | undefined, total: number) => (aura && total ? aura.totalUptime / total : 0);
@@ -69,13 +124,8 @@ function gearOf(data: TankFightData, spec: TankSpec): TankGear | undefined {
   const info = data.raid.combatants.find((c) => c.sourceID === data.tank.id);
   if (!info?.gear?.length) return undefined;
   const st = gearStats(info.gear);
-  // Talents: Anticipation (+20 defense) for warriors and paladins, Survival of the Fittest (3% less
-  // to be crit) for druids. Logs only have points per tree, so a tank is assumed to have them.
-  const talentDefense = spec.className === 'Druid' ? 0 : 20;
-  const defense = 350 + (st.def ?? 0) / DEFENSE_RATING + talentDefense;
-  // Resilience rating (combatant info's resilienceCritTaken) counts too: bears often use it.
-  const resilience = Number((info as unknown as { resilienceCritTaken?: number }).resilienceCritTaken) || 0;
-  const critReduction = (defense - 350) * 0.04 + (spec.className === 'Druid' ? 3 : 0) + resilience / RESILIENCE_RATING;
+  const defense = BASE_DEFENSE + (st.def ?? 0) / DEFENSE_RATING + talentDefense(spec, info);
+  const critReduction = (defense - BASE_DEFENSE) * 0.04;
   // Agility is armor and dodge for a bear as much as threat: half each.
   const agiMitigation = spec.className === 'Druid' ? (st.agi ?? 0) / 2 : 0;
   const mitigation = (st.sta ?? 0) + (st.def ?? 0) + (st.dodge ?? 0) + (st.parry ?? 0) + (st.block ?? 0) + (st.blockValue ?? 0) / 2 + (st.bonusArmor ?? 0) / 10 + agiMitigation;
@@ -88,6 +138,9 @@ function gearOf(data: TankFightData, spec: TankSpec): TankGear | undefined {
     stats: st,
   };
 }
+
+/** A tank who took this share of the boss's melee is its main tank. */
+const MAIN_TANK_SHARE = 0.4;
 
 export function tankMetrics(data: TankFightData, model = new FightModel(data.raid), spec = tankSpecIn(data)): TankMetrics {
   if (!spec) throw new Error(`${data.tank.name} isn't tanking on this kill.`);
@@ -104,14 +157,21 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
       swingsByEnemy.set(e.sourceID, (swingsByEnemy.get(e.sourceID) ?? 0) + 1);
     }
   }
-  const tankedId = [...swingsByEnemy].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const bySwingCount = [...swingsByEnemy].sort((a, b) => b[1] - a[1]);
+  // A tank who took a good share of the boss's melee tanked the boss, even when adds hit them more often (Landslide's
+  // shardlings, Gyth beside Rend).
+  const encounter = data.raid.fight.boss;
+  const bossTableShare = data.lite ? data.lite.swingShare : bossMeleeShare(data.raid.meleeTaken, id, encounter);
+  const bossId = bySwingCount.find(([e]) => data.enemies.find((x) => x.id === e)?.boss)?.[0];
+  const tankedId = bossId !== undefined && bossTableShare >= MAIN_TANK_SHARE ? bossId : bySwingCount[0]?.[0];
   const tankedEnemy = data.enemies.find((e) => e.id === tankedId);
   const enemySwings = model.damage.filter((e) => e.sourceID === tankedId && e.ability?.name === 'Melee' && e.targetID !== undefined && model.players.has(e.targetID));
   const mine = enemySwings.filter((e) => e.targetID === id);
   // The boss's melee table, as for peers (their fights have only their own swings); adds aren't in it.
   const bySwings = enemySwings.length ? mine.length / enemySwings.length : 0;
-  const swingShare = data.lite ? data.lite.swingShare : (tankedEnemy?.boss && bossMeleeShare(data.raid.meleeTaken, id)) || bySwings;
-  const role: TankRole = !tankedEnemy?.boss ? 'adds' : swingShare >= 0.4 ? 'main' : 'off';
+  const swingShare = data.lite ? data.lite.swingShare : (tankedEnemy?.boss && bossMeleeShare(data.raid.meleeTaken, id, encounter)) || bySwings;
+  // Nobody swung at them: an off-tank who never picked anything up, not an add tank.
+  const role: TankRole = !tankedEnemy ? 'off' : !tankedEnemy.boss ? 'adds' : swingShare >= MAIN_TANK_SHARE ? 'main' : 'off';
 
   // Swing outcomes.
   const count = (t: number) => mine.filter((e) => e.hitType === t).length;
@@ -135,7 +195,7 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
   // Survivability.
   const info = data.raid.combatants.find((c) => c.sourceID === id) as unknown as { armor?: number; stamina?: number } | undefined;
   // Armor as it was when hits landed (median): combatant info has it only at the pull. Hits with
-  // far more armor than at the pull are under a big temporary buff, like Gurtogg's Fel Rage (+20k
+  // far more armor than at the pull are under a big temporary buff, like TBC's Fel Rage (+20k
   // armor and a lot of health, not shown as a buff in the log); a tank who only took hits then
   // would read as 140k effective health, so those hits count for neither armor nor health.
   // Potions, Stoneform and forms stay well under 1.5x.
@@ -162,6 +222,7 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
         swingsCovered: mine.length ? covered.length / mine.length : 0,
         crushesCovered: crushes.filter((e) => inBands(a.bands, e.timestamp)).length,
         crushesUncovered: crushes.filter((e) => !inBands(a.bands, e.timestamp)).length,
+        critsUncovered: mine.filter((e) => e.hitType === HIT.crit && !inBands(a.bands, e.timestamp)).length,
       };
     })
     .filter((m): m is NonNullable<typeof m> => !!m);
@@ -187,7 +248,23 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
   // Threat: WoWSims' formula, with the tanking aura's bands for when the multiplier applied.
   const tankBands = spec.tankAura.name.flatMap((nm) => aura(nm)?.bands ?? []);
   const catBands = aura('Cat Form')?.bands;
-  const unitMult = (t: number) => (inBands(tankBands, t) ? spec.tankAura.mult * (spec.talent?.mult ?? 1) : catBands && inBands(catBands, t) ? CAT_FORM_MULT : 1);
+  const tankInfo = data.raid.combatants.find((c) => c.sourceID === id);
+  const talentMult = talentThreatMult(spec, tankInfo);
+  const unitMult = (t: number) => (inBands(tankBands, t) ? spec.tankAura.mult * talentMult : catBands && inBands(catBands, t) ? CAT_FORM_MULT : 1);
+  // Attack power for threat that scales with it (Sunder Armor): the median on hits they took, where the event's
+  // resource fields are the target's (resourceActor 2), as for armor; their own hits carry the enemy's.
+  const aps = model.damage
+    .filter((e) => e.targetID === id && e.resourceActor === 2 && (e.attackPower ?? 0) > 0)
+    .map((e) => e.attackPower!)
+    .sort((a, b) => a - b);
+  const attackPower = aps.length ? aps[aps.length >> 1] : 0;
+  const flatOf = (rule: ThreatRule | undefined, guid?: number) => flatThreat(rule, guid) + (rule?.apCoef ?? 0) * attackPower;
+  // Hits of a split spell (Cleave) per cast: the hits of that spell at the same moment.
+  const splitHits = new Map<string, number>();
+  const splitKey = (e: LogEvent) => `${e.ability!.guid}@${e.timestamp}`;
+  for (const e of data.done as LogEvent[]) {
+    if (e.type === 'damage' && e.ability && spec.spells[e.ability.name]?.split && LANDED.has(e.hitType ?? 1)) splitHits.set(splitKey(e), (splitHits.get(splitKey(e)) ?? 0) + 1);
+  }
   const byAbility = new Map<string, { threat: number; icon?: string }>();
   const windows = [5, 10, 20];
   const early = [0, 0, 0];
@@ -199,45 +276,84 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
       if (t - T0 <= w * 1000) early[i] += threat;
     });
   };
+  // Abilities with damage that landed, and when each ability missed: a Sunder Armor that lands logs no damage, one that
+  // misses or is dodged logs a damage event of 0.
   const damaging = new Set<string>();
+  const avoidedAt = new Map<string, number[]>();
   // Every threat event, for the opener and the threat on the enemy they tanked.
   const threatEvents: ThreatEvent[] = [];
   for (const e of data.done as LogEvent[]) {
     if (e.type !== 'damage' || !e.ability || (e.targetID !== undefined && model.players.has(e.targetID))) continue;
-    damaging.add(e.ability.name);
     if (!LANDED.has(e.hitType ?? -1) && e.hitType !== undefined) {
+      avoidedAt.set(e.ability.name, [...(avoidedAt.get(e.ability.name) ?? []), e.timestamp]);
       threatEvents.push({ e, threat: 0 });
       continue;
     }
+    damaging.add(e.ability.name);
     const rule = spec.spells[e.ability.name];
     // Righteous Fury only while it's up (the paladin's tank aura).
     const holyMult = spec.holyMult && e.ability.type === 2 && inBands(tankBands, e.timestamp) ? spec.holyMult.mult : 1;
-    const threat = (((e.amount ?? 0) + (e.absorbed ?? 0)) * (rule?.mult ?? 1) * holyMult + (e.tick ? 0 : (rule?.flat ?? 0))) * unitMult(e.timestamp);
+    const flat = e.tick ? 0 : flatOf(rule, e.ability.guid) / (rule?.split ? (splitHits.get(splitKey(e)) ?? 1) : 1);
+    const mult = e.tick && rule?.tickMult !== undefined ? rule.tickMult : ruleMult(rule, spec.className, tankInfo);
+    const threat = (((e.amount ?? 0) + (e.absorbed ?? 0)) * mult * holyMult + flat) * unitMult(e.timestamp);
     addThreat(e.ability.name, e.ability.abilityIcon, e.timestamp, threat);
     threatEvents.push({ e, threat });
   }
-  // Spells with flat threat and no damage (Sunder Armor, shouts, Faerie Fire): from their casts.
+  // Spells with flat threat and no damage (Sunder Armor, shouts, Faerie Fire): from their casts, except those that
+  // missed (a miss event at the cast).
   for (const e of casts) {
     const rule = spec.spells[e.ability!.name];
     if (!rule?.flat || damaging.has(e.ability!.name)) continue;
-    const threat = rule.flat * unitMult(e.timestamp);
+    if (rule.onlyInTankAura && !inBands(tankBands, e.timestamp)) continue;
+    if (avoidedAt.get(e.ability!.name)?.some((t) => Math.abs(t - e.timestamp) <= 250)) continue;
+    const threat = flatOf(rule, e.ability!.guid) * unitMult(e.timestamp);
     addThreat(e.ability!.name, e.ability!.abilityIcon, e.timestamp, threat);
     threatEvents.push({ e, threat, cast: true });
   }
   // Rage and mana gained (Bloodrage, Primal Fury, Spiritual Attunement, potions): 5 threat per rage
-  // and 0.5 per mana, with no stance or form multiplier, as in WoWSims. Vampiric Touch's mana is the
-  // priest's threat. Healing threat is left out, as WoWSims has none.
+  // and 0.5 per mana, as in WoWSims. WoWSims Forever scales rage threat by the stance (rageScaled) except for a few
+  // sources; TBC's took no multiplier. Vampiric Touch's mana is the priest's threat, and mana from a spell marked
+  // NO_THREAT (Shield Specialization) makes none.
+  const unscaled = new Set(spec.unscaledRage ?? []);
   for (const e of model.resources) {
     if (e.type !== 'resourcechange' || e.targetID !== id || !e.ability || e.ability.guid === VAMPIRIC_TOUCH_MANA) continue;
+    if (e.resourceChangeType === MANA && NO_THREAT.has(e.ability.guid)) continue;
     const per = e.resourceChangeType === RAGE ? THREAT_PER_RAGE : e.resourceChangeType === MANA ? THREAT_PER_MANA : 0;
     const gained = (e.resourceChange ?? 0) - (e.waste ?? 0);
     if (!per || gained <= 0) continue;
-    addThreat(e.ability.name, e.ability.abilityIcon, e.timestamp, gained * per);
-    threatEvents.push({ e, threat: gained * per, cast: true, resource: true });
+    const scaled = e.resourceChangeType === RAGE && spec.rageScaled && !unscaled.has(e.ability.guid) && !unscaled.has(e.ability.name);
+    const threat = gained * per * (scaled ? unitMult(e.timestamp) : 1);
+    addThreat(e.ability.name, e.ability.abilityIcon, e.timestamp, threat);
+    threatEvents.push({ e, threat, cast: true, resource: true });
+  }
+  // Rage the log has no line for (a bear's Enrage ticks: 2 rage a second for 10 s), from the casts, threatening as any
+  // rage gained.
+  const unlogged = spec.unloggedRage;
+  for (const e of unlogged ? casts.filter((c) => c.ability!.name === unlogged.spell) : []) {
+    for (let i = 1; i <= unlogged!.ticks; i++) {
+      const t = e.timestamp + i * unlogged!.periodMs;
+      if (t > data.raid.fight.end_time) break;
+      const threat = unlogged!.perTick * THREAT_PER_RAGE * (spec.rageScaled ? unitMult(t) : 1);
+      addThreat(e.ability!.name, e.ability!.abilityIcon, t, threat);
+      threatEvents.push({ e: { ...e, timestamp: t }, threat, cast: true, resource: true });
+    }
+  }
+  // Their heals (WoW Forever, core/spell_result.go): 0.5 threat a point of health restored (overhealing makes none),
+  // times the spell's heal multiplier (Holy Light and Flash of Light ×0.5), Righteous Fury's Holy bonus and their own
+  // multiplier. Split between the enemies in combat like a rage or mana gain, so it counts the same way. Heals marked
+  // NO_THREAT make none.
+  for (const e of model.healing) {
+    if (e.type !== 'heal' || e.sourceID !== id || !e.ability || NO_THREAT.has(e.ability.guid) || !(e.amount ?? 0)) continue;
+    const holyMult = spec.holyMult && e.ability.type === 2 && inBands(tankBands, e.timestamp) ? spec.holyMult.mult : 1;
+    const threat = e.amount! * THREAT_PER_HEAL * (spec.spells[e.ability.name]?.healMult ?? 1) * holyMult * unitMult(e.timestamp);
+    addThreat(e.ability.name, e.ability.abilityIcon, e.timestamp, threat);
+    threatEvents.push({ e, threat, cast: true, resource: true });
   }
   const totalThreat = [...byAbility.values()].reduce((s, r) => s + r.threat, 0);
   const onTanked = threatEvents.filter((x) => x.cast || x.e.targetID === tankedId).reduce((s, x) => s + x.threat, 0);
-  const opener = openerOf(threatEvents, casts, spec, T0, mine);
+  // What an ability with no landed hits to go by is worth: its flat threat in the tanking stance or form.
+  const usualFlat = (name: string) => flatOf(spec.spells[name]) * (tankBands.length ? spec.tankAura.mult * talentMult : 1);
+  const opener = openerOf(threatEvents, casts, spec, T0, mine, usualFlat);
 
   // Holding the enemy: first swing, and swings at players who aren't tanks.
   const firstSwing = enemySwings[0];
@@ -247,6 +363,13 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
   // Damage taken, near-deaths and death.
   const taken = model.damage.filter((e) => e.targetID === id).reduce((s, e) => s + (e.amount ?? 0), 0);
   const meleeTaken = mine.reduce((s, e) => s + (e.amount ?? 0) + (e.absorbed ?? 0), 0);
+  // While tanking: the melee taken over the share of the enemy's swings that came your way. By swings, not damage: the
+  // damage share would give every tank in a kill the enemy's whole melee damage per second.
+  const swingCountShare = (tankedEnemy?.boss && bossMeleeSwingShare(data.raid.meleeTaken, id, encounter)) || bySwings;
+  // Per second it swung at you, for the tank sim, whose boss swings all fight: your swings times its swing timer. Bosses
+  // that stop to cast, move or change phase (Kathris swung about a third of the kill) would read far under the sim.
+  const bossMelee = bossMeleeOf(mine);
+  const swingingSec = bossMelee ? mine.length * bossMelee.swingGapSec : 0;
   const died = model.deaths().some((d) => d.id === id);
   const nearDeaths = model.drops(20).filter((d) => d.id === id && model.alive(id, d.t + 5000)).length;
 
@@ -295,8 +418,9 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
         },
     dtps: dur ? taken / dur : 0,
     meleeDtps: dur ? meleeTaken / dur : 0,
+    meleeDtpsTanking: swingingSec > 0 ? meleeTaken / Math.min(dur, swingingSec) : dur ? meleeTaken / dur / (swingCountShare > 0.05 ? Math.min(1, swingCountShare) : 1) : 0,
     opener,
-    bossMelee: bossMeleeOf(mine),
+    bossMelee,
     nearDeaths,
     died,
   };
@@ -307,7 +431,7 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
  * all their attacks, crits per ability among attacks that landed (the overall rate for abilities
  * with few hits), and what each ability usually does when it lands, normally and as a crit.
  */
-function openerOf(events: ThreatEvent[], casts: LogEvent[], spec: TankSpec, T0: number, swingsOnThem: LogEvent[]): TankOpener {
+function openerOf(events: ThreatEvent[], casts: LogEvent[], spec: TankSpec, T0: number, swingsOnThem: LogEvent[], usualFlat: (name: string) => number): TankOpener {
   const sec = (t: number) => (t - T0) / 1000;
   const own = new Set([...spec.gcd, ...spec.offGcd, ...Object.keys(spec.spells)]);
   const castNames = new Set(casts.map((e) => e.ability!.name));
@@ -357,7 +481,7 @@ function openerOf(events: ThreatEvent[], casts: LogEvent[], spec: TankSpec, T0: 
   };
   const usual = (name: string) => {
     const r = stats.get(name);
-    return r?.landed ? r.landedSum / r.landed : (spec.spells[name]?.flat ?? 0);
+    return r?.landed ? r.landedSum / r.landed : usualFlat(name);
   };
   const avoidRate = restAttacks ? restAvoided / restAttacks : 0;
 

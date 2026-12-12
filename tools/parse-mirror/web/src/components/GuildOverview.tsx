@@ -4,7 +4,7 @@ import type { GuildFight, GuildSummary } from '../../../shared/types.ts';
 import { downloadCsv } from '../csv.ts';
 import { fmt, fmtDate, itemIcon, medianOf as median, wclReportUrl, wclUrl } from '../format.ts';
 import { Hint } from './Hint.tsx';
-import { DebuffsPanel, GearPanel, PartiesPanel, PlayerName, shortBoss } from './RaidChecks.tsx';
+import { DebuffsPanel, GearPanel, PlayerName, RaidBuffsPanel, shortBoss } from './RaidChecks.tsx';
 import { pctClass } from './RaidOverview.tsx';
 import { HealerRaidPanel } from './healer/HealerRaid.tsx';
 import { TankRaidPanel } from './tank/TankRaid.tsx';
@@ -97,7 +97,7 @@ export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary;
       c.consumes ? `Buffs: ${names(c.consumes.used) || 'none'}` : 'Out of range at the pull',
       `Potions: ${names(c.potions) || 'none'}`,
       miss.length ? `Missing: ${miss.join(', ')}` : '',
-      c.consumes?.flask === 'half' ? 'Only one elixir' : '',
+      c.consumes?.flask === 'half' ? 'Elixirs, no flask' : '',
     ]
       .filter(Boolean)
       .join('\n')
@@ -125,6 +125,7 @@ export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary;
           </a>
         </div>
       </section>
+      {guild.parsesFailed && <p className="notes">{guild.parsesFailed}</p>}
 
       <section className="kpis four">
         <div className="kpi">
@@ -135,7 +136,7 @@ export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary;
         <div className="kpi">
           <span className="eyebrow">
             Fully prepared
-            <Hint text="Kills where the player had a flask (or a battle and a guardian elixir) and a food buff at the pull, plus a weapon oil for casters and healers. Melee stones aren't checked: a Windfury Totem enchant comes and goes, so the log can't tell them apart." />
+            <Hint text="Kills where the player had a flask and a food buff at the pull, plus a weapon oil for casters and healers (elixirs without a flask count half). Melee stones aren't checked: a Windfury Totem enchant comes and goes, so the log can't tell them apart." />
           </span>
           <span className="kpi-value">
             {cells.length ? fmt((fullyConsumed / cells.length) * 100) : '–'}
@@ -152,7 +153,7 @@ export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary;
             {gearToFix}
             <span className="unit">players</span>
           </span>
-          <span className="kpi-sub">{gearToFix ? 'Missing enchants, empty sockets or low hit' : 'Everyone enchanted and gemmed'}</span>
+          <span className="kpi-sub">{gearToFix ? 'Missing enchants or low hit' : 'Everyone enchanted, hit capped'}</span>
         </div>
         <div className="kpi">
           <span className="eyebrow">Debuff gaps</span>
@@ -171,11 +172,11 @@ export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary;
             <p className="sub">
               {view === 'parse' ? (
                 <>
-                  Parse per kill. <span className="miss-dot inline" /> missing flask/elixirs, food or oil; <span className="miss-dot inline half" /> only one elixir.
+                  Parse per kill. <span className="miss-dot inline" /> missing flask/elixirs, food or oil; <span className="miss-dot inline half" /> elixirs but no flask.
                 </>
               ) : (
                 <>
-                  What each player had at the pull (potions: drunk during the kill). <span className="cell-bad-swatch" /> missing; <span className="cell-half-swatch" /> only one elixir.
+                  What each player had at the pull (potions: drunk during the kill, or just before it while the buff was up at the pull). <span className="cell-bad-swatch" /> missing; <span className="cell-half-swatch" /> elixirs but no flask.
                 </>
               )}{' '}
               Hover a cell for details; click a name for their raid{view === 'parse' ? ', a cell for the full comparison' : ''}.
@@ -258,7 +259,7 @@ export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary;
                           {miss.length > 0 ? (
                             <span className="miss-dot" aria-label={`no ${miss.join(', ')}`} />
                           ) : (
-                            c.consumes?.flask === 'half' && <span className="miss-dot half" aria-label="only one elixir" />
+                            c.consumes?.flask === 'half' && <span className="miss-dot half" aria-label="elixirs but no flask" />
                           )}
                         </td>
                       );
@@ -279,10 +280,10 @@ export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary;
       </section>
 
       <div className="grid-2 raid-checks">
+        <RaidBuffsPanel guild={guild} />
         <DebuffsPanel guild={guild} />
-        <GearPanel guild={guild} />
       </div>
-      <PartiesPanel guild={guild} />
+      <GearPanel guild={guild} />
       <HealerRaidPanel report={guild.report} onFight={onFight} />
       <TankRaidPanel report={guild.report} onFight={onFight} />
     </>

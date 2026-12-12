@@ -1,0 +1,410 @@
+# Architecture
+
+Parse Mirror is one TypeScript code base: a Node/Express server that fetches and analyzes logs, and
+a React UI built with Vite. WoWSims runs as WebAssembly in the visitor's browser (or, with
+`SIM_MODE=cli`, as a command line tool on the server). Types shared between the two live in
+`shared/types.ts`.
+
+```
+web (React)  ──/api──▶  server (Express)  ──▶  Warcraft Logs v1 API (report data, cached in .cache/wcl)
+   │  ▲                       │            ──▶  Warcraft Logs v2 API (rankings and parses)
+   │  └── sim jobs ───────────┘
+   └──▶ Web Workers with WoWSims (WebAssembly, web/public/sim/)
+```
+
+## Folders
+
+| Folder | Contents |
+|---|---|
+| `server/wcl/` | Warcraft Logs v1 client with disk cache and rate limit handling; v2 client (GraphQL) for rankings and parses |
+| `server/analysis/` | Fetches one player's fight, finds the comparison group, builds metrics and findings |
+| `server/analysis/healer/` | The healer analysis: raid-wide data, metrics, peers from well-played raids, comparison |
+| `server/sim/` | Builds WoWSims requests from the log, runs what-ifs, luck and "where does the difference come from" |
+| `server/specs/` | Everything spec-specific; one file per spec (see [new-spec.md](new-spec.md)); healer and tank specs in `healers.ts` and `tanks.ts` |
+| `server/data/` | Lookups in WoWSims data: items, enchants, spell names, talents, consumables |
+| `server/game.ts` | Everything that depends on the game version (see [forever.md](forever.md)) |
+| `web/src/` | The UI. The product name is in `web/src/brand.ts`, the URL scheme in `web/src/route.ts` |
+| `data/wowsims/` | Extracted from WoWSims (`npm run extract-wowsims`): names, icons, talent trees, rotations (APLs), procs |
+| `wowsims-patches/` | Our patches to WoWSims, applied by `scripts/build-wowsims.mjs` |
+| `scripts/` | Dev tools (see [developer-tools.md](developer-tools.md)) |
+
+## The Warcraft Logs client (`server/wcl/client.ts`)
+
+- **Cache.** Report data doesn't change, so it's cached forever in `.cache/wcl`, gzipped (event data
+  takes about a tenth; older uncompressed files are still read). `events(..., fields)` only stores
+  the fields that are used: raid-wide events have position, stats and much more on every line. Exception: the fight list
+  for a report that ended less than 12 hours ago is refreshed every 5 minutes (it can still
+  be logging). A fight list saved within 12 hours of the report's last fight is fetched again, so a list from the middle of a raid doesn't stick. Rankings and a player's parses are cached for 6 hours. The cache is trimmed at startup (`WCL_CACHE_MB`). Identical requests in flight
+  at the same time share one call.
+- **Rate limits.** Every response has `x-ratelimit-limit`/`x-ratelimit-remaining` for a window of
+  about a minute (800 on the current plan). The client runs at most 8 calls at once (`WCL_CONCURRENCY`) and pauses
+  when fewer than 25 are left. On 429 it waits as the server asks (otherwise 15–120 s), and on
+  network errors or 5xx it retries twice. Warcraft Logs also limits single endpoints
+  on their own: after many character lookups `parses/character` can give 429 with `Retry-After` of a
+  quarter of an hour, even when the window has 799 left. If the server asks for more than 20 s, the client doesn't wait
+  (that made the pages hang on "Fetching logs"), but fails right away for that kind of call
+  until the time has passed. Parses are optional on the raid pages, so they're just shown without percentiles meanwhile.
+- **The hourly budget** (1,000 calls an hour on new keys, 3,600 on older ones) can't be seen through v1, so calls in the last
+  hour are counted as an estimate. **Don't** click "Use New Limits" on Warcraft Logs: it lowers the budget
+  to 1,000.
+- **Language.** Logs in other languages are fetched with `translate=true`, which gives modern English names;
+  names are then corrected to WoW Forever's names by spell ID (`spellName()` in `server/data/db.ts`).
+- **Usage.** A fresh analysis costs about 30 calls (one combatant info for the whole raid,
+  tables, cast events, plus events for casters). Top players often share a raid, so fight data is fetched
+  once. Repeat views come from the cache.
+
+## Warcraft Logs v2 (`server/wcl/v2.ts`)
+
+WoW Forever's rankings and character parses only exist in the v2 API (GraphQL); report data still comes
+from v1 (`classic.warcraftlogs.com/v1`). `WclClient.rankings`, `parses` and `raidRankings`
+pass on to the v2 client, which answers in v1's shapes (`server/wcl/types.ts`), so no callers
+need to change.
+
+- **Access.** The server's own v2 client (`WCL_CLIENT_ID`, `WCL_CLIENT_SECRET`, created on
+  Warcraft Logs under "Clients"): a token from `https://<WCL_V2_HOST>/oauth/token` (client
+  credentials) is kept in memory until 5 minutes before it expires and fetched again on 401. Token and
+  secret are never logged. Without them the methods give empty answers and one warning in the log; the server still
+  starts.
+- **Host.** `forever.warcraftlogs.com` issues tokens, but has no `/api/v2/client` (404).
+  `classic.warcraftlogs.com` shares a database with Forever (zone 3000 Dungeons, 3001 Onyxia, 3002 Hyjal
+  Summit and 3003 Barrow Deeps exist there), so `WCL_V2_HOST` defaults to `classic.warcraftlogs.com`.
+- **Translation.** v1's class and spec IDs become names (`Warrior`/`Fury`,
+  `Hunter`/`BeastMastery`) in `characterRankings`; the answer's names become IDs again. A
+  server name becomes a slug through the region's server list (cached for a day), since Russian, Korean and
+  Taiwanese names can't be transliterated (`Хроми` → `chromie`); otherwise the slug is guessed.
+  `parses` first fetches the zone's bosses and number of kills (`zoneRankings`) and then every kill of the
+  bosses with kills in one call (`encounterRankings` per boss); `rank` is computed from percentile and number of
+  parses. A log can hold two raids (Onyxia, then Hyjal) but is filed under one zone, so `reportZones` (`forever.ts`)
+  maps each boss fight's map ID (`zoneID`: 249, 2981, 3052) to its ranking zone, and the raid, guild, progress
+  and healer pages look parses up in each; one kill's own lookup uses that kill's zone. `raidRankings` uses `fightRankings` (healer and tank counts, damage taken, deaths,
+  report code and pull time). `guildReports` (`reportData.reports`) is ready for a coming
+  reference group.
+- **Cache.** The same folder, gzip, concurrency limit and 429/5xx handling as v1. Rankings and
+  parses are cached for 6 hours, but empty answers and "rankings aren't open yet" (`Invalid raid zone
+  specified`, or an encounter that doesn't exist) only for 15 minutes, so the page notices quickly when
+  rankings open.
+- **Budget.** v2 has 3,600 points an hour per client; a rankings lookup costs a few points.
+- **The browser.** The browser's client (`web/src/wclBrowser.ts`) uses the visitor's v1 key, which can't
+  read v2. When `/api/config` says `rankingsViaServer`, it fetches rankings, raid rankings and
+  parses from `/api/wcl/*` on the server's v2 client; the key isn't sent along.
+- **Encounter IDs.** Onyxia (3001) has encounter 251084, Hyjal Summit (3002) 3337–3349 and Barrow Deeps
+  (3003) 3483–3491. Dungeon bosses aren't ranked per boss (dungeon rankings are per dungeon), so dungeon runs
+  aren't offered (`dropDungeonRuns`). `scripts/dev/raid-encounters.ts` shows the encounters and which ones
+  `server/game.ts` lacks.
+
+## The analysis (`server/analysis/`)
+
+1. **`analyze.ts`** finds the spec from the player's icon (`Warrior-Fury` etc.). If the log only has
+   the class ("Shaman", "Druid"), the tree with the most talent points in combatant info decides; if the player tanks
+   (a feral with bear talents), they go to the tank analysis first. Then the
+   comparison group is picked, and every player is collected in parallel:
+   - *Top 10:* page 1 of the rankings for boss/class/spec.
+   - *Same gear, a step ahead:* the player's own parse (`characters.ts`) gives item level and today's percentile
+     and number of parses (`today`: the rankings list is today's, while Warcraft Logs' shown percentile is locked in
+     when the kill was ranked); from there a rank band 5–25 percentile points above is found, up to three rankings
+     pages, filtered on item level ±1 (±2, ±4, ±8 for want of ten players) and higher DPS than you.
+   - *Other logs* and *your own sim* while there are no rankings (see [forever.md](forever.md#comparison-before-rankings)).
+   Private or broken reports are skipped and replaced by the next.
+2. **`collect.ts`** fetches one player's fight: gear and stats (combatant info), buffs, debuffs on
+   the boss, casts, damage (on every target, adds included, as Warcraft Logs ranks it), consumables,
+   cooldowns, active time and gaps between casts (channels like Mind Flay count), hit chance,
+   expertise (melee), Power Infusion, Improved Shadow Bolt share of own hits, and the raid's totems.
+   Pets, guardians and totems are combined entries in the damage table with the pet's abilities under them:
+   a hunter's pet (the family from its abilities, Gore → Ravager) and a warlock's demon are `pet`,
+   Fire Elemental, Shadowfiend and trinket creatures are `guardian`. Their abilities go into luck as
+   "Pet: Bite" etc., but not into the player's own crit and hit. A shaman's own totems aren't
+   raid buffs (the sim drops them itself), and the player's own auras (`ownAuras`) are used for
+   `sim.selfProvided`. Weapon enchants: rogue poisons are consumes, which WoWSims takes as an imbue;
+   shamans' own imbues (Windfury Weapon etc.) are class spells and given to the sim as options.
+   `collect.ts` also stores every gap (`allGaps`; the browser only gets the 25 longest) and the boss's health
+   over time from the player's own hits (`bossHp`, one point per second, with the boss as NPC ID, because
+   the names are translated in Chinese and Korean logs). `hitPoints` is a percentage in
+   some logs and absolute in others: with `maxHitPoints` the ratio is computed, otherwise absolute
+   numbers (over 100) are scaled by the highest seen on that boss.
+3. **`gaps.ts`** (`markSharedGaps`, called from `analyze.ts` before the findings) marks each gap as shared
+   or not: shared when at least half of those compared with had a gap in the same place. "The same
+   place" is the same boss health (±2 %; a gap across a boss swap matches the end of one and
+   the start of the next) or the same time (±2 s). The group's own gaps decide which one is used: the one
+   that lines up most of their gaps. Phases and most mechanics happen at the same health, some on a clock. Your gaps are compared with the whole group, each
+   top player's with the rest of the group. `idleShare.avoidableSec` is the time in gaps most didn't
+   have; for casters `avoidableDps` is those seconds at your DPS while you cast (melee and hunters
+   keep swinging in a gap, so there's no DPS). A pure function without calls: `tests/gaps.test.ts`.
+4. **`findings.ts`** makes the ranked list of findings (rotation, cooldowns, consumables, gear,
+   hit, talents, raid buffs, kill time). The texts follow the group ("top players" / "players a step
+   ahead"). For casters "Time not casting" only uses the avoidable time, and only what's above
+   the group's median of their own avoidable time (at least 2 % of the fight).
+5. `raid.ts`, `guild.ts` and `progress.ts` make the cheap overviews. `raid.ts` (one player's raid)
+   and `guild.ts` (the whole raid) use the same calls per boss (damage table, combatant info,
+   debuff table and one event request), so they're shared through the cache, plus cached rankings and
+   parses; `raid.ts` adds the player's buff table per kill, `guild.ts` the raid's buff tables. Consumables,
+   gear, raid buffs and debuffs come from shared functions in `raidAudit.ts`. Parses are matched to kills by boss and pull time, because Warcraft Logs
+   only ranks one report when several log the same raid.
+6. `raidAudit.ts` makes the officer checks on the whole-raid page from a few calls per boss kill
+   (damage table, combatant info, debuff table, one event request for potions and runes, and buff tables):
+   - *Raid buffs:* in WoW Forever buffs and totems reach the whole raid (only a shadow priest's Dark Inspiration
+     and Tremor Totem stay in the party), so there are no parties to work out. `raidBuffCoverage` takes the
+     kill's buff table (which gives each buff's best uptime on anyone) to see which buff IDs were up, then one
+     table per such ID with `abilityid`, which splits the uptime per player. Coverage is the summed uptime over
+     the players the buff helps (`for`: physical DPS and tanks, casters, mana users or everyone) divided by their
+     count times the kill. One player's raid page uses their own buff table (`playerRaidBuffs`). The long class
+     buffs (Arcane Intellect, Fortitude, Mark of the Wild, Divine Spirit, Shadow Protection, the blessings) are
+     lost by the log after deaths, so `assumedClassBuffs` (`longBuffs.ts`) takes them as up all fight when a class
+     that brings them is in the kill, one blessing per paladin in `blessingOrder`; such rows are `assumed`.
+   - *Potions and runes:* from the event request's casts, plus potions drunk before the pull: their buff is in the
+     pull's combatant info, and `potionsUsed` counts it as "(pre-pull)" unless the cast is logged in the first 3 s.
+   - *Debuffs:* uptime per kill from the debuff table; Improved Shadow Bolt and Shadow Weaving are
+     both called "Shadow Vulnerability" and are therefore matched by spell ID. Sunder and Expose Armor are one row.
+   - *Gear:* enchants on the slots everyone can enchant, and hit for the supported specs with
+     the talents from the log (WoW Forever has no sockets or gems).
+   - *Flask:* "full" (a flask), "half" (elixirs but no flask) or "none". Forever lets a flask and elixirs stack, so
+     the sim takes all of them.
+
+### Raid buffs and totems
+
+In WoW Forever buffs and totems reach the whole raid, not a party; only a shadow priest's Dark Inspiration and
+Tremor Totem stay in the party, and neither matters to the sims. Each player's own buff table says which buffs
+they had (auras still have a range, so a player out of range misses them), and that goes to the sim as it is.
+
+Totem buffs aren't logged (Windfury Totem is only seen as the damage row 10610). Casts before the pull are rarely
+logged either, so any shaman in the raid (not the player) is assumed to keep the usual totems up all fight:
+Strength of Earth and Grace of Air for physical DPS, Mana Spring for those who use mana (`raidTotems` in
+`collect.ts`), plus any of those the log shows a shaman casting. Windfury is found from its hits; it shares the air
+slot with Grace of Air, so with Windfury's hits and a single shaman, Grace of Air isn't assumed. Elemental and
+Enhancement drop their own totems in the sim, so other shamans' totems don't count on top (`sim.excludeBuffs`).
+
+## Healers (`server/analysis/healer/`)
+
+Healers aren't simmed (WoWSims' healer specs have no rotation or incoming damage), so everything
+comes from the log and a comparison with other healers.
+
+1. **`data.ts`** fetches a kill raid-wide in about 10 calls: healing, damage taken, casts, buffs,
+   deaths, mana changes (`resourcechange`), combatant info, the healing table (spec icons) and
+   the boss's melee per player (finds tanks). One fetch covers every healer in the raid.
+2. **`model.ts`** (`FightModel`) builds the shared picture: HP over time for everyone (on events, for the
+   actor `resourceActor` points to; Forever logs points and `maxHitPoints`, older logs a *percentage*),
+   max health (from the log when it has it, otherwise big hits divided by the
+   percentage they took, otherwise the class's base health from WoWSims plus `10 × stamina`), deaths (Feign
+   Death is logged as a death at full health and skipped), tanks (tank spec with a real share of the boss's melee, or over 20 % of it,
+   e.g. a player the boss fixates on) and healers (healer spec and at least 5 % of the raid's healing).
+   Mana is read in two layouts: `amount/max/type 0/cost`, or shifted by one field (`amount` = max,
+   `max` = cost, `type` = current), which some loggers write, including the guild's.
+3. **`metrics.ts`** computes per healer: assignment (share on tanks), mana and cooldowns, spells with ranks,
+   overheal split by cause (judged from the hole when the healer committed: cast start, or
+   just before an instant lands), cancelled casts, reaction, saves, preheals on tanks, activity and
+   idle in 100 ms steps, upkeep (Earth Shield, Lifebloom stacks) and dispels, plus deaths (burst,
+   fast or with time to save, and whether the ability hits on a timer).
+4. **`peers.ts`** finds five healers to compare with: the boss's `execution` and `speed` rankings
+   (whole raids; the rows have number of healers, damage taken and deaths, so the environment is matched without extra
+   calls). Rankings' `damageTaken` is exactly the sum of damage on players without absorbs, the same number as
+   ours. Per candidate raid one call: the healing table `by=target` (the row's `startTime - reportStart`
+   is the fight's start in the report, so the fight list isn't needed), which gives each healer's share on
+   tanks and spec icon. Raids are checked 8 at a time and only until there are enough healers to choose from.
+   Three steps: the same number of healers and ±25 % damage per healer;
+   ±1 healer and ±40 %; otherwise the nearest assignment. Up to 12 candidates per step get their
+   parses checked at once (fight list for the server and 1 lookup each): median ≥ 50 over at least 3 kills, and the most stable are picked. (HPS parses are
+   low for everyone in raids with many healers, so a higher bound throws exactly them out.)
+5. **`compare.ts`** fetches the peers' kills, splits the numbers into *rated* (fair whatever the raid) and
+   *context* (HPS, share of the raid's healing, total overheal, mana left) and makes findings.
+6. **`raid.ts`** makes the healer rows for the raid pages, without peers.
+7. **`history.ts`** and **`shared/healerScore.ts`** are the healer score. `shared/healerScoreRef.json`
+   (about 11 KB, built by `scripts/healer-score-ref.ts` without calls) has per spec and measure a
+   linear fit to the raid context and the pool's adjusted values at every 2nd percentile, and
+   per boss how far the pool's percentiles are from 50 (subtracted from each part, so every boss
+   is on the same scale), plus each spec's usual share of the healing and per boss the threshold for an
+   uneven healing distribution (`healingSplit`); the score is computed in the browser from a handful of numbers per healer per kill (`HealerScoreInputs`).
+   `/api/healer/history` finds the healer's ranked healing kills in the four weeks up to the report
+   (one `parses` call per raid zone). With the visitor's own key the browser fetches and
+   analyzes each kill itself directly from Warcraft Logs (`web/src/wclBrowser.ts`; the v1 API
+   allows it with CORS), with the same code as the server (`healerKillScores`), 3 kills at a time.
+   On Render a kill took 2–3 s of the server's tenth of a CPU core, even from the cache, and two at a time
+   shared the same core; in the browser it takes 0.7–1.6 s, mostly waiting on the network. Without their own
+   key (a local server) `/api/healer/kill` gives the same from the server. The browser stores them in IndexedDB (`parse-mirror` /
+   `healer-kills`), because Render free loses the server's cache on every restart; without IndexedDB
+   they're only kept in memory. The healer analysis also sends every healer's numbers on its own kill along,
+   so it isn't fetched again.
+
+A healer analysis costs about 10 calls for the own kill, 10–60 to find peers and about 50 for
+their kills the first time (around 10 seconds cold, against 47 before the calls ran in parallel); peers are shared
+by every healer with the same spec on the same boss.
+
+## Healer and tank pages in the browser
+
+With the visitor's own key the healer and tank analysis runs in the browser (`web/src/roleBrowser.ts`,
+loaded only when such a page opens) with the same code as the server: `server/analysis/healer`,
+`server/analysis/tank` and `raidRoles.ts` take a `WclReader` (`server/wcl/reader.ts`), which both
+the server's client and `web/src/wclBrowser.ts` implement; Warcraft Logs' v1 API allows calls from
+the browser (CORS). The browser client keeps fight lists, tables, events and rankings in memory
+(at most 400 answers) and runs 6 calls at once. So the code must not read files: tank stats on gear
+come from `server/data/gear.ts` as a JSON import, and the error messages don't name the supported
+DPS specs (that would pull in every spec file).
+
+- `/api/role/:code/:fight/:source` decides whether the player gets the healer, tank or DPS analysis
+  (the same rules as `/api/analyze`); DPS still goes to `/api/analyze`.
+- A tank analysis from the browser is sent to `/api/tank/sims` (`analysis` and `simInput`), so
+  the server can build the tank sims as for its own; they run in the browser as before.
+- `/api/raid/:code/:source?roles=browser` leaves out the healer and tank rows (`player.rolesPending`
+  says what the browser should look for), and the browser adds them with `applyRoleRows`.
+- **Show healers**/**Show tanks** and the healer score's kills are computed fully in the browser.
+
+Without their own key (a local server on its own key) the server does it all as before. Checked with
+both clients on the same raid: the healer page, the tank page, the raid pages, Show healers and Show tanks
+gave the same numbers; only rankings (rank ±1) were fresher than the server's cached ones.
+
+## Tanks (`server/analysis/tank/`)
+
+1. **`data.ts`** reuses the healer analysis's raid-wide data (who the boss hit, every kind of outcome,
+   casts, deaths, combatant info) and fetches 3 more calls per tank: their damage (threat), their buffs
+   with bands (when they were up) and their debuffs on the boss. For peers `fetchTankFightLite` only fetches
+   the tank's own data (about 8 calls). `isTanking` decides with the melee-taken table (spec icons)
+   whether `/api/analyze` should give a tank or healer analysis. A bear off-tanking adds can have the cat's
+   `Druid-Feral` icon there; it counts when it took a fifth of the melee and was in bear form (`inBearForm`).
+   - With `hostility=1`, `sourceid` is read as an enemy's id, so "debuffs this player put on the boss"
+     are fetched with the filter `source.name="…"` (`source.id` doesn't work in tables). That also fixed
+     the DPS analysis's own debuff rows, which used to always be empty.
+   - A stance or form held from before the pull isn't in the buff table; `withHeldAuras` adds it from
+     combatant info, or for a warrior without one from `startingStance` (`server/analysis/stance.ts`). A paladin's
+     Righteous Fury and a druid's Dire Bear Form are in neither; `keptAuraUp` reads them from the player's events for
+     them earlier in the report.
+2. **`specs/tanks.ts`** has the threat values from WoWSims with the source file for each;
+   `scripts/check-threat.ts` checks them against the WoWSims source. The formula is WoWSims':
+   `(damage × the spell's multiplier + flat bonus) × the player's multiplier`, only for hits that land,
+   plus 5 threat per rage and 0.5 per mana the tank gains (Bloodrage, Spiritual Attunement...), times the
+   stance and talent multiplier where the sim does so. The tank's own heals give 0.5 threat a point of health
+   restored, times the spell's `healMult`, the school's and the player's multiplier, as in WoWSims Forever. Heals and
+   mana from spells with the game's no-threat attribute (`data/wowsims/no-threat.json`) give none.
+3. **`metrics.ts`** computes: who the tank tanked (the enemy that hit them most) and the role (main ≥ 40 %
+   of its hits), effective health (armor is the median from the hits, because combatant info only has it from
+   the pull), defense from gear (`data/wowsims/tank-stats.json`, extracted from WoWSims' database) plus
+   talents and resilience (`resilienceCritTaken` is the rating), the outcomes of the hits (hitType: 0 miss,
+   1 hit, 2 crit, 4 block, 7 dodge, 8 parry, 15 crushing), mitigation coverage, threat, cooldowns,
+   taunts and how much the boss hit non-tanks.
+4. **`peers.ts`**: the execution and speed rankings as for healers. The rows have the number of tanks; raids
+   where the spec's own (DPS) rankings have a tank of the spec are checked first, so rarer specs (bears)
+   are found. Per candidate raid one call (the melee-taken table with spec icons and share of the boss's
+   melee). Peers who died are skipped.
+5. **`compare.ts`** splits into rated and context and makes findings; **`raid.ts`** makes the rows for
+   the raid pages.
+   - The opener (`openerOf` in `metrics.ts`): threat in the first 10 s from the pull (`pullThreat`), first
+     attack (`startSec`, auto attacks included) and the boss's first hit on the tank (`bossSwingSec`). The rest
+     is measured over 10 s from the first attack: only the tank's own attacks (not Thorns or Blessing of
+     Sanctuary); avoided attacks are counted at the ability's average threat when it lands, and crits
+     per ability against the tank's own crit rate for the rest of the fight (the overall rate for abilities with under 10
+     landed hits) at the difference between the ability's crit and an ordinary hit. Both are signed
+     (luck is negative). Use of abilities and global cooldowns is counted from casts (damage only stands in
+     for abilities without casts in the log; seal and Thorns damage isn't use).
+   - `openerVerdict` in `compare.ts` splits the difference to the peers' median: start = seconds after peers
+     × your threat per second from the first attack, luck = your bad luck minus the peers' median, the rest =
+     rotation and gear. The verdict is the biggest part, or `mixed` if none is close to half.
+   - `analyzeTank` also returns `simInput` for the tank sim: who to sim (you and peers)
+     and the boss's melee (`bossMeleeOf`) from the tank in your raid that took most of its hits.
+
+### Tank sims (`server/sim/tank.ts`)
+
+- Tank specs in the DPS format live in `server/specs/tank-sim.ts` (WoWSims' tank talents, options and
+  APLs in `data/wowsims/`), so the DPS analysis's `collectPlayerFight` (gear, race, talents from the log,
+  raid buffs) and `buildRequest` are reused. `buildRequest` gets `tank`: the player stands in front of the boss
+  as its tank (`raid.tanks`, `tankIndex`, `inFrontOfTarget`), and the boss swings with `swingSpeed`,
+  `minBaseDamage` and possibly `dualWield` from the log. The sim's tank is healed for the damage per second the tank
+  took in the log (`healingModel`), so health-based cooldowns aren't used on every pull.
+- The boss: the median of the time between swings (for two weapons: to the swing after next), divided by Thunder
+  Clap's slow by its uptime in your raid; `minBaseDamage` = average hit before armor ÷ (1.25 +
+  0.00052 × attack power), with the boss's attack power lowered by Demoralizing Shout by uptime
+  (`core/attack.go` `EnemyWeaponDamage`). WoWSims applies its own debuffs: the warrior and
+  bear rotations keep Demoralizing Shout/Roar and Thunder Clap up; for paladins they're added
+  if someone else had them up at least half the time.
+- Per tank two sims (the whole fight and the 10 s opener) and two gear swaps for you; at most 1,000 iterations
+  (threat and damage taken settle quickly). Sims run as DPS sims through `/api/sim`; the server
+  remembers a `simulate` function for each analysis, and the tank sim fetches the peers' gear with the client from
+  the request that starts it (with `ROLES_NEED_OWN_KEY` only the visitor's own key).
+  `worker.js` sends threat and dtps back along.
+- Items WoWSims doesn't have are left out of all sims (before, the whole sim failed) and named in the notes.
+
+## The sim (`server/sim/`)
+
+- **`request.ts`** translates a player's fight into a WoWSims `RaidSimRequest`: gear, talents,
+  race, consumables, rotation (APL from `data/wowsims/`) and boss (level, armor, type from
+  `game.ts`). The spec's `timedCooldowns` (e.g. Recklessness, Arcane Power) are used at
+  the time the player used them, and not at all if they didn't.
+- **`environment.ts`** translates buffs and debuffs from the log into WoWSims' raid/party/individual
+  buffs and debuffs, plus mana from others (Innervate, Mana Tide). Buffs WoWSims doesn't
+  know (world buffs like Rallying Cry...) are added as stats weighted by uptime. Trinkets' on-use buffs
+  aren't: WoWSims
+  sims the trinket itself from the gear. A boss debuff up at least 40 % of the fight counts as up the whole fight
+  (the time-window patch isn't ported to Forever yet).
+- **`scenarios.ts`** runs what-ifs and execution:
+  - *Your setup* (your own), *consumes* (the group's most used, swapped in per category),
+    *raid buffs* (what most of the group had; nothing you had is ever
+    removed), *gear* (rank 1's gear) and *all of the above*. A spec can add its own (`sim.whatIfs`): the
+    hunter's full melee weave, the warlock's missing Demonic Sacrifice.
+  - *Execution:* real DPS ÷ the sim of the player's own setup on their own kill (length and, for
+    warriors, the execute phase from their first Execute), scaled so the group's median is 100 %. Each
+    player is also simmed on your kill, so the difference can be split into gear & buffs, kill time, play and luck.
+  - **Order:** all sims share one limit on how many run at once, and are queued
+    as soon as they can be: the scenarios and each player's own sim right away, luck and kill-time sims
+    when the player's own sim is back. Each sim has a fixed seed, so the order doesn't change
+    the results.
+  - **Where sims run** (`server/sim/browser.ts`, `web/src/browserSims.ts`): the server makes each
+    sim a job and gives the browser up to 24 at a time. The browser fetches jobs
+    (`GET /api/sim/:id/jobs`, long poll), gives each job to a free Web Worker (one per core,
+    at most 6, or 10 with at least 8 GB of memory; the module is compiled once and shared) and sends
+    the results back (`POST /api/sim/:id/results`). Workers close a minute after the last sim.
+    Jobs not answered within 90 s are sent out again, and after 20 s if the browser
+    that had them has stopped asking. A worker that crashes, or a job over 10 minutes,
+    gives an error instead of hanging, and the next run gets new workers. The sim files' URLs have
+    a hash of the files (`vite.config.ts`), so a new sim doesn't need a version bump. With `SIM_MODE=cli` up to
+    eight `wowsimcli` processes run on the server (`SIM_PARALLEL`), one analysis at a time; each process
+    uses every core itself.
+- **`luck.ts`** and **`procs.ts`**: luck in three parts, see [sim-accuracy.md](sim-accuracy.md).
+- **`noise.ts`**: standard errors on sim numbers. Every DPS sim asks for each iteration's DPS
+  (`saveAllValues`, `SimDps.values`); two sims are paired iteration by iteration (same seed), so
+  `deltaSe` on what-ifs and `noise` (gear, kill time) on each player get the small shared noise, and
+  `groupGapSe` gives the sim's noise in the tiles' group average (`noise.group` on your row).
+  The values are only used on the server and aren't stored in the result. The browser's worker rounds them to
+  0.1 DPS to keep the upload small (about 15 KB per sim at 2,500 iterations).
+- **`abilities.ts`**: per ability real DPS on the boss, the sim's DPS and casts (or hits for Melee,
+  procs and pets), with the names matched as in `luck.ts`. Used by Play by ability.
+
+`shared/dpsGap.ts` splits the difference to each top player into gear & buffs, kill time, play and luck
+(`gapParts`), gives the tiles' ± (`gapNoise`: only what's measured, the sim's noise and the luck numbers') and splits
+Play per ability (`playByAbility`). It runs in the browser, so it's tested
+without sims (`tests/dpsGap.test.ts`).
+
+## The web UI (`web/src/`)
+
+- `App.tsx` controls views and URLs (`route.ts`). Opened fights are remembered in the tab, so back/forward
+  doesn't run the analysis again. If the server has forgotten an analysis (restart), it's run again
+  automatically.
+- `group.ts` gives every panel the same words for the comparison group.
+- The components in `components/` match the tabs: Overview (Fix first, findings), Rotation,
+  Cooldowns, Consumes, Gear (incl. hit), Sim (luck, what-ifs, where the difference comes from), Players.
+- `components/tank/` is the tank page (Overview, Survivability, Swings, Mitigation, Threat with
+  the opener in `TankOpener.tsx`, Cooldowns, Sim in `TankSim.tsx`, Peers) and the tank parts of
+  the raid pages; `/api/analyze` answers with `kind: 'tank'` for tanks. The tank sim starts when the Sim
+  tab opens, and is remembered per analysis.
+- `components/healer/` is the healer page (Overview, Mana, Spells, Overheal, Response, Deaths, Peers)
+  and the healer parts of the raid pages. `/api/analyze` answers with `kind: 'healer'` for healers.
+
+## The API
+
+| Endpoint | Answer |
+|---|---|
+| `GET /api/config` | The public part of the game profile (Warcraft Logs site, Wowhead path) |
+| `GET /api/quota` | Usage for the key in use |
+| `GET /api/report/:code` | The report's bosses and players |
+| `GET /api/raid/:code/:source` | One player's raid |
+| `GET /api/guild/:code` | Everyone on every boss |
+| `GET /api/guild/:code/healers` | Every healer on every boss (without peers) |
+| `GET /api/guild/:code/tanks` | Every tank on every boss (without peers) |
+| `GET /api/progress/:code/:source` | One player's parses over time |
+| `POST /api/analyze` `{report, fight, source, mode, refs}` | The analysis (`mode`: `auto`, `top`, `peers`, `reference` or `baseline`; `refs`: report codes for `reference`); for a healer the healer analysis (`kind: 'healer'`) |
+| `POST /api/sim` `{analysisId}` | Starts sims for an analysis (with `SIM_MODE=cli`: waits and returns the result) |
+| `GET /api/sim/:id/jobs` | Browser sims: pending jobs, or the finished result |
+| `POST /api/sim/:id/results` | Browser sims: results of jobs that ran |
+| `GET /api/wcl/rankings/:encounter/:classId/:specId?page&metric` | v2 rankings in v1's shape (`metric`: `dps` or `hps`) |
+| `GET /api/wcl/raid-rankings/:encounter/:metric?page` | v2 raid rankings (`metric`: `speed` or `execution`) |
+| `GET /api/wcl/parses/:region/:server/:name?zone&metric` | A character's parses from v2 in v1's shape |
+
+Analyses are kept in memory (the latest 50, `MAX_ANALYSES`), so the sim step can reuse the
+fetched data. Lookups on the server's Warcraft Logs key are limited per visitor
+(`VISITOR_LOOKUPS_PER_HOUR`); a healer or tank analysis counts as three lookups and their panels as two. With
+their own key there's no limit. `/api/wcl/*` has its own limit of 600 lookups an hour per visitor.

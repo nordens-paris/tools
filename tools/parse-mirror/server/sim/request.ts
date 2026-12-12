@@ -2,19 +2,24 @@
 import type { ConsumeUse } from '../../shared/types.ts';
 import { SIM_SLOT_ORDER, type PlayerFightRaw } from '../analysis/collect.ts';
 import type { DetectedConsumes } from '../data/consumes.ts';
-import { enchantInfo, gemInfo, itemInfo, loadJson, simItemId } from '../data/db.ts';
-import { baseEncounterId, game } from '../game.ts';
-import { talentSplit, type SpecConfig } from '../specs/types.ts';
+import { consumableById, PotionClass } from '../data/consumes.ts';
+import { enchantInfo, itemInfo, loadJson, simItemId } from '../data/db.ts';
+import { SIM_STANCE, STANCE_SPELL, STANCES, stancesFor, type Stance } from '../analysis/stance.ts';
+import { bossInfo, type BossInfo } from '../game.ts';
+import { talentSplit, type PlayerUse, type SpecConfig } from '../specs/types.ts';
 import type { WclGear } from '../wcl/types.ts';
 import { buildEnvironment, type SimEnvironment } from './environment.ts';
+import type { ConsumesSpec, RaidSimRequest } from './proto/wowsims.ts';
 
-// Index of each stat in the WoWSims stats array (proto Stat enum).
-const STAT_ATTACK_POWER = 17;
-const STAT_ARMOR = 31;
-const NUM_STATS = 42;
+// Index of each stat in the WoWSims stats array (proto Stat enum, WoW Forever).
+const STAT_ATTACK_POWER = 14;
+const STAT_ARMOR = 27;
+const NUM_STATS = 40;
 
-// Boss base armor (before debuffs); see server/game.ts.
-export const bossArmor = (encounterId: number) => game.boss.armor[baseEncounterId(encounterId)] ?? game.boss.defaultArmor;
+/** Level, armor and creature type of the boss (server/game.ts). */
+export const bossOf = (encounter: { id: number }): BossInfo => bossInfo(encounter.id);
+/** Boss base armor (before debuffs). */
+export const bossArmor = (encounterId: number) => bossInfo(encounterId).armor;
 
 export interface SimPlayerSetup {
   name: string;
@@ -27,17 +32,19 @@ export interface SimPlayerSetup {
   talents: string;
   specOptions: unknown;
   aplFile: string;
-  /** When Bloodlust and timed cooldowns happened in the log, in seconds (undefined = not used). */
+  /** When timed cooldowns happened in the log, in seconds (undefined = not used). */
   timing: {
-    bloodlustSec?: number;
-    cooldowns: { spellId: number; atSec?: number; keepCondition?: boolean }[];
+    /** prepull: not used in the pull, but its aura was up at the pull (cast before it). */
+    cooldowns: { spellId: number; atSec?: number; keepCondition?: boolean; prepull?: boolean; stanceSwap?: boolean }[];
     /** spec.sim.cooldownDelay: when the player first used one of its cooldowns. */
     otherCooldownsSec?: number;
   };
   /** Rotation spells the player never cast, which the sim skips too (spec.sim.onlyIfCast). */
   skipSpells?: number[];
+  /** Target dummies in the raid (spec.sim.targetDummies). */
+  targetDummies?: number;
   /** What the player did, for spec.sim.aplVariables: cast names and pet summons, and their own auras. */
-  used?: { used: string[]; ownAuras: string[] };
+  used?: PlayerUse;
 }
 
 /**
@@ -45,20 +52,29 @@ export interface SimPlayerSetup {
  * themselves that the sim's class code gives them anyway (spec.sim.selfProvided).
  */
 export function raidAurasOf(raw: PlayerFightRaw, spec: SpecConfig) {
-  const own = new Set([...(spec.sim.selfProvided ?? []).filter((name) => raw.ownAuras.includes(name)), ...(spec.sim.excludeBuffs ?? [])]);
+  const own = new Set([
+    ...(spec.sim.selfProvided ?? []).filter((name) => raw.ownAuras.includes(name)),
+    ...Object.entries(spec.sim.selfProvidedIfCast ?? {})
+      .filter(([, cast]) => raw.fight.casts.some((c) => c.name === cast))
+      .map(([buff]) => buff),
+    ...(spec.sim.excludeBuffs ?? []),
+  ]);
   return {
     buffs: own.size ? raw.fight.buffs.filter((b) => !own.has(b.name)) : raw.fight.buffs,
     bossDebuffs: own.size ? raw.fight.bossDebuffs.filter((d) => !own.has(d.name)) : raw.fight.bossDebuffs,
+    // Weapon totems show only as hits; an Enhancement shaman's sim drops its own Windfury Totem.
+    weaponTotems: raw.weaponTotems && { ...raw.weaponTotems, windfury: own.has('Windfury Totem') ? 0 : raw.weaponTotems.windfury },
   };
 }
 
 /** The sim environment (raid buffs, boss debuffs) a player had in their fight. */
 export function environmentOf(raw: PlayerFightRaw, spec: SpecConfig) {
-  const { buffs, bossDebuffs } = raidAurasOf(raw, spec);
-  return buildEnvironment(buffs, bossDebuffs, raw.consumes.drums, {
-    isbHitPct: raw.fight.isbHitPct,
-    shadowPriestDps: raw.fight.partyShadowPriestDps,
+  const { buffs, bossDebuffs, weaponTotems } = raidAurasOf(raw, spec);
+  return buildEnvironment(buffs, bossDebuffs, {
     durationSec: raw.fight.durationSec,
+    weaponTotems,
+    freeMana: raw.freeMana,
+    baseStats: raw.combatant ? { strength: Number(raw.combatant.strength ?? 0), agility: Number(raw.combatant.agility ?? 0) } : undefined,
   });
 }
 
@@ -80,18 +96,22 @@ export function setupFromRaw(raw: PlayerFightRaw, spec: SpecConfig): SimPlayerSe
     talents: raw.fight.talents,
     specOptions: spec.sim.specOptions(raw, raw.fight.talents),
     aplFile: typeof spec.sim.aplFile === 'string' ? spec.sim.aplFile : spec.sim.aplFile(raw),
-    skipSpells: (spec.sim.onlyIfCast ?? []).filter((s) => !raw.fight.casts.some((c) => c.name === s.name)).map((s) => s.spellId),
+    skipSpells: (spec.sim.onlyIfCast ?? [])
+      .filter((s) => (s.onSelf ? !raw.ownAuras.includes(s.name) : !raw.fight.casts.some((c) => c.name === s.name)))
+      .map((s) => s.spellId),
+    ...(spec.sim.targetDummies?.(raw) ? { targetDummies: spec.sim.targetDummies(raw) } : {}),
     used: {
       used: [...raw.fight.casts.map((c) => c.name), ...(raw.fight.pets ?? []).map((p) => p.summon ?? p.name)],
       ownAuras: raw.ownAuras,
+      buffs: raw.fight.buffs.filter((b) => b.uptimePct > 0).map((b) => b.name),
     },
     timing: {
-      bloodlustSec: raw.fight.buffs.find((b) => b.name === 'Bloodlust' || b.name === 'Heroism')?.starts?.[0],
-      cooldowns: (spec.sim.timedCooldowns ?? []).map((c) => ({
-        spellId: c.spellId,
-        atSec: raw.fight.cooldowns.find((u) => u.name === c.name)?.times[0] ?? (c.pet && raw.fight.pets?.some((p) => p.summon === c.pet) ? 0 : undefined),
-        keepCondition: c.keepCondition,
-      })),
+      cooldowns: (spec.sim.timedCooldowns ?? []).map((c) => {
+        const atSec = raw.fight.cooldowns.find((u) => u.name === c.name)?.times[0] ?? (c.pet && raw.fight.pets?.some((p) => p.summon === c.pet) ? 0 : undefined);
+        // Its aura up from the pull with no use in it: cast before the pull.
+        const prepull = atSec === undefined && !!c.prepullAura && !!raw.fight.buffs.find((b) => b.name === c.prepullAura)?.bands?.some(([from]) => from <= 1);
+        return { spellId: c.spellId, atSec, keepCondition: c.keepCondition, ...(prepull ? { prepull } : {}), ...(c.stanceSwap ? { stanceSwap: true } : {}) };
+      }),
       otherCooldownsSec: firstUse(raw, spec.sim.cooldownDelay?.cooldowns ?? []),
     },
   };
@@ -105,6 +125,22 @@ function firstUse(raw: PlayerFightRaw, names: string[]): number | undefined {
 
 /** Gear item IDs the sim leaves out because WoWSims doesn't have them. */
 export const unknownItems = (gear: (WclGear | undefined)[]) => SIM_SLOT_ORDER.map((i) => gear[i]?.id).filter((id): id is number => !!id && !itemInfo(id));
+
+// The log's main hand, off hand and ranged slots.
+const MAIN_HAND = 15;
+const OFF_HAND = 16;
+const RANGED = 17;
+
+/**
+ * Gear the sim leaves out, and whether that's too much to compare the player's sim with anyone's:
+ * a weapon (the ranged one only for a hunter), or two or more items. One missing ring or trinket
+ * costs the sim a few percent; a missing weapon costs it half.
+ */
+export function unsimmedGear(gear: (WclGear | undefined)[], ranged: boolean): { ids: number[]; partial: boolean } {
+  const ids = unknownItems(gear);
+  const weapons = [MAIN_HAND, OFF_HAND, ...(ranged ? [RANGED] : [])].map((i) => gear[i]?.id);
+  return { ids, partial: ids.length >= 2 || ids.some((id) => weapons.includes(id)) };
+}
 
 /** Logs only have points per tree, so pick the preset with the closest split. */
 export function closestTalentPreset(spec: SpecConfig, split: [number, number, number]): string {
@@ -121,39 +157,45 @@ export function closestTalentPreset(spec: SpecConfig, split: [number, number, nu
   return best.talents;
 }
 
-function consumablesSpec(player: SimPlayerSetup) {
-  const first = (category: ConsumeUse['category']) => player.consumes.find((c) => c.category === category && c.simId)?.simId;
-  const { flags } = player;
-  // Potions share a cooldown and a kill rarely allows two, so the sim gets the DPS potion (Haste,
-  // Destruction...) over a mana potion when the player used both.
-  const potions = player.consumes.filter((c) => c.category === 'Potion' && c.simId);
-  const potId = (potions.find((c) => !/Mana/.test(c.name)) ?? potions[0])?.simId;
+/**
+ * WoW Forever's ConsumesSpec: every field takes item IDs. A flask and any number of elixirs stack (the sim keeps the
+ * first of each exclusive group); jujus, Zanza potions and explosives go in extraIds; potions fill the APL's potion
+ * slots by their PotionClass (the Fury APL drinks Mighty Rage from either the resource or the offensive slot).
+ */
+export function consumablesSpec(player: SimPlayerSetup): ConsumesSpec {
+  const ids = (category: ConsumeUse['category']) => [...new Set(player.consumes.filter((c) => c.category === category && c.simId).map((c) => c.simId!))];
+  const first = (category: ConsumeUse['category']) => ids(category)[0];
+  const potions = ids('Potion');
+  const potFor = (cls: number) => potions.find((id) => consumableById(id)?.pc?.includes(cls));
+  // Each hand has a stone or oil and, beside it, a weapon imbue (a poison or firestone): two fields.
+  const imbue = (category: 'Weapon (MH)' | 'Weapon (OH)', poison: 'Poison (MH)' | 'Poison (OH)') => {
+    const isImbue = (id: number) => consumableById(id)?.type === 13;
+    return { stone: ids(category).find((id) => !isImbue(id)), weapon: [...ids(poison), ...ids(category)].find(isImbue) };
+  };
+  const mh = imbue('Weapon (MH)', 'Poison (MH)');
+  const oh = imbue('Weapon (OH)', 'Poison (OH)');
+  const conjured = [...new Set([...(player.conjuredId ? [player.conjuredId] : []), ...(player.conjuredIds ?? [])])];
+  const explosives = ids('Engineering');
   return {
     flaskId: first('Flask'),
-    battleElixirId: first('Battle Elixir'),
-    guardianElixirId: first('Guardian Elixir'),
     foodId: first('Food'),
-    potId,
-    explosiveId: first('Engineering'),
+    elixirIds: ids('Elixir'),
+    extraIds: [...ids('Juju & Zanza'), ...ids('Scroll'), ...explosives.slice(1)],
+    explosiveId: explosives[0],
+    resourcePotId: potFor(PotionClass.Resource),
+    offensivePotId: potFor(PotionClass.Offensive),
+    defensivePotId: potFor(PotionClass.Defensive),
+    potions,
     conjuredId: player.conjuredId,
-    // The sim only registers potions/conjured items listed here (the WoWSims UI fills these in).
-    potions: potId ? [potId] : [],
-    conjuredItems: [...new Set([...(player.conjuredId ? [player.conjuredId] : []), ...(player.conjuredIds ?? [])])],
-    mhImbueId: first('Weapon (MH)'),
-    ohImbueId: first('Weapon (OH)'),
-    superSapper: flags.superSapper,
-    goblinSapper: flags.goblinSapper,
-    scrollAgi: flags.scrollAgi,
-    scrollStr: flags.scrollStr,
-    petScrollAgi: flags.petScrollAgi,
-    petScrollStr: flags.petScrollStr,
-    nightmareSeed: flags.nightmareSeed,
-    boglingRoot: flags.boglingRoot,
+    conjuredItems: conjured,
+    mhImbueId: mh.stone,
+    ohImbueId: oh.stone,
+    mhWeaponImbueId: mh.weapon,
+    ohWeaponImbueId: oh.weapon,
   };
 }
 
-const usesEngineering = (player: SimPlayerSetup) =>
-  !!(player.flags.superSapper || player.flags.goblinSapper || player.consumes.some((c) => c.category === 'Engineering' && c.simId));
+const usesEngineering = (player: SimPlayerSetup) => !!player.flags.engineering;
 
 interface AplPrepull {
   action: { castSpell?: { spellId: { spellId?: number } } };
@@ -161,10 +203,29 @@ interface AplPrepull {
 
 interface AplItem {
   hide?: boolean;
-  action: { condition?: unknown; groupReference?: { groupName: string }; castSpell?: { spellId: { spellId?: number; tag?: number } } };
+  action: { condition?: unknown; groupReference?: { groupName: string }; castSpell?: { spellId: { spellId?: number; tag?: number } }; sequence?: unknown };
 }
 
-const BLOODLUST = { spellId: 2825, tag: -1 };
+/**
+ * A warrior cooldown the sim's stance can't cast (Retaliation in Defensive Stance, Recklessness in Battle Stance): the
+ * action becomes a swap to a stance it can be cast in, the cast, and a swap back, as a player does it.
+ */
+function inStance(item: AplItem, spellId: number, home: Stance | undefined) {
+  const need = stancesFor(spellId);
+  if (!home || !need || need.includes(home) || !item.action.castSpell) return;
+  const cast = { castSpell: item.action.castSpell };
+  delete item.action.castSpell;
+  item.action.sequence = {
+    name: `Stance for ${spellId}`,
+    actions: [{ castSpell: { spellId: { spellId: STANCE_SPELL[need[0]] } } }, cast, { castSpell: { spellId: { spellId: STANCE_SPELL[home] } } }],
+  };
+}
+
+/** The warrior's stance in the sim (their spec options' default stance), if they have one. */
+function simStance(specOptions: unknown): Stance | undefined {
+  const name = (specOptions as { options?: { classOptions?: { defaultStance?: string } } } | undefined)?.options?.classOptions?.defaultStance;
+  return STANCES.find((s) => SIM_STANCE[s] === name);
+}
 
 /** Whether an APL action (or anything nested in it: a sequence, a group's actions) casts this spell. */
 function castsSpell(node: unknown, spellId: number): boolean {
@@ -177,7 +238,8 @@ function castsSpell(node: unknown, spellId: number): boolean {
 }
 const atOrAfter = (sec: number) => ({ cmp: { op: 'OpGe', lhs: { currentTime: {} }, rhs: { const: { val: `${sec.toFixed(1)}s` } } } });
 
-function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
+/** The player's rotation: the APL file with the spec's switches and the player's timed cooldowns. Exported for tests. */
+export function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
   const { aplFile, timing, skipSpells = [], gear } = player;
   const apl = structuredClone(
     loadJson<{ priorityList: AplItem[]; prepullActions?: AplPrepull[]; valueVariables?: { name: string; value: unknown }[]; groups?: { name: string; actions: unknown[] }[] }>(aplFile),
@@ -186,10 +248,14 @@ function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
     const variable = apl.valueVariables?.find((v) => v.name === name);
     if (variable) variable.value = value;
   }
+  for (const [name, spellId] of Object.entries(spec.sim.aplGroupCasts?.(player.used ?? { used: [], ownAuras: [] }) ?? {})) {
+    const group = apl.groups?.find((g) => g.name === name);
+    if (group) group.actions = spellId ? [{ action: { castSpell: { spellId } } }] : [];
+  }
   // Potions and on-use trinkets go when the player started their cooldowns, not at the APL's fixed time.
   const delay = spec.sim.cooldownDelay && apl.valueVariables?.find((v) => v.name === spec.sim.cooldownDelay!.variable);
   if (delay && timing.otherCooldownsSec !== undefined) delay.value = { const: { val: `${timing.otherCooldownsSec.toFixed(1)}s` } };
-  const { enable = [], disable = [] } = spec.sim.aplGroups ?? {};
+  const { enable = [], disable = [] } = aplGroupsFor(spec, player);
   for (const item of apl.priorityList) {
     const group = item.action.groupReference?.groupName;
     if (group && enable.includes(group)) item.hide = false;
@@ -197,40 +263,43 @@ function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
     const spellId = item.action.castSpell?.spellId.spellId;
     if (spellId !== undefined && skipSpells.includes(spellId)) item.hide = true;
   }
-  spec.sim.aplEdit?.(apl.priorityList);
+  spec.sim.aplEdit?.(apl.priorityList, player.used ?? { used: [], ownAuras: [] });
 
   // Use cooldowns when the player did. Without an APL action for it, WoWSims would use it on pull.
-  const timed: { spellId: { spellId: number; tag?: number }; atSec?: number; keepCondition?: boolean }[] = timing.cooldowns.map((c) => ({
+  const timed: { spellId: { spellId: number; tag?: number }; atSec?: number; keepCondition?: boolean; prepull?: boolean; stanceSwap?: boolean }[] = timing.cooldowns.map((c) => ({
     spellId: { spellId: c.spellId },
     atSec: c.atSec,
     keepCondition: c.keepCondition,
+    prepull: c.prepull,
+    stanceSwap: c.stanceSwap,
   }));
-  const lustVar = apl.valueVariables?.find((v) => v.name === 'Bloodlust time');
-  if (timing.bloodlustSec !== undefined) {
-    // Fury/Arms APLs line Death Wish, potions etc. up with this variable too.
-    if (lustVar) lustVar.value = atOrAfter(timing.bloodlustSec).cmp.rhs;
-    else timed.push({ spellId: BLOODLUST, atSec: timing.bloodlustSec });
-  }
-  // A shaman's own Bloodlust is a cooldown of their own (tagged with their raid index, 0 here) that
-  // the sim would otherwise use on pull; it goes when the log's did (whichever goes first, the
-  // other finds everyone Sated), or never.
-  if (spec.className === 'Shaman') timed.push({ spellId: { spellId: BLOODLUST.spellId, tag: 0 }, atSec: timing.bloodlustSec });
+  const home = simStance(player.specOptions);
+  let droppedStanceCast = false;
   for (const t of timed) {
-    // A cooldown the APL uses before the pull (a rogue's Adrenaline Rush) goes when the log's did instead.
-    if (apl.prepullActions) apl.prepullActions = apl.prepullActions.filter((p) => p.action.castSpell?.spellId.spellId !== t.spellId.spellId);
+    const castsBefore = (p: AplPrepull) => p.action.castSpell?.spellId.spellId === t.spellId.spellId;
+    // Cast before the pull in the log: the APL's own pre-pull cast stays (none in the pull), or one at the pull.
+    if (t.prepull && apl.prepullActions?.some(castsBefore)) t.atSec = undefined;
+    else {
+      if (t.prepull) t.atSec = 0;
+      // A cooldown the APL uses before the pull (a rogue's Adrenaline Rush) goes when the log's did instead.
+      if (apl.prepullActions?.some(castsBefore) && stancesFor(t.spellId.spellId)) droppedStanceCast = true;
+      if (apl.prepullActions) apl.prepullActions = apl.prepullActions.filter((p) => !castsBefore(p));
+    }
     const condition = t.atSec === undefined ? { const: { val: 'false' } } : atOrAfter(t.atSec);
-    // A tagged spell (one of the two Bloodlusts) only matches the same tag.
+    // A tagged spell only matches the same tag.
     const actions = apl.priorityList.filter(
       (i) => !i.hide && i.action.castSpell?.spellId.spellId === t.spellId.spellId && (t.spellId.tag === undefined || i.action.castSpell.spellId.tag === t.spellId.tag),
     );
     for (const item of actions) {
       const own = item.action.condition;
       item.action.condition = t.keepCondition && own && t.atSec !== undefined ? { and: { vals: [condition, own] } } : condition;
+      if (t.atSec !== undefined && t.stanceSwap) inStance(item, t.spellId.spellId, home);
     }
-    // Some APLs cast it from a group (Enhancement's Fire Elemental, inside a totem-twist sequence):
-    // the group's reference gets the timing on top of its own condition.
+    // Some APLs cast it only from a group (Enhancement's Fire Elemental, inside a totem-twist sequence):
+    // the group's reference gets the timing on top of its own condition. Not when the APL also casts it
+    // directly, as a group with other spells too (Protection's Execute group with Recklessness) would wait on it.
     const groupRefs =
-      t.spellId.tag === undefined
+      t.spellId.tag === undefined && !actions.length
         ? apl.priorityList.filter((i) => {
             const group = apl.groups?.find((g) => g.name === i.action.groupReference?.groupName);
             return !i.hide && !!group && castsSpell(group.actions, t.spellId.spellId);
@@ -240,9 +309,35 @@ function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
       const own = item.action.condition;
       item.action.condition = own ? { and: { vals: [condition, own] } } : condition;
     }
-    if (!actions.length && !groupRefs.length) apl.priorityList.unshift({ action: { condition, castSpell: { spellId: t.spellId } } });
+    if (!actions.length && !groupRefs.length) {
+      const item: AplItem = { action: { condition, castSpell: { spellId: t.spellId } } };
+      if (t.atSec !== undefined && t.stanceSwap) inStance(item, t.spellId.spellId, home);
+      apl.priorityList.unshift(item);
+    }
+  }
+  // The stance swaps before the pull were for a cooldown that no longer goes there (Protection's Battle Stance for
+  // Retaliation): with nothing else before the pull needing another stance, they'd only cost rage.
+  if (droppedStanceCast && home && apl.prepullActions) {
+    const swaps = new Set(Object.values(STANCE_SPELL));
+    const needsSwap = apl.prepullActions.some((p) => {
+      const need = stancesFor(p.action.castSpell?.spellId.spellId);
+      return !!need && !need.includes(home);
+    });
+    if (!needsSwap) apl.prepullActions = apl.prepullActions.filter((p) => !swaps.has(p.action.castSpell?.spellId.spellId ?? 0));
   }
   return apl;
+}
+
+/**
+ * APL groups to show and hide: spec.sim.aplGroupsByCast switches a group on when the player cast its spell and
+ * off when they didn't, then spec.sim.aplGroups applies.
+ */
+export function aplGroupsFor(spec: SpecConfig, player: Pick<SimPlayerSetup, 'used'>): { enable: string[]; disable: string[] } {
+  const used = new Set(player.used?.used ?? []);
+  const enable = [...(spec.sim.aplGroups?.enable ?? [])];
+  const disable = [...(spec.sim.aplGroups?.disable ?? [])];
+  for (const [group, cast] of Object.entries(spec.sim.aplGroupsByCast ?? {})) (used.has(cast) ? enable : disable).push(group);
+  return { enable, disable };
 }
 
 /** The boss's melee: seconds between swings per weapon (before slows) and WoWSims' minimum base damage. */
@@ -263,27 +358,28 @@ export function buildRequest(opts: {
   allValues?: boolean;
   /** Tank sims: the player tanks the boss, which swings like it did in the log (see sim/tank.ts). */
   tank?: BossMelee;
-}) {
+  /** Tank sims: healing on the player per second, as they were healed in the log (see sim/tank.ts). */
+  tankHealing?: number;
+}): RaidSimRequest {
   const { spec, player, env, encounter } = opts;
   const execute20 = encounter.executeProportion ?? 0.2;
+  const boss = bossOf(encounter);
 
   const items = SIM_SLOT_ORDER.map((i) => {
     const g = player.gear[i];
-    // Items WoWSims doesn't have (newer Anniversary items) would fail the whole sim; leave them out.
+    // Items WoWSims doesn't have yet would fail the whole sim; leave them out. The same for enchants.
     if (!g || !g.id || !itemInfo(g.id)) return {};
     return {
       id: simItemId(g.id),
-      // The same for enchants and gems; a gem's place is its socket, so it leaves a 0.
       ...(g.permanentEnchant && enchantInfo(g.permanentEnchant) ? { enchant: g.permanentEnchant } : {}),
-      ...(g.gems?.length ? { gems: g.gems.map((gem) => (gemInfo(gem.id) ? gem.id : 0)) } : {}),
     };
   });
 
   const stats = new Array(NUM_STATS).fill(0);
-  stats[STAT_ARMOR] = bossArmor(encounter.id);
+  stats[STAT_ARMOR] = boss.armor;
   stats[STAT_ATTACK_POWER] = 320;
 
-  // Buffs WoWSims has no option for (e.g. Hyjal's Rallying Cry), averaged over the fight.
+  // Buffs WoWSims has no option for (world buffs), averaged over the fight.
   const bonusStats = new Array(NUM_STATS).fill(0);
   for (const [idx, value] of Object.entries(env.bonusStats)) bonusStats[Number(idx)] += value;
 
@@ -294,22 +390,23 @@ export function buildRequest(opts: {
           players: [
             {
               name: player.name,
-              race: player.race,
-              class: `Class${spec.className}`,
+              race: player.race as never,
+              class: `Class${spec.className}` as `Class${string}` as never,
               equipment: { items },
               consumables: consumablesSpec(player),
               bonusStats: { stats: bonusStats },
               buffs: env.individualBuffs,
               talentsString: player.talents,
-              // Sappers and grenades only work with Engineering; logs don't show professions.
+              // Sappers and dynamite need Engineering; logs don't show professions.
               profession1: usesEngineering(player) ? 'Engineering' : undefined,
-              rotation: loadRotation(spec, player),
+              rotation: loadRotation(spec, player) as never,
               [spec.sim.specField]: player.specOptions,
               distanceFromTarget: spec.sim.distanceFromTarget,
               // The WoWSims site's default. Left out, WoWSims uses 10 ms: a rogue pooling energy or a
               // hunter waiting on Auto Shot re-runs the whole rotation every 10 ms, 5x slower.
               reactionTimeMs: 100,
               ...(opts.tank ? { inFrontOfTarget: true } : {}),
+              ...(opts.tankHealing ? { healingModel: { hps: opts.tankHealing, cadenceSeconds: 2 } } : {}),
             },
           ],
           buffs: env.partyBuffs,
@@ -318,26 +415,25 @@ export function buildRequest(opts: {
       buffs: env.raidBuffs,
       debuffs: env.debuffs,
       ...(opts.tank ? { tanks: [{ type: 'Player', index: 0 }] } : {}),
+      // Each joins the player's party after them (slot 1 on): a Balance druid's Innervate given away goes there.
+      ...(player.targetDummies ? { targetDummies: player.targetDummies } : {}),
     },
     encounter: {
       duration: opts.durationSec,
       durationVariation: 0,
-      // The sim steps through 90% -> 45% -> 35% -> 25% -> 20% health; every step must be set or
-      // it never reaches the execute phase. The 20% step comes from the log when we have it,
-      // the rest are WoWSims UI defaults (linear health), kept in order.
+      // The sim steps through 35% -> 20% health; both must be set or it never reaches the execute phase. The 20%
+      // step comes from the log when we have it; 35% is the WoWSims UI default (linear health), kept in order.
       executeProportion20: execute20,
-      executeProportion25: Math.max(0.25, execute20),
       executeProportion35: Math.max(0.35, execute20),
-      executeProportion45: Math.max(0.45, execute20),
-      executeProportion90: 0.9,
       targets: [
         {
           name: encounter.name,
-          level: game.boss.level,
-          mobType: game.boss.mobType[baseEncounterId(encounter.id)] ?? 'MobTypeUnknown',
+          level: boss.level,
+          mobType: boss.mobType as never,
           stats,
           swingSpeed: opts.tank?.swingSpeed ?? 2,
-          minBaseDamage: opts.tank?.minBaseDamage ?? 15113,
+          // WoWSims' default raid boss (sim/encounters/register_all.go, 6260 since 1.0.34). Tank sims fit it from the log.
+          minBaseDamage: opts.tank?.minBaseDamage ?? 6260,
           ...(opts.tank?.dualWield ? { dualWield: true } : {}),
           // Tank sims: the boss starts on the player (index 0 in raid.tanks); otherwise untanked.
           ...(opts.tank ? { tankIndex: 0 } : {}),
@@ -347,6 +443,6 @@ export function buildRequest(opts: {
         },
       ],
     },
-    simOptions: { iterations: opts.iterations, randomSeed: 1, ...(opts.allValues ? { saveAllValues: true } : {}) },
+    simOptions: { iterations: opts.iterations, randomSeed: '1', ...(opts.allValues ? { saveAllValues: true } : {}) },
   };
 }

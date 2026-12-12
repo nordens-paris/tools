@@ -18,6 +18,8 @@ export function MiniSim({
 }) {
   const G = useGroup();
   const gains = sim?.scenarios.filter((s) => s.key !== 'baseline' && s.key !== 'all') ?? [];
+  // What-ifs of your own (a hunter's full weave, a warlock's Demonic Sacrifice) beside the group's swaps.
+  const ownWhatIfs = gains.some((s) => !['consumes', 'buffs', 'gear'].includes(s.key));
   const max = Math.max(...gains.map((s) => Math.abs(s.deltaVsBaseline)), 1);
   const you = sim?.execution.find((e) => !e.rank);
   return (
@@ -25,7 +27,9 @@ export function MiniSim({
       <div className="panel-head">
         <div>
           <h2>What it's worth</h2>
-          <p className="sub">DPS gained in the sim by swapping in what {G.players} had.</p>
+          <p className="sub">
+            {G.short === 'Sim' ? 'Your own setup in the sim: there is no group to copy gear, buffs or consumes from yet.' : `DPS gained in the sim by swapping in what ${G.players} had${ownWhatIfs ? ', or by the change named' : ''}.`}
+          </p>
         </div>
         <button className="ghost" onClick={onOpen}>
           Details →
@@ -56,6 +60,10 @@ export function MiniSim({
                 {fmtSigned(you.luck.luckDps)} DPS ({fmtSigned(you.luck.luckPct, 1)}%)
               </span>{' '}
               · crit {fmt(you.luck.critPct, 1)}% vs {fmt(you.luck.expectedCritPct, 1)}% expected
+              {/* Misses can outweigh crits (one missed nuke on a short pull): show them when they're off too. */}
+              {Math.abs(you.luck.avoidPct - you.luck.expectedAvoidPct) >= 0.5 && (
+                <> · missed {fmt(you.luck.avoidPct, 1)}% vs {fmt(you.luck.expectedAvoidPct, 1)}%</>
+              )}
             </div>
           )}
         </div>

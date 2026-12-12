@@ -29,12 +29,12 @@ test('no per-iteration values, or different iteration counts, give no standard e
 test('direct luck has a binomial standard error in DPS', () => {
   // The sim crits 25% of its 100 landed hits and misses 5 of 105; crits do 1000 more than a hit.
   const sim = {
-    actions: [{ id: { spellId: 27209 }, targets: [{ hits: 75, crits: 25, misses: 5, damage: 175000, critDamage: 75000, tickDamage: 0 }] }],
+    actions: [{ id: { spellId: 23894 }, targets: [{ hits: 75, crits: 25, misses: 5, damage: 175000, critDamage: 75000, tickDamage: 0 }] }],
     auras: [],
   } as unknown as SimPlayerMetrics;
   const raw = {
     fight: { durationSec: 100, simComparableDps: 400 },
-    outcomes: [{ name: 'Shadow Bolt', total: 40000, landed: 20, crits: 5, avoided: 0, normalAvg: 1000, critAvg: 2000 }],
+    outcomes: [{ name: 'Bloodthirst', total: 40000, landed: 20, crits: 5, avoided: 0, normalAvg: 1000, critAvg: 2000 }],
   } as unknown as PlayerFightRaw;
   const luck = computeLuck(raw, sim).summary;
   // Crits: 20 landed × 0.25 × 0.75 = 3.75 crits², × 1000² damage, over 100 s.
@@ -48,13 +48,13 @@ test('ability rows match the log and the sim by name, with casts or hits', () =>
   const sim = {
     actions: [
       // Immolate: the cast with its direct hit (tag 0) and the DoT ticks (tag 1).
-      { id: { spellId: 27215, tag: 0 }, targets: [{ casts: 20, hits: 15, crits: 5, damage: 30000 }] },
-      { id: { spellId: 27215, tag: 1 }, targets: [{ casts: 0, damage: 20000, tickDamage: 20000 }] },
-      // Main- and off-hand white swings.
-      { id: { otherId: 'OtherActionAttack', tag: 1 }, targets: [{ hits: 60, misses: 20, damage: 40000 }] },
-      { id: { otherId: 'OtherActionAttack', tag: 2 }, targets: [{ hits: 30, misses: 10, damage: 10000 }] },
-      // Windfury Totem's extra swings: Melee in the log, and their casts don't make Melee a cast.
-      { id: { otherId: 'OtherActionAttack', tag: 25584 }, targets: [{ casts: 10, hits: 10, damage: 10000 }] },
+      { id: { spellId: 25309, tag: 0 }, targets: [{ casts: 20, hits: 15, crits: 5, damage: 30000 }] },
+      { id: { spellId: 25309, tag: 1 }, targets: [{ casts: 0, damage: 20000, tickDamage: 20000 }] },
+      // Main- and off-hand white swings (tags 14 and 15 in WoW Forever's sim).
+      { id: { otherId: 'OtherActionAttack', tag: 14 }, targets: [{ hits: 60, misses: 20, damage: 40000 }] },
+      { id: { otherId: 'OtherActionAttack', tag: 15 }, targets: [{ hits: 30, misses: 10, damage: 10000 }] },
+      // An extra swing under another attack tag: Melee too, and its casts don't make Melee a cast.
+      { id: { otherId: 'OtherActionAttack', tag: 3 }, targets: [{ casts: 10, hits: 10, damage: 10000 }] },
     ],
     auras: [],
   } as unknown as SimPlayerMetrics;
@@ -81,6 +81,22 @@ test('ability rows match the log and the sim by name, with casts or hits', () =>
   close(melee.simDps, 600);
 });
 
+test("a bleed the log shows only as damage (Deep Wound) compares the log's hits with the sim's ticks", () => {
+  // WoW Forever's sim casts Deep Wound's bleed (412609) once per crit with no hit of its own; the damage is ticks.
+  const sim = {
+    actions: [{ id: { spellId: 412609 }, targets: [{ casts: 30, ticks: 40, damage: 4000, tickDamage: 4000 }] }],
+    auras: [],
+  } as unknown as SimPlayerMetrics;
+  const raw = {
+    fight: { durationSec: 40, casts: [] },
+    outcomes: [{ name: 'Deep Wound', total: 1600, landed: 16, crits: 0, avoided: 0, normalAvg: 100, critAvg: 0 }],
+  } as unknown as PlayerFightRaw;
+  const row = abilityRows(raw, sim, 2, { abilities: [] } as unknown as Parameters<typeof abilityRows>[3]).find((r) => r.name === 'Deep Wound')!;
+  assert.equal(row.byHits, true);
+  assert.equal(row.casts, 16);
+  close(row.simCasts, 20);
+});
+
 test('group noise averages the paired differences to you per iteration', () => {
   const you = [1000, 1100, 900, 1050];
   // Two top players whose sims move with yours plus a little of their own.
@@ -96,4 +112,32 @@ test('group noise averages the paired differences to you per iteration', () => {
   close(g.playSe, se(you.map((v, i) => (a.own[i] + b.own[i]) / 2 - v)));
   // A sim without its iterations: no group noise.
   assert.equal(groupGapSe(you, [a, { own: b.own }]), undefined);
+});
+
+test('a poison the log shows only as ticks (Deadly Poison) compares ticks; its applications do no damage', () => {
+  // The sim applies Deadly Poison IV (landed hits without damage) and the damage is ticks; the log has only ticks.
+  const sim = {
+    actions: [{ id: { spellId: 11354 }, targets: [{ casts: 30, hits: 30, ticks: 28, damage: 2800, tickDamage: 2800 }] }],
+    auras: [],
+  } as unknown as SimPlayerMetrics;
+  const raw = {
+    fight: { durationSec: 40, casts: [] },
+    outcomes: [{ name: 'Deadly Poison IV', total: 1400, landed: 0, ticks: 14, crits: 0, avoided: 0, normalAvg: 0, critAvg: 0 }],
+  } as unknown as PlayerFightRaw;
+  const row = abilityRows(raw, sim, 2, { abilities: [] } as unknown as Parameters<typeof abilityRows>[3]).find((r) => r.name === 'Deadly Poison IV')!;
+  assert.equal(row.byHits, true);
+  assert.equal(row.casts, 14);
+  close(row.simCasts, 14);
+});
+
+test('a spell the log cast but the sim never did compares casts, not hits', () => {
+  const sim = { actions: [{ id: { spellId: 11275 }, targets: [{ casts: 0, damage: 0 }] }], auras: [] } as unknown as SimPlayerMetrics;
+  const raw = {
+    fight: { durationSec: 40, casts: [{ name: 'Rupture', casts: 2 }] },
+    outcomes: [{ name: 'Rupture', total: 1300, landed: 0, ticks: 8, crits: 0, avoided: 0, normalAvg: 0, critAvg: 0 }],
+  } as unknown as PlayerFightRaw;
+  const row = abilityRows(raw, sim, 2, { abilities: [] } as unknown as Parameters<typeof abilityRows>[3]).find((r) => r.name === 'Rupture')!;
+  assert.equal(row.byHits, undefined);
+  assert.equal(row.casts, 2);
+  assert.equal(row.simCasts, 0);
 });

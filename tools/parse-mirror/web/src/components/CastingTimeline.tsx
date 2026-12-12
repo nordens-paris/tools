@@ -47,7 +47,7 @@ export function CastingTimeline({ analysis: a, compact = false }: { analysis: An
           <span className="pill bad">
             {fmt(share.avoidableSec, 1)}s avoidable{share.avoidableDps !== undefined ? ` · ~${fmt(share.avoidableDps, 0)} DPS` : ''}
             <Hint
-              text={`Your idle time in gaps that fewer than half of the ${share.compared} players compared had at ${by}. ${
+              text={`Your idle time in gaps that ${share.compared === 1 ? 'the player you are compared with didn’t have' : `fewer than half of the ${share.compared} players compared had`} at ${by}. ${
                 share.align === 'hp'
                   ? "Lined up by the boss's health, since phases and most mechanics happen at the same health."
                   : 'Lined up by the clock: on this boss that puts more of the group’s gaps together (timer mechanics).'

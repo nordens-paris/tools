@@ -2,14 +2,20 @@
 //   ?r=REPORT                  whole raid, every player (guild overview)
 //   ?r=REPORT&s=SOURCE         one player's raid
 //   ?r=REPORT&s=SOURCE&p=1     one player's progress over time
-//   ?r=REPORT&f=FIGHT&s=SOURCE one fight vs the top 10 (&tab=Sim for a tab, &vs=peers for
-//                              players with the same gear a step ahead)
+//   ?r=REPORT&f=FIGHT&s=SOURCE one fight vs a comparison group (&tab=Sim for a tab; &vs=top, peers,
+//                              reference or baseline for a group, else auto; &refs=CODE,CODE for other
+//                              reports of the boss to compare with)
 export type Route =
   | { view: 'home' }
   | { view: 'guild'; report: string }
   | { view: 'raid'; report: string; source: number }
   | { view: 'progress'; report: string; source: number }
-  | { view: 'analysis'; report: string; fight: number; source: number; tab?: string; peers?: boolean };
+  | { view: 'analysis'; report: string; fight: number; source: number; tab?: string; vs?: CompareMode; refs?: string[] };
+
+/** A comparison group asked for by name; no `vs` means auto (the top 10, else other logs, else your sim). */
+export type CompareMode = 'top' | 'peers' | 'reference' | 'baseline';
+const MODES: CompareMode[] = ['top', 'peers', 'reference', 'baseline'];
+const MAX_REFS = 5;
 
 const REPORT = /^[A-Za-z0-9]{16}$/;
 
@@ -21,7 +27,9 @@ export function parseRoute(search: string): Route {
   if (!REPORT.test(report)) return { view: 'home' };
   if (Number.isInteger(source) && source > 0) {
     if (Number.isInteger(fight) && fight > 0) {
-      return { view: 'analysis', report, fight, source, tab: q.get('tab') ?? undefined, peers: q.get('vs') === 'peers' || undefined };
+      const vs = MODES.find((m) => m === q.get('vs'));
+      const refs = [...new Set((q.get('refs') ?? '').split(',').filter((c) => REPORT.test(c) && c !== report))].slice(0, MAX_REFS);
+      return { view: 'analysis', report, fight, source, tab: q.get('tab') ?? undefined, ...(vs ? { vs } : {}), ...(refs.length ? { refs } : {}) };
     }
     return q.get('p') ? { view: 'progress', report, source } : { view: 'raid', report, source };
   }
@@ -34,7 +42,8 @@ export function routeUrl(route: Route): string {
   if (route.view === 'analysis') q.set('f', String(route.fight));
   if (route.view === 'raid' || route.view === 'progress' || route.view === 'analysis') q.set('s', String(route.source));
   if (route.view === 'progress') q.set('p', '1');
-  if (route.view === 'analysis' && route.peers) q.set('vs', 'peers');
+  if (route.view === 'analysis' && route.vs) q.set('vs', route.vs);
+  if (route.view === 'analysis' && route.refs?.length) q.set('refs', route.refs.join(','));
   if (route.view === 'analysis' && route.tab && route.tab !== 'Overview') q.set('tab', route.tab);
   const s = q.toString();
   return s ? `/?${s}` : '/';

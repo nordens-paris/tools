@@ -6,7 +6,8 @@
 //   npx tsx --env-file=.env scripts/validate-spec.ts <spec-key> <encounterId...> [--n=10] [--iterations=500] [--ids]
 //
 // --ids adds each player's <report> <fight> <source>, for scripts/exec-breakdown.ts.
-// Encounter IDs are Warcraft Logs' (Anniversary: 50601 Naj'entus ... 50622 Archimonde). Also lists
+// Encounter IDs are Warcraft Logs' (Hyjal Summit: 3337 Bandalar ... 3349 The Wild King; scripts/dev/raid-encounters.ts
+// lists them all). Also lists
 // what the sim can't see for the spec: abilities in the log the sim never used, gear WoWSims doesn't
 // have, and weapon enchants or consumes that aren't mapped.
 import { collectTopPlayers, topCandidates } from '../server/analysis/analyze.ts';

@@ -1,75 +1,420 @@
-# Fra TBC Anniversary til WoW Forever
+# WoW Forever in Parse Mirror
 
-Parse Mirror er bygget på TBC Anniversary, fordi det er der, der findes logs og en sim i dag.
-Målet er WoW Forever. Denne side samler, hvad der skal til for at flytte det, så arbejdet kan
-gøres hurtigt, når Forever er ude, og dets sim kan hentes.
+Parse Mirror runs on WoW Forever from v0.9.0. TBC Anniversary is removed: profile, data, specs and
+tests. This page collects what's particular to Forever, and how the sim is kept up to date.
 
-## Hvad der allerede er forberedt
+## Logs
 
-- **`server/game.ts`** samler alt versionsafhængigt i en profil: Warcraft Logs-side,
-  encounter-ID-offset, Wowhead-sti, armory-"flavor" og boss-tabellen (level, armor, creature type
-  pr. boss). `GAME=forever` i `.env` vælger profilen, som i dag er en kopi af TBC-profilen.
-- **Specs er data**, ikke kode spredt rundt: alt spec-specifikt ligger i `server/specs/`.
-- **WoWSims bygges fra kilde** med vores rettelser (`scripts/build-wowsims.mjs`), og dens data
-  hentes med `npm run extract-wowsims`. Begge peger bare på en klon.
-- **UI'et** får sine links (Warcraft Logs-side, Wowhead) fra `/api/config`.
+- **Two sites.** Links go to `forever.warcraftlogs.com`, but the v1 API doesn't exist there
+  (404). Report data (fights, tables, events) is fetched from `classic.warcraftlogs.com/v1`, which
+  reads the same reports (`reportHost` in `server/game.ts`, `WCL_HOST` overrides).
+- **Rankings come from v2.** v1 gives empty rankings for Forever encounters. Rankings, parses and
+  raid rankings are fetched from v2 (GraphQL, `server/wcl/v2.ts`) with `WCL_CLIENT_ID` and
+  `WCL_CLIENT_SECRET`, which live only on the server. v2 is also fetched from `classic.warcraftlogs.com`
+  (`WCL_V2_HOST`), since the Forever site issues tokens but has no v2 API. Rankings opened with the
+  raids on 9 December; empty answers (a boss nobody has killed yet) are remembered for 15 minutes. See [architecture.md](architecture.md).
+- **Dungeon runs** are one fight each, with `dungeonPulls[]` and the dungeon's ID as boss. `dropDungeonRuns`
+  (`server/wcl/forever.ts`) sets their boss to 0, so only raid bosses are offered and counted, also in reports that
+  mix dungeon runs and raid kills. (Until the raids opened, each dungeon boss pull was analyzed as a test mode.)
+- **Bosses typed as NPCs.** Warcraft Logs types some encounter bosses as NPCs (Sylvestris Dusksong beside Stormwraith).
+  `BOSS_NPCS` in `server/wcl/forever.ts` lists them per encounter, and `isBossEnemy` counts them as bosses (for the
+  tank pages, the boss's health and its melee; damage counts on every target, as Warcraft Logs ranks it).
+- **Combatant info** comes at each boss pull, not at the start of the fight, and has no hit rating.
+  The talents only exist as `talentTree` (trait entries). `talent-entries.json` (from wago.tools'
+  `TraitNodeEntry`, product `wowf`) translates them into the sim's talent string
+  (`normalizeCombatantInfo`), so talents come from the log and not from a preset.
 
-## Tjekliste
+## Comparison before rankings
 
-### 1. Warcraft Logs
+`?vs=` picks the group; without it, it's `auto`:
 
-- [ ] Hvilken side logger Forever på, og har den stadig **v1-API'et**? Klienten (`server/wcl/`)
-      bruger v1. Hvis der kun er v2 (GraphQL), skal klienten skrives om; resten af koden bruger kun
-      klientens metoder.
-- [ ] Sæt `wclHost` og `encounterIdOffset` i `forever`-profilen. Tjek et par encounter-ID'er og
-      zone-ID'et for den første raid.
-- [ ] Tjek klasse- og spec-ID'erne til rankings (`wcl.classId`/`specId` i hver spec).
-- [ ] Tjek at loggene stadig ikke viser totems og selv-buffs (så antagelserne stadig gælder), og
-      at Drums/Vampiric Touch stadig kan bruges til at finde party.
+| Group | Who | When `auto` picks it |
+|---|---|---|
+| `top` | Top 10 parses on the boss | When Warcraft Logs ranks the boss |
+| `peers` | Same item level, a slightly better parse | Only when you pick it |
+| `reference` | Other players of your spec on the same boss in this report and in pasted reports (`&refs=CODE,CODE`, at most 5), best DPS first | When there are no rankings, but someone else has your spec on the boss |
+| `baseline` | No group: your fight against the sim of your own setup | When there are neither rankings nor other logs |
 
-### 2. Sim
+In `baseline` the sim makes one row, "Your sim": your setup, played the way the sim plays it, without
+luck. It has rank 1, so the DPS gap tiles and Play by ability work unchanged: gear and kill time are 0,
+and the difference is split into play and luck. The sim isn't scaled (k = 1); nor is it with fewer than
+three players in the group (`simScale` in `shared/dpsGap.ts`), because one or two players' own play
+would otherwise set the scale. Findings in `baseline` are only those with a fixed answer (hit cap, missing
+consumables); fixed bounds for cast efficiency don't fit a warrior who's short on rage.
 
-- [ ] Find den WoWSims-version (eller fork), der simmer Forever, og tjek at den stadig har
-      `sim/wasm` med `raidSimJson`. Peg `build-wowsims.mjs` på den; den bygger både WebAssembly-
-      udgaven til browseren og kommandolinjeværktøjet.
-- [ ] Prøv vores to rettelser (`wowsims-patches/`) mod den; ret eller drop dem, hvis den allerede
-      gør det rigtigt.
-- [ ] `npm run extract-wowsims -- <klon>`: items, enchants, gems, talenttræer, procs og APL'er.
-      Tjek at stierne til APL'erne i `scripts/extract-wowsims-data.mjs` stadig findes.
-- [ ] Tjek proto-felterne (`specField`, options, buff-navne i `server/sim/environment.ts`).
+## The sim
 
-### 3. Spil-tal, der er hårdkodet til level 70 / TBC
+WoWSims Forever (`github.com/wowsims/forever`) releases several times a day, and new versions can rename
+fields, move files and change rotations. Updating is kept manual, so every change gets a look before it
+reaches visitors, but it takes two commands:
 
-| Hvor | Hvad |
+```powershell
+npm run check-wowsims
+```
+
+```powershell
+npm run update-wowsims -- --latest
+```
+
+`check-wowsims` (`scripts/check-wowsims.ts`, `server/sim/wowsimsReleases.ts`) asks GitHub for releases newer
+than `data/wowsims/version.json`, prints their notes, and sorts the files they changed by what matters here:
+
+- **Removed or renamed files Parse Mirror reads:** the update fails, or reads stale data, until they're fixed.
+- **Changed files Parse Mirror reads or copied from:** rotations, presets copied into a spec by hand, the
+  database, files our patches change. Which files these are isn't a list to keep up to date: it's every path
+  into the sim's source (`ui/`, `sim/`, `proto/`, `assets/`) named in our code, comments included, plus the files
+  in `wowsims-patches/`. So a comment like "presets from `ui/specs/rogue/dps/presets.ts`" puts that file on watch.
+- **Protos**, and **simulation code** per class (tests left out).
+- Files whose change is only in comments are counted, not listed (the sim restyles comments across hundreds of
+  files at times).
+
+GitHub lists at most 300 files per release; the check says when a release hit that. The dev server
+(`npm run dev`) also says at start when a newer release is out. It asks GitHub at most once an hour, and only on a
+machine with the `WoW Forever Wowsims/` folder, so never on Render or in the Windows package.
+
+`update-wowsims -- --latest` (or a version, `-- 1.0.35`, or a source folder) downloads the release's source to
+`WoW Forever Wowsims/forever-<version>`, prints the same report exactly, from the previous version's folder
+when it's still there, and then builds WebAssembly (`-tags with_db`) and the command line tool with our patches
+(`wowsims-patches/`), deletes the old extracted data and extracts new (items, enchants,
+consumables with their buff IDs, each food's Well Fed aura and value, talent trees, the APLs, spell names from
+`sim/core/spelldata`, warrior stance requirements), generates TypeScript types from the sim's protos, runs
+`tests/simSmoke.test.ts` and typecheck and shows what changed. A renamed field in the request
+therefore fails in typecheck or the smoke test, not for a visitor. The version is shown at the bottom of
+the page.
+
+The patch `request-error-text.patch` makes `raidSimJson` return the protobuf error instead of `null`, so
+an unknown field can be seen.
+
+## Consumables and boss mechanics
+
+- **Food:** a Forever food casts "Nutritious Food", which hands its value to a Well Fed aura that every food of
+  that stat shares (1249520 is spell damage for every fish that gives it). The log's Well Fed can't say which
+  food it was, so the sim gets the strongest food behind the aura ("Well Fed, simmed as Lobster Stew"). The
+  extract script reads the link from the sim's spell data (`wf` in `consumables.json`).
+- **Class spells in the consumable list:** Magic Candle and Brimstone cast Fireball ranks 1 and 2, so their
+  spell IDs aren't used to find consumables (`CLASS_SPELLS` in `server/data/consumes.ts`).
+- **Free casts:** Well of Sorrow's Power Overwhelming (a debuff on the player, about a minute at a time) keeps
+  mana full. The sim has no such thing and ran out of mana, so the mana of the casts made while it was up goes
+  to the sim as MP5 over the fight (`FREE_MANA_DEBUFFS` and `freeManaOf` in `server/wcl/forever.ts`). It also
+  stacks every 3 s while the player stands in it, 3 % attack speed and spell haste per stack, added up (measured
+  from a Retribution paladin's swings: 3.6 s at none, 1.7 s at about 38). `averageStacks` gives the sim that haste
+  as haste rating at its average over the kill, for melee players too. The sim setup lists both.
+- **Mana with no buff:** Blessing of Wisdom (a tick every 5 s from the paladin) and Mana Tide Totem (four ticks, 3 s
+  apart) show only as mana gains on the player, never in the buff table or the pull's auras. `manaTicksAsBuffs` in
+  `collect.ts` makes them into buffs (uptime from the ticks, Mana Tide's uses from their groups), so the sim's
+  environment finds them.
+- **Class buffs off at each death:** the log removes Arcane Intellect, Fortitude, Mark of the Wild, Divine Spirit,
+  Shadow Protection and the blessings when a player dies, but rarely logs them coming back (no apply, no cast), and
+  combatant info has no auras from others. Warcraft Logs' tables then show the player without them for the rest of
+  the night. `longBuffs.ts` reads their events over the whole log: on at the pull when the next event removes them,
+  when the last one before left them on, or when the last one removed them and nothing follows; off when an apply
+  follows a removal, or when the log never shows them on the player. One request per player (the analysis, the raid
+  page) or per report (the guild page). It can't tell a raid that really stopped rebuffing after the last death.
+  On top of that, `assumedClassBuffs` takes them as up all fight whenever a class that brings them is in the kill
+  (mage, priest, druid; one blessing per paladin in `blessingOrder`: Kings, then Might or Wisdom by role, Kings, Wisdom, Might for a hunter and Kings, Might, Wisdom for Enhancement, Retribution and Feral; Forever has no Salvation), as the log
+  still loses some. The raid and guild pages mark these "assumed".
+- **Pre-pull potions:** Warcraft Logs' events start at the pull, so a potion drunk before it has no cast. Its buff is
+  in the combatant info at the pull (Greater Stoneshield, 17540, the same ID as the cast), and `potionsUsed` in
+  `raidAudit.ts` counts it as "(pre-pull)" unless the cast is logged in the first 3 s.
+- **Gear the sim lacks:** new items reach WoWSims' database a release or two after the game (Onyxia's loot and the
+  Hyjal items came in 1.0.37). Such an item is left out of that player's sim; a weapon (a hunter's ranged one) or two
+  items or more make the sim `partialSim` (`unsimmedGear` in `sim/request.ts`), and the player stays out of the
+  group's medians, sim scale and tiles (`groupRows` in `shared/dpsGap.ts`).
+
+## Game numbers
+
+| What | Forever |
 |---|---|
-| `server/game.ts` | Boss-level, armor og creature type pr. encounter |
-| `server/sim/scenarios.ts` (`ROLL_STATS`) | Rating pr. 1 % crit/hit og WoWSims' stat-indekser |
-| `server/specs/*.ts` (`hit`) | Rating pr. 1 % hit og hit-cap mod en raid-boss |
-| `server/analysis/collect.ts` | Rage fra modtaget skade (2,5 rage pr. 274,7 skade på level 70); totem-stave-ID'er; Drums/Vampiric Touch-ID'er |
-| `server/data/consumes.ts` | Potions, drums, scrolls, olier og engineering-items efter stave-/item-ID |
-| `server/sim/environment.ts` | Buffs WoWSims ikke kender (`STAT_BUFFS`) og buff-regler |
-| `server/sim/procs.ts` | Enchant- og set-procs, der er skrevet i hånden |
-| `server/specs/*.ts` | `timedCooldowns`-ID'er, talentpresets, cooldown-længder |
+| Level | 60 against a level 63 boss (3731 armor) |
+| Ratings per 1 % | Hit 10, crit 14, haste 10, expertise 10; hit and crit are shared by melee and spells |
+| Melee miss | 8 % for special attacks without extra weapon skill, 6 % with +5; dual wield +19 % on white swings; boss dodge 6.5 % (`server/analysis/weaponSkill.ts`) |
+| Rage from damage | 2.5 rage per 243.6 damage from a level 63 boss |
+| Tanks | Defense 300 + gear (1 rating per point), 440 to be crit immune (a warrior is with Shield Block up: 7 s, two blocks); armor against level 63: armor / (armor + 5755) |
+| Base health | Level 60 values from the sim's `base_stats.go` |
 
-### 4. Specs
+## What has been ported
 
-- [ ] For hver spec: kør `scripts/log-probe.ts` på et Forever-kill og ret navne, ID'er og
-      cooldowns (se [ny-spec.md](ny-spec.md)).
-- [ ] Kør `scripts/full-run.ts` mod top 10 og tjek execution-spredningen
-      (se [sim-noejagtighed.md](sim-noejagtighed.md)).
-- [ ] Gentag crit-tjekket med `scripts/crit-unbiased.ts`, når der er nok kills.
+- **Fury Warrior:** full analysis and sim. The APL is picked by weapon (`fury` or `fury_2h`), and
+  the groups Sunder Armor, Overpower, Rend, Hamstring and Recklessness are turned on by what
+  the player cast themselves.
+- **Arms Warrior:** full analysis and sim with the sim's `arms` APL in Battle Stance (Mortal Strike, Slam,
+  Overpower, Rend, Spearing Strike, Sweeping Strikes). Recklessness, stance dance, Hamstring and
+  Sunder Armor are turned on by what the player did. Fury and Arms share `server/specs/warrior.ts`
+  (cooldowns, hit, options); the spec is found from the icon or, without it, the tree with the most points.
+  Tried on a real Arms log from Lower Blackrock Spire: weapon speed and damage per swing match
+  the sim; the difference was the play (late start, pauses, Sunder Armor over Mortal Strike).
+- **Rogue (Assassination, Combat, Subtlety):** full analysis and sim with the sim's one rogue APL
+  (`rogue.apl.json`), which picks Mutilate, Hemorrhage or Sinister Strike from the talents. Its
+  variables (Use Backstab, Use Expose Armor, Start In Stealth, Use Ambush Opener, Use Vanish for Damage)
+  are set from what the player did. The three specs share `server/specs/rogue.ts`.
+- **Enhancement Shaman:** full analysis and sim. The sim has no `apls/` file for Enhancement; the rotation
+  is in the spec's saved build (`ui/specs/shaman/enhancement/builds/default.build.json`, `player.rotation`)
+  and is extracted to `shaman-enhancement.apl.json` (`aplFromBuild` in `extract-wowsims-data.mjs`). Shamans
+  don't dual wield in Forever. The imbue isn't in combatant info, so it's found from the damage ("Windfury
+  Weapon" 439440, "Flametongue Attack"); Windfury Totem's attacks (10610) on the shaman themselves don't count as
+  a raid buff, since the sim's rotation drops its own totem. Tried on four UBRS logs: swing speed and
+  Windfury Weapon procs match the sim; the differences were the play (pauses, death mid-fight, no
+  Lightning Bolt at five Maelstrom stacks). Tidal Focus (Restoration) gives 1 % melee and spell hit per rank;
+  the sim's build takes 2.
+- **Elemental Shaman:** the rotation is only in the spec's `defaults.siml` (`shaman-elemental.apl.json`, like Shadow).
+  Elemental Mastery is called Lightning Mastery (16166) in Forever; the logs call it "Master of the Elements" or
+  "Lightning Mastery", and `spellName` gives the sim's name, so it matches. It's simmed at the player's time
+  (`timedCooldowns`), like Arcane Power. The rotation drops Strength of Earth, Windfury, Mana Spring and Searing
+  Totem itself (`excludeBuffs` like Enhancement) and Mana Tide Totem (1325256) under half mana; the player's own Mana Tide
+  is taken out of the raid environment when they cast it (`selfProvidedIfCast`, buff "Mana Tide" from cast "Mana Tide
+  Totem"). The imbue is found from the damage; otherwise none (a caster uses oil). Tidal Focus gives 1 % spell hit per
+  rank, and the sim's build takes 5.
+- **Totem damage:** the log gives a totem's damage as a combined pet row (Searing Totem with "Attack" 10436),
+  the sim as the player's own spell (the totem's summon, 10438). `petsOf` in `collect.ts` used to drop totems entirely
+  from the player's hits, so Play by ability showed 0 for the totem; now the hits count under the totem's name. Tried on
+  dungeon logs: Elemental was at 82 % and 87 % of the sim with Lightning Bolt casts almost equal (22 vs 22.9 and 19
+  vs 19); a player with 75 % active time was at 63 %.
+- **Hunter:** the sim has one hunter spec with three play styles (`Hunter.Rotation.playstyle`), each with its own SIML rotation
+  (`ui/specs/hunter/dps/apls`): `turret`, `turret_hawk` (the hawks before Serpent Sting and Aimed Shot), `default`
+  (weave) and `melee`, extracted as `hunter-*.apl.json`. The sim's UI picks the rotation and sets its "Use
+  ..." variables in `simpleRotation` (`spec.ts`); `hunter.ts` does the same from the log: under 3 melee attacks
+  (Raptor Strike, Mongoose Bite, Strider Kick) a minute is turret, otherwise weave with at least 8 Auto Shots a
+  minute and melee without. A weaver is simmed with the turret rotation: the sim's weave is all or nothing (a swing
+  between every Auto Shot), and the top Survival hunters on Ancient of Decay swung a third as often (24 vs 81 white
+  melee DPS). `whatIfs` (`hunterWhatIfs`) adds a "Full melee weave" what-if when their melee attacks (`weaveDamage`: Melee,
+  the melee specials and Windfury Attack, the pet's left out) did 3 % or more of their damage. The pet families are Forever's (`pet_families_auto_gen.go`); `petFamily` in `collect.ts`
+  finds them from the family's own ability (Lightning Breath, Savage Rend ...), Bite and Claw as Cat. A pet's Faster
+  Attack and Cobra Reflexes are normalized in the sim (same damage per second), so they aren't set. The sim's Auto
+  Shots now count as casts (`simRatesByName`). Tried on seven dungeon logs: turret hunters were at 94-108 % of
+  the sim with Aimed and Arcane Shot casts equal, a BM with the pet out half the time at 70 %. Melee hunters were at
+  89-114 %: in the log they swing their weapons more often than in the sim (65 vs 54 swings in one pull). Running out after Serpent
+  Sting, as the sim does, costs as much in swings as Serpent Sting gives, so that isn't the cause.
+- **Retribution Paladin:** full analysis and sim. The sim's rotations are SIML (`apls/*.apl.siml`); the built
+  `wowsimcli siml parse -json` turns them into APL JSON (`aplFromSiml` in `extract-wowsims-data.mjs`, so
+  `update-wowsims` must build the CLI before the extraction, which it does). The sim's own UI picks the rotation and sets its
+  variables in TypeScript (`ui/specs/paladin/retribution/spec.ts`, `simpleRotation`); `paladin-retribution.ts`
+  does the same from the log, and `sim.aplGroupCasts` switches the groups "Activate assigned aura" and "Cast
+  assigned judgement" to the player's aura and seal. Tried on UBRS logs: a Holy Shock paladin hit the sim within
+  1 DPS; Undead paladins need the race from Touch of the Grave, since the Tauren guess gave about 30 % too little melee damage.
+  Without Wisdom or Mana Spring the sim's rotation spends its mana on Consecration and has none left for Hammer
+  of Wrath at the end.
+- **Feral Druid (cat):** full analysis and sim with the sim's one cat APL (`adaptive.apl.siml` → `druid-feral.apl.json`),
+  which adapts to the talents itself; it has no `simpleRotation`. Warcraft Logs gives bears the same `Druid-Feral` icon:
+  `roleOf` in `server/index.ts` sends a druid who was in bear form longer than in Cat Form to the tank page
+  (`inBearForm` in `analysis/tank/data.ts`, `auraIcons`/`rivalAura` in `specs/tanks.ts`). Not the share of the fight, since
+  a bear who died early was only in form for part of it. On a kill's melee-taken table a bear off-tanking adds has the
+  same icon, so `isTanking` counts a `Druid-Feral` who took a fifth of the melee and was in bear form as a tank, and the
+  tank raid summary looks at Feral icons too (Bandalar and Old Gloomlurker: 51 % and 32 % of the raid's melee).
+- **Mage (Arcane, Fire, Frost):** one shared mage module (`specs/mage.ts`) with the sim's five APLs as JSON
+  (`arcane`, `arcaneFireFill`, `deepFire`, `ffb`, `frost` → `mage-*.apl.json`). The sim's UI always uses Arcane;
+  `mageAplFile` picks instead: Frost for a player deepest in Frost (Frostfire Bolt or not: the `ffb` rotation is a
+  Fire one with Scorch and Fire Blast and no Ice Barrier, and a top Frost mage there simmed 413 instead of 537),
+  Frostfire Bolt for a Fire or Arcane build that cast it, otherwise the deepest tree, and Arcane with Fire fill on
+  Heating Up or Pyroblast. Forever logs Arcane Missiles without a channel event, only one cast
+  (10274) per missile; `spec.tickedChannels` (`foldTickedChannels` in `collect.ts`) folds each run of missiles
+  into a begincast one missile before the first and a cast at the last, so casts, active time and Play by
+  ability match. Missile Barrage is also logged as a cast (the proc), but doesn't count. The hit cap is 17 % against a
+  level 63 boss (17 % spell miss, no 1 % floor in Forever), and Precision gives 2 % per rank to all schools. Tried on
+  dungeon logs: Frostbolt hit the sim within 1 DPS on a Drakkisath pull; Arcane with Fire fill was at 78 %.
+- **Warlock (Affliction, Demonology, Destruction):** one shared module (`specs/warlock.ts`). The rotations are
+  only in the sim's five saved builds (`ui/specs/warlock/dps/builds/*.build.json`, `player.rotation`, extracted with
+  `aplFromBuild` to `warlock-*.apl.json`). The sim's UI picks a build from its `simpleRotation`; `warlockAplFile`
+  picks from the deepest tree, the Wrack talent and Searing Pain vs Shadow Bolt. `demonsOf` takes the demon from
+  the pet damage (an Imp without damage is in phase shift) and the sacrificed demon from `demonicSacrificeOf`
+  (a `fightExtras` hook, run after the rest of `collectPlayerFight`). Demonic Sacrifice's buff (18789 Burning Shadow,
+  +15 % shadow, the Imp's; 18791 Touch of Fire, +15 % fire, the Succubus's; 18790 and 18792 give health and mana) is
+  almost never in the log: the sacrifice before the pull isn't logged, and the combatant info doesn't list it, so
+  Warcraft Logs' table has it only on a kill where it ended (a death). With the talent and no buff in the fight, the
+  kill counts as the sim build's sacrifice (`BUILD_SACRIFICE`: the Imp for Affliction and Shadow Brand, the Succubus
+  for Fire Brand), unless the player's DoT ticks (Corruption, Bane of Agony, Wrack, Siphon Life; Immolate for fire)
+  were 84-90 % of the upper quartile of their other boss fights in the report with the same flask, elixirs and food
+  at the pull (`sacrificeTickPct`; one request for the ticks and one for the combatant infos, over the whole report).
+  Then it counts as missing: a finding and a "With Demonic Sacrifice" what-if. On a guild raid, the warlock who
+  forgot on Bandalar ticked 86.8 % (1/1.15 is 87 %), and every other kill of both warlocks 98-100 %. Assuming the
+  sacrifice took Affliction's scale `k` on The Wild King from 105 to 91; Gharalis and Ancient of Decay are at 81-83. The curse choice (`curseOptions`) is the
+  curse the player cast; Banes are cast by the rotation. Tried on dungeon logs: Demonology was at 97 % and 94 %
+  of the sim, Affliction at 72-76 %.
+- **Shadow Priest:** the rotation is only in the spec's `defaults.siml`, a whole saved player (gear, buffs, encounter and
+  APL). `aplFromSiml` now takes `player.rotation` when the SIML file is a whole player, and otherwise the APL itself
+  (`priest-shadow.apl.json`). Mind Flay and Starshards log one cast at the start of the channel (`channels`).
+  Inner Fire is only armor in the sim; Shadowform starts up when the player has the talent. Tried on
+  dungeon logs: 82 % of the sim on a Valthalak pull, with Shadow Word: Pain and Devouring Plague almost equal.
+- **Hit and dodge by the boss's level:** `hitChance` and `expertiseOf` in `collect.ts` get the boss's level from
+  `bossInfo` (63 for every raid boss). Spells miss 4 % + 1 % per level and 17 % from three levels up
+  (`spellMissPct`), special attacks follow `specialMissPct`, and the boss's dodge is 5 % + 0.5 % per level
+  (`bossDodgePct`), all like the sim's `target.go`.
+- **Spell hit cap:** 17 % for all casters against a raid boss. The sim's `spellChanceToMiss` (`sim/core/spell_result.go`) gives 17 %
+  miss against level 63 with no floor, and the sim's own stat caps for Balance and Warlock are 17. Mage, Warlock and Shadow
+  used to be at 16.
+- **Balance Druid:** the rotation is only in the spec's `defaults.siml` (`druid-balance.apl.json`, like Shadow).
+  Innervate follows the log (`innervateUse` in `specs/druid-balance.ts`): cast on yourself gives no target in
+  the sim (then it goes to the druid); given away it goes to a target dummy (`sim.targetDummies`, raid slot 1, like
+  the sim's own "Innervate on other"), so only Dreamstate's share comes back. The share is logged as the same
+  Innervate buff (29166) on the druid, so `sim.selfProvidedIfCast` takes the buff out of the raid environment when the druid
+  cast Innervate. Nature's Reach gives 2 % spell and melee hit per rank, also for Feral. Tried on
+  dungeon logs: 92 % of the sim on a Drakkisath pull and 76 % on a Valthalak pull; a druid who cast Wrath
+  instead of Starfire during Eclipse was at 49 %.
+- **Weapon totems:** Windfury and Flametongue Totem are found from their hits (Windfury Totem, Flametongue Attack 16368)
+  per melee swing and only count when they were up at least 40 % of the fight (`weaponTotemUp` in `sim/environment.ts`).
+  The sim reports Flametongue Totem's hits under the totem's summon (16387), so `luck.ts` calls it "Flametongue Attack".
+  Tried on UBRS logs: a cat with 3 Windfury hits on 69 swings had the totem a fifth of the time; the sim gave them
+  it all fight and 44 DPS too much.
+- **Poisons** are found from the damage: the log's poison damage carries the poison's name ("Instant Poison VI"). In Forever
+  a poison sits next to a stone or oil, and combatant info only shows the stone, so poisons have
+  their own categories (`Poison (MH)`, `Poison (OH)`) and fields in the request (`mhWeaponImbueId`).
+  The hand isn't logged: with two poisons Instant goes on the main hand and Deadly on the off hand, with one on both hands.
+- **Starting rage** is read from the log's rage graph (type 101) at the pull: the last reading at most 5 s before,
+  otherwise 0, since rage decays out of combat without being logged (`resourceAt` in `collect.ts`).
+- **Protection Warrior (tank):** threat with the sim's Forever values, which the sim reads from the game's data
+  (`core/spelldata/spells_auto_gen.go`): Defensive Stance +80 % (7376), Defiance 7/13/20 % by rank and only with a
+  shield, Heroic Strike, Cleave and Shield Slam with flat threat per rank (Cleave's is split between the targets), Revenge
+  ×2.25, Sunder Armor 206 + 5 % of attack power, Demoralizing Shout 47 per target and Battle Shout none. Rage gives
+  5 threat per rage times stance and Defiance, except Bloodrage's instant rage (2687) and Shield
+  Specialization. `scripts/check-threat.ts` checks the values against the sim. Anticipation gives 4 defense per rank.
+  Attack power for Sunder is taken from the hits on the tank: on the tank's own hits the field is the boss's (`resourceActor`
+  2). A Sunder that lands logs no damage, but one that's missed or dodged logs a damage event of 0;
+  threat is therefore counted from casts, except those with a miss at the cast. The tank sim runs the sim's `protection/apls/default.apl.json` in Defensive Stance with Battle Shout as in
+  the log, and the sim's tank is healed for what the tank took per second in the log. Without healing the rotation used Last
+  Stand and Shield Wall on every pull and cut the damage taken. The boss: Demoralizing Shout takes 204 attack power
+  at level 60 (TBC 300), Thunder Clap makes the swings 1.2 times as long (TBC 1.1). Tried on four dungeon pulls:
+  threat per cast for Shield Slam and Revenge is the same in the sim and the log, and tanks were at 50-60 % of the sim,
+  mostly because the sim uses Revenge on cooldown and Heroic Strike with all spare rage. Retaliation, Recklessness,
+  Death Wish, Shield Wall and Last Stand are `timedCooldowns`: they're used when the player first did, otherwise
+  never (the sim's rotation cast Retaliation before every pull). `prepullAura` keeps a Retaliation that was up from
+  the pull before the pull; `stanceSwap` wraps a stance swap around a cooldown the rotation's stance can't cast
+  (`inStance` in `sim/request.ts`, an APL sequence: stance, cooldown, back), and the prepull stance swaps that
+  were only for Retaliation are removed with it. Arms doesn't get `stanceSwap` on Recklessness, since its stance dance
+  swaps by itself. Fury and Arms have Retaliation the same way.
+- **Protection Paladin (tank):** Righteous Fury (25780) is +80 % threat on every school and +90 % more on Holy, so Holy
+  damage is ×3.42; Improved Righteous Fury is less damage taken in Forever, not threat. Holy Shield's damage (also the
+  shield strike of a Shieldsworn Holy Strike, 456544) ×1.2, Iron Creed +10/20/30 % on Holy Strike by rank. No paladin
+  spell has flat threat. Righteous Fury lasts 30 minutes and is cast before the pull, and Warcraft Logs shows it neither
+  in combatant info nor in the pull's buff table, so `keptAuraUp` in `analysis/tank/data.ts` reads the paladin's
+  Righteous Fury events earlier in the report (`tankAura.kept`, one request): the last one decides, and with none it's
+  up if the pull is within 30 minutes of the log's start. It stays through a death, but Warcraft Logs writes a
+  removebuff at each death anyway (the recast after it is a refreshbuff), so removebuffs within a second of the
+  paladin's death don't count (`survivesDeath`, one more request for the deaths). Tried on four paladin tanks: up on every pull. The sim's
+  threat per damage matched ours on every ability (Holy ×3.42, Holy Shield ×4.104, Holy Strike with Iron Creed 3/3
+  ×4.446, melee ×1.8). The tank sim runs the sim's `protection/apls/default.apl.siml` (Righteous Fury, Retribution
+  Aura and Seal of the Crusader before the pull, Judgement, Swift Judgement, Seal of Fury, Consecration, Holy Shield,
+  Holy Strike); a player who used Seal of Righteousness and not Seal of Fury gets that (`aplEdit` gets the player's
+  casts), and Templar's Bulwark is a `timedCooldown`.
+- **Bear (tank):** Bear Form (Passive2) 21178 is +115 % threat in Bear Form and Dire Bear Form; Feral Instinct is no
+  threat in Forever. Maul ×1.2, Swipe ×1.75, Lacerate ×1.5 on the hit and ×2.3 a tick (`tickMult`), Primal Bite ×2.1,
+  Faerie Fire 120 flat (2 a level) only in bear form (`onlyInTankAura`), Demoralizing Roar 48 flat. Rage threat
+  takes the form's multiplier except Blood Frenzy's. Enrage's 2 rage a second for 10 s has no line in the log, so
+  `unloggedRage` adds its threat from the casts. Dire Bear Form from before the pull is in neither combatant info nor
+  the pull's buff table either (`tankAura.kept`). The report before the pull can't tell: Warcraft Logs misses some of
+  the form's applybuffs (two removebuffs in a row), which read bears who never left the form as out of it. So the
+  pull decides: its first Dire Bear Form event (a removebuff means it was up, an applybuff that it wasn't), else
+  whether the druid cast what only a bear form allows (StanceMask 0x90: Maul, Swipe, Lacerate...). The "Bear Form" buff 17057 next to it is the shift's proc, not
+  the form. `inBearForm` uses the same, so a bear with the cat's icon reaches the tank page. On three bears Dire Bear
+  Form read 99-100 %, and the sim's threat per damage matched ours on every ability (Maul ×2.58, Primal Bite ×4.515,
+  Lacerate ×3.225 and ×4.945 a tick, Faerie Fire 258). The tank sim runs the sim's `feralbear/apls/adaptive.apl.siml`
+  (Enrage before the pull, Faerie Fire and Demoralizing Roar unless the raid has them, Primal Bite, Lacerate or Swipe,
+  Maul); the bear's own Faerie Fire and Demoralizing Roar are `selfProvided`, and Barkskin and Frenzied Regeneration are
+  `timedCooldowns`.
+- **Healing threat (all tanks):** Forever's sim gives heals threat, as the game does: 0.5 a point of health restored
+  (overhealing none), times the spell's multiplier (Holy Light, Flash of Light and Holy Shock's heal ×0.5; `healMult`
+  in `specs/tanks.ts`), the school's (Righteous Fury on Holy heals) and the player's, split between the enemies in
+  combat. Absorbs (Seal of Fury's Light's Fury, Templar's Bulwark) are `absorbed` events and make none. Heals and
+  mana gains whose spell has the game's no-threat attribute make none either; the extract writes them to
+  `no-threat.json` (Shield Specialization's mana on a block is one). The sim gives healing potions no threat (the
+  item's spell gets no threat multiplier there); we count them as the game does. A peer tank's heals come with their
+  casts in the same request.
+- **Stance:** the game's stance requirement per spell (`StanceMask` in `spells_auto_gen.go`, which the sim enforces) is extracted to
+  `warrior-stances.json`. `startingStance` in `analysis/stance.ts` finds the stance from the pull: the first
+  `removebuff` of a stance, otherwise the one stance that every stance-bound cast before the first swap allows. Used
+  for tanks without a stance in combatant info; tried on seven warriors where combatant info had the stance, and all matched.
+- **Tank logs:** Forever logs health as points (`hitPoints`/`maxHitPoints`), not percent; max health is read
+  directly. A stance the tank had before the pull isn't in Warcraft Logs' buff table for the pull, but in
+  combatant info; `heldAuraBands` in `analysis/tank/data.ts` puts it back from the pull and from stance swaps.
+- **Raid pages:** from the log only.
+- **Healers** (`server/specs/healers.ts`, `server/analysis/healer/`): Forever's healer spells as seen in 30 healers'
+  dungeon boss pulls. New heals: Penance, Holy Binding (priest), Light's Vigil (paladin), Riptide (shaman), Wild Growth
+  and Bloom (druid). New mana: Litany of Light and Dark Sacrifice (priest), Illumination and Sanctified Judgement
+  (paladin), Water Shield (shaman). Earth Shield, Lifebloom, Circle of Healing and Pain Suppression weren't seen but are
+  in WoWSims Forever's spell data, so they stay. Mana reads from `classResources` as before (3,400–5,700 max mana at
+  level 60). Proc heals are in `AUTO_HEALS`, so they're neither overheal by choice nor a reaction. Peers come from the
+  boss's raid rankings as before; without them, the other healers of your spec in the same kill (`sameKillPeers` in
+  `compare.ts`). Carrion Swarm and Shadow of Death are found by boss and debuff name.
+- **Healer score:** off. `shared/healerScoreRef.json` is the TBC pool, marked `"game": "tbc"`, and `scoreReady` keeps the
+  score, the healing split and the held-back check off with it. Fit again on Forever raid kills with the healer score
+  scripts (see [healer-score.md](healer-score.md)); `healer-score-ref.ts` marks the new pool `"forever"`, which turns
+  them on.
+- **Every DPS spec** is ported. A new spec follows [new-spec.md](new-spec.md); a spec without a module answers "not
+  ported yet".
 
-### 5. Hosting
+## The raids
 
-Hosting skal være gratis. Muligheder:
+Three raids opened Wednesday 9 December 2026, all with their own bosses (not TBC's). Warcraft Logs ranks them from
+the first kills:
 
-- **Sims kører allerede i browseren** (WoWSims som WebAssembly), så serveren kun henter logs og
-  kan ligge gratis (se [drift.md](drift.md)). For Forever skal simmen bare bygges fra den rigtige
-  WoWSims-version med `scripts/build-wowsims.mjs`.
-- Warcraft Logs-kald caches; besøgende kan bruge deres egen nøgle, så serverens timebudget holder.
+| Zone | Raid | Players | Encounter IDs |
+|---|---|---|---|
+| 3001 | Onyxia's Lair | 40 | 251084 Onyxia |
+| 3002 | Hyjal Summit | 20 | 3337–3349, Bandalar to Nythus the Dreambound |
+| 3003 | Barrow Deeps | 10 | 3483–3491, Chillhowl to Sonya Darkhollow |
 
-### 6. Udgivelse i guildens repo
+Fight names in logs aren't always the boss's name: Anara Chillwind is "Priestess of the Eclipse", Elder Minderel
+"The Restoration of Ala'ro", Sylvestris Dusksong "Sylvestris and Stormwraith". Council fights have several Boss
+actors (Bandalar and four others, the Time-Lost Battalion's three); all of them count as the boss. Some bosses are
+typed NPC and listed in `BOSS_NPCS` (`server/wcl/forever.ts`) by NPC ID and name (tables give only the name):
+Sylvestris Dusksong, Broodweaver Arrax (Khalith's spider, which takes most of the damage and all the tank melee) and
+Well of Sorrow (a Boss in some reports, an NPC in others).
 
-Ikke gjort endnu. Når det sker: værktøjet lægges i `tools/` i guildens GitHub-repo via en pull
-request, der godkendes af code owner, og committes med guild-identiteten (aldrig rigtige navne
-eller e-mails). `.env`, `bin/`, `.cache/` og `dist/` er i `.gitignore`.
+What the fights do to the analysis (measured on two kills of each boss, December 2026):
+
+| Boss | What's different | How it's handled |
+|---|---|---|
+| Elder Minderel | 30–45% of a player's damage on Druids of the Talon and the two Huntresses; the boss can't be hit for 60–80 s | Warcraft Logs ranks all damage, adds included, and so do DPS, Execution and the sim comparison. The sim has one target, so cleave and AoE on adds can put you over it. The gaps everyone has don't count as your idle time |
+| Gharalis the Abyssal | Kathris joins (a quarter of the damage); no boss damage for about 30 s | As above |
+| Kathris the Haunted, Council of Thorns, Bandalar, Elder Tangleclaw, Onyxia | Adds take 10–50% of the damage, depending on the raid's plan | As above |
+| Bandalar, Summit Guardian | Treants come in waves of up to eight; a Fury warrior's Cleave and Whirlwind hit them all, and their swings feed rage. The top 10 Furies do 130–157% of their one-target sim | Execution and the DPS gap are against the group, who had the Treants too, so the offset cancels; baseline mode shows the raw share |
+| Well of Sorrow | Corrupted Tears take about a tenth of the damage; Consecration and Seal of Command hit them. The top 10 Retribution Paladins do 98–123% of their sim (115–135% before Power Overwhelming's haste) | As for Bandalar |
+| Kathris, Elder Minderel, Onyxia | The boss swings at the tanks only 20–45% of the kill | The tank sim's damage taken compares per second it swung |
+| Time-Lost Battalion, the councils | Each tank holds a different boss | The tank sim uses the boss you tanked |
+| Tracker Stillwind, Elder Tangleclaw | Swing about once a second | From the log, as for every boss |
+
+- **Bosses:** `npx tsx --env-file=.env scripts/dev/raid-encounters.ts` shows the encounter IDs per zone and which
+  ones `server/game.ts` lacks. Add each boss under its ID with `mobType`. The sim's bonuses against a creature type
+  (Spearing Strike against Giant and Dragonkin, Mark of the Champion) only work when the type is set; without an
+  entry the boss is simmed as level 63 with 3731 armor and unknown type. The logs and the game's client tables give
+  no creature type, and Wowhead's NPC pages draw it with JavaScript; its tooltip JSON has it:
+  `https://nether.wowhead.com/forever/tooltip/npc/<NPC ID>` ("Humanoid (Elite)"). The boss NPC IDs are the `guid` of
+  the report's enemies of type Boss. Every Hyjal and Barrow Deeps boss is in `server/game.ts` this way (12 December
+  2026); a boss of mixed types (Time-Lost Battalion, Sylvestris and Stormwraith) and the Council of Thorns, whose
+  members the logs don't mark as bosses, stay without one.
+- **Rankings:** `auto` takes the top 10 when a boss has rankings, else other logs of it, else your own sim. A
+  failed lookup (a rate limit) says so in the note instead of "no rankings yet".
+- **Parses:** a fresh kill is listed in a character's rankings before Warcraft Logs works out its percentile: 0 %
+  out of 0 parses. `isPending` (`server/analysis/characters.ts`) treats that as no parse yet, so it isn't shown as
+  a 0 parse. The raid and whole-raid pages work without parses: a rate limit leaves them out with a note
+  (`optionalParses`).
+
+## Known gaps
+
+- A boss nobody has killed yet has no rankings, so `auto` lands on `reference` or `baseline` for it.
+- Time-Lost Battalion, Sylvestris and Stormwraith and the Council of Thorns have no creature type (see
+  [The raids](#the-raids)).
+- Hunters do 79–89 % of their sim: the turret loses no Auto Shots to moving.
+- WoWSims' mages regain much less mana while casting than the log shows, so a mage's sim can run dry first.
+- In the luck, a DoT's application misses count against its casts on the boss and are valued at one global cooldown
+  (the recast), not by what the sim lost; the knock-on sim measures that when the gap is large enough.
+- A warlock who never sacrificed a demon all night has no kill to compare the DoT ticks with, so the sacrifice is
+  assumed (see the warlock entry above). DoTs on several bosses (the Bandalar council) put Affliction far over its
+  one-target sim, for the top 10 too.
+- The Battle Chicken trinket hits the boss for 0 in the log, but the sim gives it about 27 DPS. That
+  is a difference between the sim and the game, not in Parse Mirror.
+- **Destruction's fire spells hit about 1.2 times harder in the game than in the sim.** Non-crit Incinerate and
+  Conflagrate hits on raid kills were 1.18-1.26 times the sim's for the same warlock, while Shadowburn matched for
+  one of the two warlocks checked. What the sim gets was checked and matches the log: talents (Fire and Brimstone
+  3/3, Shadow and Flame 5/5), the sacrificed demon (Touch of Fire, now +15 % fire), Flame and Shadow uptimes,
+  Curse of the Elements, no partial resists, spell power including fire spell damage on gear, and mana. So it's in
+  how the sim models Destruction (Fire and Brimstone's first effect is a dummy the sim leaves out). Against the top
+  10 it cancels out; a Destruction warlock's Execution against their own sim reads high.
+- **Race** isn't in Forever logs. It's found from a racial that's cast (Blood Fury, Berserking,
+  Elune's Light, Skyborne racials), or Undead's Touch of the Grave damage. Otherwise the player is looked up in
+  Blizzard's official armory (`worldofwarcraft.blizzard.com/<locale>/forever/<region>/armory/character/<first-last name>`,
+  `server/armory/race.ts`): the page has the character as JSON (`characterProfileInitialState`) with class and race.
+  Only the report's region is asked (from Warcraft Logs v2, `reportRegion`), since the same name can be another
+  character in another region, and the class must match. Answers are cached in `.cache/armory` (a week, 6 hours for one
+  that doesn't exist). If the player isn't found, the race is guessed from the spec, and the page says "(guess)". The armory
+  shows the race now, not on the log's day. Humans' +1 % crit is passive and can't be seen in the log.
+- The `debuff-uptime-windows` patch isn't ported to Forever's buff system; a debuff that's
+  up at least 40 % of the fight counts as up the whole fight.

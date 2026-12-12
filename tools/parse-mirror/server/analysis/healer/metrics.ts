@@ -198,7 +198,8 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
   for (const x of mine) {
     if (x.type !== 'heal' || x.tick || !x.overheal || x.targetID === undefined || !m.players.has(x.targetID)) continue;
     const name = x.ability?.name ?? '';
-    if (name === 'Prayer of Mending' || name === 'Earth Shield') continue;
+    // Procs and auto heals fire on their own: their overheal is nobody's choice.
+    if (AUTO_HEALS.has(name)) continue;
     if (name === 'Chain Heal') {
       const c = mc.find((e) => e.type === 'cast' && e.ability?.name === 'Chain Heal' && x.timestamp - e.timestamp >= 0 && x.timestamp - e.timestamp < 1500);
       if (c && c.targetID !== x.targetID) {
@@ -224,7 +225,7 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     othersFilled += x.overheal - own;
   }
   const tickOver = mine.reduce((s, e) => s + (e.tick ? (e.overheal ?? 0) : 0), 0);
-  const procOver = mine.reduce((s, e) => s + (e.ability?.name === 'Prayer of Mending' || e.ability?.name === 'Earth Shield' ? (e.overheal ?? 0) : 0), 0);
+  const procOver = mine.reduce((s, e) => s + (!e.tick && AUTO_HEALS.has(e.ability?.name ?? '') ? (e.overheal ?? 0) : 0), 0);
   const ov = overhealTotal || 1;
 
   // Reaction: assigned targets dropping below 50% -> this healer's first chosen heal on them.
@@ -469,7 +470,8 @@ export function healerDeaths(m: FightModel): HealerDeath[] {
         casts: m.casts
           .filter((e) => e.sourceID === h && e.type === 'cast' && e.timestamp >= from && e.timestamp <= t)
           .slice(-3)
-          .map((e) => `${e.ability?.name ?? '?'} → ${m.name(e.targetID)}`),
+          // A cast without a target (Nature's Swiftness, Blessed Water) is just its name.
+          .map((e) => (e.targetID === undefined || e.targetID < 0 ? (e.ability?.name ?? '?') : `${e.ability?.name ?? '?'} → ${m.name(e.targetID)}`)),
       })),
     };
   });

@@ -1,5 +1,10 @@
 // Healer specs. Healers aren't simmed, so this is only what the healer analysis needs: how to
 // recognise the spec, its Warcraft Logs ranking ids, and the spells it keeps up on others.
+// WoW Forever's healers, as seen in its logs (30 healers' dungeon boss pulls, December 2026): the classic spells plus
+// Forever's own, such as Penance and Holy Binding (priest), Light's Vigil and Illumination's mana (paladin), Riptide
+// (shaman), and Wild Growth and Bloom (druid). Spells named here but not seen in those logs (Earth Shield, Lifebloom,
+// Circle of Healing, Pain Suppression) are in WoWSims Forever's spell data and stay, in case raid healers take them.
+// A bare class icon ("Priest") gets its spec from the talent trees first (model.ts), the signature only without them.
 import { TANK_ICONS } from './tanks.ts';
 
 export interface HealerSpec {
@@ -20,7 +25,7 @@ export const healerSpecs: HealerSpec[] = [
     className: 'Priest',
     label: 'Holy Priest',
     wcl: { classId: 7, specId: 2 },
-    signature: ['Circle of Healing', 'Spirit of Redemption'],
+    signature: ['Circle of Healing', 'Spirit of Redemption', 'Holy Binding', 'Lightwell'],
     upkeep: ['Renew', 'Prayer of Mending'],
   },
   {
@@ -28,7 +33,7 @@ export const healerSpecs: HealerSpec[] = [
     className: 'Priest',
     label: 'Discipline Priest',
     wcl: { classId: 7, specId: 1 },
-    signature: ['Pain Suppression'],
+    signature: ['Pain Suppression', 'Divine Aegis', 'Power Word: Barrier'],
     upkeep: ['Power Word: Shield', 'Renew', 'Prayer of Mending'],
   },
   {
@@ -36,7 +41,7 @@ export const healerSpecs: HealerSpec[] = [
     className: 'Paladin',
     label: 'Holy Paladin',
     wcl: { classId: 6, specId: 1 },
-    signature: ['Holy Shock', 'Holy Light', 'Flash of Light'],
+    signature: ['Holy Shock', 'Holy Light', 'Flash of Light', "Light's Vigil"],
     upkeep: [],
   },
   {
@@ -44,7 +49,7 @@ export const healerSpecs: HealerSpec[] = [
     className: 'Shaman',
     label: 'Restoration Shaman',
     wcl: { classId: 9, specId: 3 },
-    signature: ['Earth Shield', 'Chain Heal'],
+    signature: ['Earth Shield', 'Chain Heal', 'Riptide'],
     upkeep: ['Earth Shield'],
   },
   {
@@ -52,7 +57,7 @@ export const healerSpecs: HealerSpec[] = [
     className: 'Druid',
     label: 'Restoration Druid',
     wcl: { classId: 2, specId: 4 },
-    signature: ['Lifebloom', 'Swiftmend'],
+    signature: ['Lifebloom', 'Swiftmend', 'Wild Growth'],
     upkeep: ['Lifebloom', 'Rejuvenation', 'Regrowth'],
   },
 ];
@@ -79,26 +84,42 @@ export function mayHeal(icon: string) {
   return !!healerSpecFor(icon) || ['Priest', 'Paladin', 'Shaman', 'Druid', 'Druid-Dreamstate'].includes(icon);
 }
 
-/** Self- and party cooldowns that matter for a healer's mana or throughput. */
+/**
+ * Self- and raid cooldowns that matter for a healer's mana or throughput. TBC's Divine Illumination, Symbol of Hope
+ * and Arcane Torrent aren't in WoW Forever. Dark Sacrifice is Forever's priest spell that trades health for mana.
+ */
 export const HEALER_COOLDOWNS: Record<string, string> = {
   'Restore Mana': 'Mana potion',
   'Dark Rune': 'Dark Rune',
   'Demonic Rune': 'Demonic Rune',
   Shadowfiend: 'Shadowfiend',
   'Mana Tide Totem': 'Mana Tide',
-  'Divine Illumination': 'Divine Illumination',
   Innervate: 'Innervate',
   'Inner Focus': 'Inner Focus',
   'Divine Favor': 'Divine Favor',
   "Nature's Swiftness": "Nature's Swiftness",
   'Power Infusion': 'Power Infusion',
-  'Arcane Torrent': 'Arcane Torrent',
-  'Symbol of Hope': 'Symbol of Hope',
   'Pain Suppression': 'Pain Suppression',
+  'Dark Sacrifice': 'Dark Sacrifice',
 };
 
-/** Heals that fire by themselves when damage lands: not a decision, so not a reaction or a save. */
-export const AUTO_HEALS = new Set(['Prayer of Mending', 'Earth Shield', 'Lifebloom']);
+/**
+ * Heals that fire by themselves (when damage lands, from a proc or an item, or after the cast in Light's Vigil's
+ * case): not a decision, so not a reaction or a save. Holy Binding, Divine Aegis, Bloom, Light's Vigil and Libram of
+ * Divinity are WoW Forever's.
+ */
+export const AUTO_HEALS = new Set([
+  'Prayer of Mending',
+  'Earth Shield',
+  'Lifebloom',
+  'Holy Binding',
+  'Divine Aegis',
+  'Bloom',
+  "Light's Vigil",
+  'Libram of Divinity',
+  'Judgement of Light',
+  'Seal of Light',
+]);
 
 export const DISPELS = new Set([
   'Cleanse',
@@ -109,14 +130,12 @@ export const DISPELS = new Set([
   'Abolish Disease',
   'Cure Disease',
   'Remove Curse',
-  'Cleansing Totem',
   'Poison Cleansing Totem',
   'Disease Cleansing Totem',
-  'Mass Dispel',
 ]);
 
 /** HoTs whose direct part (if any) isn't the point; used to find the target of the last direct heal. */
-export const HOTS = new Set(['Renew', 'Rejuvenation', 'Lifebloom', 'Regrowth']);
+export const HOTS = new Set(['Renew', 'Rejuvenation', 'Lifebloom', 'Regrowth', 'Riptide', 'Wild Growth']);
 
 /** Tank-spec icons (see tanks.ts), for working out how much of a healer's healing went to tanks. */
 export const TANK_ICON = { test: (icon: string) => TANK_ICONS.has(icon) };

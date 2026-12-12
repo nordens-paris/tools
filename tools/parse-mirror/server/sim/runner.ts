@@ -34,7 +34,13 @@ export interface SimPlayerMetrics {
       dodges?: number;
       parries?: number;
       damage?: number;
+      ticks?: number;
+      /** Ticks that crit; not in `ticks`. */
+      critTicks?: number;
+      /** All tick damage, crit ticks included. */
       tickDamage?: number;
+      critTickDamage?: number;
+      /** All crit damage, crit ticks included. */
       critDamage?: number;
       glanceDamage?: number;
       resistedHits?: number;

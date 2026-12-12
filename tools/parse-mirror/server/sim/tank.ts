@@ -8,9 +8,14 @@
 // swings on your raid's main tank, and its average hit before armor, turned back into WoWSims'
 // numbers: hit = minBaseDamage × (1.25 + 0.00052 × attack power) on average (core/attack.go
 // EnemyWeaponDamage with a 0.5 damage spread), with the boss's 320 attack power lowered by
-// Demoralizing Shout (300) as much as it was up, and Thunder Clap's 10% slower attacks taken out
-// of the swing time. WoWSims then applies its own debuffs: the warrior and bear rotations keep
-// Demoralizing Shout/Roar and Thunder Clap up themselves.
+// Demoralizing Shout (rank 5 at level 60: 204, core/spelldata 11556) as much as it was up, and Thunder
+// Clap's slower attacks (−20% melee haste, swings 1.2× as long) taken out of the swing time.
+// WoWSims then applies its own debuffs: the warrior and bear rotations keep Demoralizing Shout/Roar
+// and Thunder Clap up themselves.
+//
+// The simmed tank is healed for what they took per second in the log (all damage, more than the boss's melee alone),
+// so their health stays up as it did in the raid: WoWSims Forever's Protection rotation uses Last Stand, Shield Wall
+// and potions at low health, which with no healing would go off on every pull and cut the simmed damage taken.
 import type { TankSimPlayer, TankSimResult, TankSimScenario } from '../../shared/types.ts';
 import { collectPlayerFight, type PlayerFightRaw } from '../analysis/collect.ts';
 import type { StoredTank, TankSimInput } from '../analysis/tank/compare.ts';
@@ -30,8 +35,8 @@ const OPENER_SEC = 10;
 const MAX_ITERATIONS = 1000;
 const BOSS_AP = 320;
 const AP_COEFFICIENT = 0.00052;
-const DEMO_SHOUT_AP = 300;
-const THUNDER_CLAP_SLOW = 1.1;
+const DEMO_SHOUT_AP = 204;
+const THUNDER_CLAP_SLOW = 1.2;
 const REGULAR = 'TristateEffectRegular';
 
 const uptime = (raw: PlayerFightRaw, names: string[]) => Math.max(0, ...raw.fight.bossDebuffs.filter((d) => names.includes(d.name)).map((d) => d.uptimePct / 100));
@@ -57,11 +62,11 @@ function bossFrom(boss: NonNullable<TankSimInput['boss']>, yours: PlayerFightRaw
 function tankEnvironment(raw: PlayerFightRaw, className: string): SimEnvironment {
   const env = structuredClone(environmentOf(raw, tankSimSpecs[className]));
   if (className !== 'Warrior' && className !== 'Druid' && uptime(raw, DEMO) >= 0.5) {
-    env.debuffs.demoralizingShout = REGULAR;
+    env.debuffs.demoralizingShout = true;
     env.detected.push('Demoralizing Shout');
   }
   if (className !== 'Warrior' && uptime(raw, THUNDER_CLAP) >= 0.5) {
-    env.debuffs.thunderClap = REGULAR;
+    env.debuffs.thunderClap = true;
     env.detected.push('Thunder Clap');
   }
   return env;
@@ -105,8 +110,8 @@ export async function runTankSims(
   const boss = bossFrom(simInput.boss, yours);
 
   const runLimited = limited(run, parallel);
-  const sim = (player: SimPlayerSetup, raw: PlayerFightRaw, durationSec: number) =>
-    runLimited(buildRequest({ spec, player, env: tankEnvironment(raw, className), durationSec, encounter: encounterOf(raw), iterations, tank: boss }));
+  const sim = (player: SimPlayerSetup, raw: PlayerFightRaw, durationSec: number, healing: number) =>
+    runLimited(buildRequest({ spec, player, env: tankEnvironment(raw, className), durationSec, encounter: encounterOf(raw), iterations, tank: boss, tankHealing: healing }));
   const out = (r: Awaited<ReturnType<SimRun>>) => ({ tps: r.player.threat?.avg ?? 0, dtps: r.player.dtps?.avg ?? 0 });
 
   // Each tank's own setup over their kill and over the opener.
@@ -115,7 +120,7 @@ export async function runTankSims(
     .filter((x): x is { p: (typeof x)['p']; raw: PlayerFightRaw } => !!x.raw?.combatant?.gear?.length);
   for (const x of simInput.players.filter((_, i) => raws[i] && !raws[i]!.combatant?.gear?.length)) warnings.push(`Skipped ${x.name}: no gear in their log`);
   log(`Simming ${players.length} tanks, their openers and your gear swaps`);
-  const own = players.map(({ p, raw }) => Promise.all([sim(setupFromRaw(raw, spec), raw, p.durationSec), sim(setupFromRaw(raw, spec), raw, OPENER_SEC)]));
+  const own = players.map(({ p, raw }) => Promise.all([sim(setupFromRaw(raw, spec), raw, p.durationSec, p.metrics.dtps), sim(setupFromRaw(raw, spec), raw, OPENER_SEC, p.metrics.dtps)]));
 
   // Your setup with a peer's gear: the most survivable and the highest-threat peer.
   const peerRaws = players.filter((x) => !x.p.you);
@@ -129,7 +134,8 @@ export async function runTankSims(
   const yourSetup = setupFromRaw(yours, spec);
   const swapSims = swaps.map((s) => {
     const setup = { ...yourSetup, gear: s.x.raw.combatant!.gear };
-    return Promise.all([sim(setup, yours, simInput.players[0].durationSec), sim(setup, yours, OPENER_SEC)]);
+    const healing = simInput.players[0].metrics.dtps;
+    return Promise.all([sim(setup, yours, simInput.players[0].durationSec, healing), sim(setup, yours, OPENER_SEC, healing)]);
   });
 
   const [ownResults, swapResults] = await Promise.all([Promise.all(own), Promise.all(swapSims)]);
@@ -148,8 +154,9 @@ export async function runTankSims(
       actualOpenerTps: actualOpener,
       simOpenerTps: opener.tps,
       openerPct: opener.tps ? (actualOpener / opener.tps) * 100 : 0,
-      // While tanking: an off-tank takes the boss's swings only part of the kill.
-      actualDtps: p.metrics.swingShare > 0.05 ? p.metrics.meleeDtps / Math.min(1, p.metrics.swingShare) : p.metrics.meleeDtps,
+      // While tanking: an off-tank takes the boss's swings only part of the kill. Analyses stored before
+      // meleeDtpsTanking only have the damage share.
+      actualDtps: p.metrics.meleeDtpsTanking ?? (p.metrics.swingShare > 0.05 ? p.metrics.meleeDtps / Math.min(1, p.metrics.swingShare) : p.metrics.meleeDtps),
       simDtps: full.dtps,
     };
   });
@@ -179,10 +186,10 @@ export async function runTankSims(
     notes: [
       `The boss swings ${boss.dualWield ? 'two weapons, each' : ''} every ${boss.swingSpeed.toFixed(2)} s before slows and hits for ${Math.round(simInput.boss.hitBeforeArmor)} on average before armor, as it did on ${simInput.boss.from} in your raid. Only its melee is simmed, not its other abilities.`.replace('  ', ' '),
       `Raid buffs detected for you: ${tankEnvironment(yours, className).detected.join(', ') || 'none'}.`,
-      `Your talents: ${yours.fight.talentSource === 'armory' ? 'from the armory' : 'the WoWSims preset (armory spec not found)'} (${yours.fight.talents}).`,
+      `Your talents: ${yours.fight.talentSource === 'log' ? 'from the log' : 'the WoWSims preset (no talent tree in the log)'} (${yours.fight.talents}).`,
       ...spec.sim.notes,
-      'Threat counts damage and abilities on the boss (WoWSims’ values, as on the Threat tab), not healing or rage. The sim tanks the boss the whole kill; off-tanks are compared with peers in the same role, where that cancels out.',
-      'Simmed damage taken is the boss’s melee only, with no healing. The log’s is its melee on you per second while you tanked it (your melee taken ÷ your share of its swings).',
+      'Threat counts damage, abilities, rage, mana and your own heals on the boss (WoWSims’ values, as on the Threat tab). The sim tanks the boss the whole kill; off-tanks are compared with peers in the same role, where that cancels out.',
+      'Simmed damage taken is the boss’s melee only. The simmed tank is healed for what you took per second in the log, so survival cooldowns and potions go off only on a spike. The log’s is its melee on you per second while you tanked it (your melee taken ÷ your share of its swings).',
       ...players
         .map(({ p, raw }) => ({ name: p.name, ids: unknownItems(raw.combatant!.gear) }))
         .filter((x) => x.ids.length)

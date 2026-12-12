@@ -1,324 +1,727 @@
-# Ændringer i Parse Mirror
+# Changes in Parse Mirror
 
-Alt, hvad der er ændret i værktøjet, nyeste først. Hver ændring, der kommer på `main`, får sit eget
-versionsnummer her og i `package.json`, så nummeret i bunden af siden viser, hvad du kører. Tredje
-tal er en lille opdatering, andet tal en større med nyt indhold.
+Everything that changed in the tool, newest first. Every change that reaches `main` gets its own
+version number here and in `package.json`, so the number at the bottom of the page shows what you're running. The third
+number is a small update, the second a bigger one with new content.
 
-Hjemmesiden følger `main` og har altid den nyeste version. Windows-pakken opdateres kun, når en
-version udgives under
-[Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); de er
-markeret med **Windows-pakke** her.
+The website follows `main` and always has the newest version. The Windows package only updates when a
+version is released under
+[Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
+marked with **Windows package** here.
 
-## v0.4.0 (4. november 2026) · Windows-pakke
+## v0.9.0 (12 December 2026) · Windows package
 
-Samler alt siden v0.3.8: hvor sikre tallene er, Play delt op pr. ability, og huller i rotationen,
-som alle havde, adskilt fra dem kun du havde. README'en har nye billeder.
+Parse Mirror now runs on **WoW Forever**. TBC Anniversary is removed entirely. Fury and Arms Warrior, all
+three Rogue specs, Enhancement and Elemental Shaman, Retribution Paladin, Feral Druid (cat), all three Mage, Warlock and Hunter specs, Shadow Priest and Balance Druid have the full analysis and sim, and all three tank specs (Protection Warrior and Paladin, bear) have the tank analysis with Forever's threat and the tank sim; the rest of the pages work from the log. See [docs/forever.md](docs/forever.md).
 
-### Nyt
+### New
 
-- **Usikkerhed på sim-tallene.** What-ifs viser nu fx "+120 DPS · ±25": 95 %-intervallet fra
-  simmens egen tilfældighed. Alle sims bruger samme startværdi, så to sims kan trækkes fra hinanden
-  iteration for iteration, og det meste af støjen går ud. Flisene under "Where the DPS difference
-  comes from" (Gear & buffs, Kill time, Play, Luck) får også et ± fra det, der er målt med støj:
-  simmenes egen støj (parret iteration for iteration for hele gruppens gennemsnit) og støjen i
-  held-tallene. Hvem der er i top 10, tæller ikke med: de er sammenligningen, ikke en stikprøve. På
-  en warlock-kill blev Play ±17 og Gear ±10. En what-if eller flise inden for sit ± er grå.
-- **"Chance alone" under held:** hvor meget crits og misses alene typisk flytter DPS på en kill som
-  din (95 % af kills ligger inden for).
-- **Play by ability** på Sim-fanen, under "Where the DPS difference comes from": Play delt op pr. ability. Øverst tre
-  fliser: Play mod gruppen med ±, og dine casts og din skade pr. cast samlet som andel af simmen.
-  For hver ability (med ikon) to små plots: dine casts og din skade pr. cast som andel af simmen af
-  dit setup (100 % = som simmen, held trukket fra) som en prik, gruppens gennemsnit som en ring og
-  deres laveste til højeste som et bånd, så man kan se, hvad der er normalt. Sidste kolonne er,
-  hvad forskellen er værd i DPS, med samme fortegn som flisen (+ = gruppen fik mere ud af den);
-  rækkerne og "Other" (de mindre abilities, nævnt ved navn) giver tilsammen Play-flisen. Rød, hvor
-  gruppen fik mindst 1 % af din DPS mere, grøn, hvor du gjorde. Held er abilityens egne crits, misses og resists plus dens andel
-  (efter skade) af held fra følgevirkninger og procs, fx Flameshadow. Når Play-forskellen er uden
-  for støjen, og én ability koster mindst 3 % af din DPS, står den øverst og i Fix first, fx
+- **WoW Forever logs** from forever.warcraftlogs.com. Report data is fetched through
+  classic.warcraftlogs.com, where the v1 API exists.
+- **Raid kills** from Hyjal Summit, Barrow Deeps and Onyxia, compared with the top 10 of Warcraft Logs' rankings,
+  which opened with the raids on 9 December. Every Boss actor of a council fight counts as the boss (Bandalar's
+  five, the Time-Lost Battalion's three), and so does Sylvestris Dusksong, whom the log types as an NPC. The
+  landing page's examples are kills from the guild's own Hyjal Summit raid. Dungeon runs aren't boss fights: they're left out of the boss lists, also
+  in reports that mix them with raid kills. (Before the raids opened, dungeon boss pulls were analyzed as a test
+  mode; it's gone.)
+- **The Windows package asks for a Warcraft Logs v2 client** besides the v1 key: WoW Forever's rankings and
+  parses are only in the v2 API, so without one a local install has no Top 10. It's tested before it's saved, an
+  install from before is asked once on its next start, and Enter skips it.
+- **Talents from the log.** Forever logs only have the talent tree as trait IDs; they're translated into
+  the sim's talent string, so the sim uses your own talents.
+- **Comparison without rankings.** For a boss nobody has a ranked kill on yet, besides
+  "Top 10" and "Same gear, a step ahead" there's "Other logs" (other players of your spec on the same
+  boss in the report and in up to five reports you paste) and "Your sim" (your fight against the sim of
+  your own setup). By default the top 10 is picked, otherwise other logs, otherwise your sim, and the page says
+  why. With fewer than three players in the group the sim isn't scaled.
+- **WoWSims Forever 1.0.43** as the sim, in the browser and on the server. `npm run update-wowsims` builds a new
+  release, extracts data, generates the request types and runs a smoke test of the WebAssembly sim,
+  so a renamed field is caught before a visitor sees it. The sim's version is shown at the bottom of the page.
+- **Keeping up with the sim:** `npm run check-wowsims` lists newer WoWSims releases with their notes and the
+  changed files that matter here (sim files Parse Mirror reads, protos, simulation code per class), and
+  `npm run update-wowsims -- --latest` downloads and builds the newest one. The dev server says when one is out.
+  From 1.0.31 to 1.0.34: Enhancement's rotation moved to a new file, Rogue's rotation and presets changed, and the
+  Protection Paladin's default build changed; the presets copied from the sim follow. The tank sim fits the boss's
+  hits from the log, so the sim's new default raid boss melee doesn't change it.
+  1.0.35 brings the December 8 hotfix data, Warlock and Enhancement rotation changes (Enhancement swaps to Manual
+  Crowd Pummeler only when the player has one) and new item procs (Demonslaying, The Needler).
+  1.0.36 brings the items with the December 9 hotfixes, and Iceblade Hacker and Dreadfrost Saber no longer proc
+  from hits that deal no damage (Sunder Armor); the Frost Mage and bear rotations changed.
+  1.0.37 and 1.0.38 bring the Hyjal and Barrow Deeps items, Onyxia's loot and the Tier 1 token gear (before them, a
+  player in Deathbringer or a Hyjal bow was simmed without the weapon), the hunter's new ranks and ammo.
+  1.0.39 to 1.0.43 bring the 71346 item hotfixes, hunter rotations that downrank when mana runs short and set the
+  weave per playstyle, and stronger low-rank shields.
+- **Fury on Forever:** hit from gear and weapon skill (8 % miss on special attacks against a level 63 boss,
+  6 % with +5 skill), Furious Precision, Forever's spell IDs (Reckless Swings, Spearing Strike,
+  Victory Rush), an APL for two-handers, and APL groups for Sunder Armor, Overpower, Rend, Hamstring
+  and Recklessness that follow what you cast yourself. World buffs (Rallying Cry, Songflower,
+  Warchief's Blessing, Zandalar, Fengus) are simmed by their uptime, and Windfury Totem is found from
+  its damage row. Consumables are found by buff ID with flask and elixirs together, plus jujus.
+- **Arms Warrior** with the sim's Arms APL in Battle Stance: Mortal Strike, Slam, Overpower, Rend,
+  Spearing Strike and Sweeping Strikes. Recklessness, stance dance, Hamstring and Sunder Armor are simmed
+  when you used them yourself. Arms is found from Warcraft Logs' icon or, without it, from the talent split.
+- **Rogue** in all three specs (Assassination, Combat, Subtlety) with the sim's rogue APL, which picks
+  Mutilate, Hemorrhage or Sinister Strike from your talents. Backstab, your own Expose Armor,
+  an opener from stealth, Ambush and Vanish are only simmed if you used them. Poisons are found from your damage and
+  simmed next to stones and oils; the findings say so if the group used a poison you lacked.
+  Weapon Expertise counts in the boss's dodge.
+- **Enhancement Shaman** with the sim's Enhancement rotation: Stormstrike, Flame Shock, Earth Shock,
+  Lightning Bolt at five Maelstrom Weapon stacks and Fire Nova. The sim drops Windfury, Strength of
+  Earth, Mana Spring and Magma Totem itself, so other shamans' totems of those kinds don't count on top. Your imbue
+  is found from your damage (Windfury Weapon when the log doesn't show one), and Rage of the Farseer is used when you
+  used it.
+- **Retribution Paladin** with the sim's three Retribution rotations: default (Unsealed Wrath, twisting Seal of
+  Command and Seal of Righteousness on Echo stacks), Holy Shock (with that talent) and Unsealed Wrath with Seal of
+  Fury (if you cast it). The judgement you kept on the boss for the raid (Crusader, Wisdom or Light), and your
+  aura, come from the log. Which seal and which judgement you kept up isn't compared with others', since it
+  follows build and raid assignment.
+- **Feral Druid (cat)** with the sim's adaptive cat rotation: Shred (or Claw), Rake, Rip, Ferocious Bite with
+  Predatory Discipline and Shifting Power, opening from Prowl. Faerie Fire is only kept up if you cast it.
+  Warcraft Logs gives bears the same "Druid-Feral" icon as cats: if you were in bear form longer than in Cat Form, you get
+  the tank page.
+- **Arcane, Fire and Frost Mage** with one of the sim's five mage rotations, picked from your talents: Arcane (Arcane
+  Wrath, Missile Barrage, Arcane Blast), Arcane with Fire fill (Pyroblast on Heating Up), Fire (Scorch to five stacks,
+  Fire Blast, Fireball), Frostfire Bolt (if you cast it) or Frost. Your armor comes from the log; Arcane Power
+  and Combustion are used when you used them. Forever logs Arcane Missiles as one cast per missile and nothing for the
+  channel itself, so the missiles are folded into one cast; otherwise ten Missile Barrage procs counted as 47 casts.
+- **Affliction, Demonology and Destruction Warlock** with one of the sim's five warlock builds, picked from your
+  talents: Affliction with Wrack (or SM/Ruin without), Demonology with Searing Pain (Fire Brand) or Shadow Bolt
+  (Shadow Brand), or Destruction. Your demon (only one that did damage; an Imp in phase shift for Blood Pact
+  doesn't attack), Demon Armor and your curse (Elements, Recklessness or Weakness) come from the log. Demonic Sacrifice
+  is the sim build's (Imp or Succubus) when you have the talent; see the testing notes. Suppression counts in hit.
+- **Shadow Priest** with the sim's Shadow rotation: Shadow Word: Pain and Devouring Plague kept up, Mind Blast and
+  Shadow Word: Death on cooldown, Starshards when it beats Mind Flay, Inner Focus with Mind Flay, and Mind Flay
+  clipped after the third tick. Your race's own spells (Elune's Light, Eureka!, Shadowguard) are used when you have them.
+  Shadow Focus counts in hit.
+- **Balance Druid** with the sim's Balance rotation: Moonfire and Insect Swarm kept up, Starfire while Eclipse has
+  charges (each Wrath gives charges that make the next Starfires faster), otherwise Wrath, and Read Leyline in
+  the opening for High Order Skyborne. Innervate is only cast if you cast it: on yourself if you did,
+  otherwise on someone else, so you only get Dreamstate's share back. Nature's Reach counts in hit.
+- **Elemental Shaman** with the sim's Elemental rotation: Flame Shock kept up, Lightning Mastery (Forever's
+  Elemental Mastery) when Flame Shock is up, Chain Lightning outside Lightning Mastery, otherwise Lightning Bolt, and
+  Searing Totem kept down. The sim drops Strength of Earth, Windfury and Mana Spring Totem itself, so other shamans'
+  totems of those kinds don't count on top, and Mana Tide under half mana when you have the talent. Lightning Mastery
+  is used when you first used it. The logs call it "Master of the Elements" or "Lightning Mastery"; the page
+  shows the sim's name. Tidal Focus counts in hit.
+- **Beast Mastery, Marksmanship and Survival Hunter** with the sim's turret at range (Aimed, Arcane and Sniper Shot;
+  with Summon Hawk first if you called hawks), or its melee rotation (Raptor Strike, Mongoose Bite and Strider Kick) if
+  you stayed in melee. Weavers are simmed as turrets: the sim's weave swings between every Auto Shot, more than most
+  bosses allow, and the top Survival hunters weave a fifth to a third of that. A weaver whose melee attacks did 3 % or
+  more of their damage gets a "Full melee weave" what-if, with their melee DPS from the log (one top Survival hunter:
+  139 DPS, 18 % of his damage; the full weave sims 247 DPS above his turret). The top Survival hunters now do 88–89 %
+  of their sim instead of 72 %. Aimed Shot, Arcane Shot, Multi-Shot,
+  Sniper Shot and Summon Hawk are only used if you used them, and Rapid Fire and Bestial Wrath when you first used
+  them. The pet's family comes from its abilities (Forever's families) and its uptime from the log; without a pet (Lone
+  Wolf) none is simmed. Arrows and quiver aren't in the log: Thorium Headed Arrow and Ancient Sinew Wrapped Lamina
+  are assumed as in the sim's builds. Surefooted counts in hit.
+- **Auto Shot casts are compared with the sim.** The sim's Auto Shots didn't count as casts, so Play by ability showed
+  0 in the sim; now they count, so lost shots (e.g. from walking) can be seen.
+- **Totem damage in Play by ability.** Searing and Magma Totem's damage showed as 0 under the totem and ended up in "Other",
+  while the sim showed the totem's damage. Now the totem's hits count under the totem's name on both sides.
+- **Enhancement Shaman: Tidal Focus also gives hit** (1 % per rank, melee and spells), and the sim's build takes 2.
+  It didn't count in the hit check before.
+- **The hit cap and the boss's dodge follow the boss's level**, as in the sim's table: 17 % spell miss, 8 % for special
+  attacks and 6.5 % dodge against a level 63 raid boss.
+- **The spell hit cap is 17 %**, not 16 %: a level 63 boss gives 17 % spell miss, and Forever has no 1 % floor.
+  Mage, Warlock and Shadow Priest showed a cap 1 % too low.
+- **Feral Druid: Nature's Reach also gives melee hit** (2 % per rank), and both of the sim's cat builds take it. It
+  didn't count in the hit check before. A cat's Innervate is now only used in the sim if you cast it on yourself.
+- **Weapon totems from hits per swing.** Windfury and Flametongue Totem aren't buffs in the log, only
+  their hits. Now they only count in the sim when hits per swing show the totem was up at least 40 % of the fight
+  (Windfury procs on about every fifth swing, Flametongue on every one). Before, three Windfury hits gave the totem the whole
+  fight. Flametongue Totem is now simmed too.
+- **Undead is found from Touch of the Grave**, Forever's passive racial that's only seen as damage. Before, the race was a
+  guess for Undead without a cast racial.
+- **Race from the official armory.** If the log shows no racial, the player is looked up in Blizzard's WoW
+  Forever armory in the report's region (the same name can be another character in another region, so the class must
+  also match). Only players who aren't found still get a guess, marked "(guess)".
+- **Another race's racial isn't a finding.** "Eureka! not used" came up for a Night Elf, because a Gnome among the
+  other players used it; racials are now only counted for players of that race. Eureka! now also shows that you're a Gnome.
+- **Forever's three raids** are known: Onyxia's Lair (40), Hyjal Summit (20) and Barrow Deeps (10), which
+  open on 9 December. Onyxia is set up as Dragonkin; the other bosses' IDs come with the first
+  kills (`scripts/dev/raid-encounters.ts` shows them).
+- **A DPS warrior who tanked** is no longer judged as DPS. If you took at least a third of
+  the boss's melee damage, the page says so at the top, and the findings about rotation and cooldowns are left out, since
+  the comparison and the sim assume a DPS player behind the boss. Players who tanked aren't used
+  as "Other logs" either.
+- **Totems' own damage doesn't count as casts.** Windfury Totem's extra swings and Searing Totem's shots showed
+  as casts of the totem and as time on the global cooldown.
+- **Trinket guardians and procs** (Battle Chicken, Flame Wrath) are paired with the sim under their own names.
+- **Rankings and parses from Warcraft Logs v2.** Forever's rankings only exist in the v2 API. The server fetches
+  them with its own v2 client (`WCL_CLIENT_ID`, `WCL_CLIENT_SECRET`) and answers in the same shape as before, so
+  top 10, raid rankings and parses work when Warcraft Logs opens them. The browser's reader fetches them
+  through the server (`/api/wcl/*`), since a v1 key can't read v2. Empty answers are only remembered for 15 minutes,
+  so the page notices quickly when rankings open.
+- **Protection Warrior on Forever.** Threat follows WoWSims Forever: Defensive Stance +80 %, Defiance 7/13/20 %
+  by your talents and only with a shield, Heroic Strike, Cleave and Shield Slam by rank, Revenge ×2.25, Sunder
+  Armor 206 + 5 % of your attack power, and rage threat multiplied by stance. Battle Shout gives no threat.
+  Anticipation counts 4 defense per rank. The Sim tab is back for warriors with the sim's Protection rotation, and
+  the sim's tank is healed as you were, so Last Stand and Shield Wall don't go off on every pull.
+- **Situational cooldowns only when you used them.** The Protection sim uses Retaliation, Recklessness, Death
+  Wish, Shield Wall and Last Stand when you first used them in the log, otherwise never. Before, it cast
+  Retaliation before every pull. Fury and Arms do the same with Retaliation. If the cooldown needs another stance than
+  the rotation's (Retaliation in Battle Stance, Recklessness in Berserker Stance), the sim swaps there and back,
+  as a player does. A Retaliation cast before the pull (the buff is up from the start) stays before the pull.
+- **Stance from abilities.** Warcraft Logs shows stance swaps in a pull, but not the stance a warrior had from
+  before. Without it in combatant info it's found from what the warrior cast before the first swap: Revenge and Shield
+  Block only in Defensive Stance, Overpower in Battle Stance, Whirlwind in Berserker Stance (the game's own
+  stance requirements, extracted from the sim to `warrior-stances.json`).
+- **Crit immunity for warriors** is measured on Shield Block: it pushes crits off the boss's hit table while it's up,
+  and 440 defense can't be reached in current gear. The finding "Not crit immune by gear" no longer comes up for
+  warriors; crits are counted instead while Shield Block was down.
+- **The tank page reads Forever logs:** health is logged as points, not percent (effective health showed 0.2k), and a
+  stance from before the pull isn't in Warcraft Logs' buff table. It's now taken from combatant info and
+  the stance swaps, so stance uptime and the threat multiplier fit.
+- **Protection Paladin on Forever.** Righteous Fury is +80 % threat, and +90 % more on Holy (×3.42 in all), Holy
+  Shield's damage +20 % (also from a Shieldsworn Holy Strike), and Iron Creed +10/20/30 % on Holy Strike by your
+  talents. Anticipation counts 4 defense per rank. Righteous Fury is cast before the pull and Warcraft Logs shows it
+  nowhere in the pull, so it's read from your Righteous Fury casts earlier in the log; before, every paladin showed
+  0 % uptime and threat without it. The Sim tab is back for paladins with the sim's Protection rotation (Seal of Fury,
+  or Seal of Righteousness if you used that instead), and Templar's Bulwark only when you used it.
+- **Bear on Forever.** Bear form is +115 % threat (×2.15), Maul ×1.2, Swipe ×1.75, Lacerate ×1.5 on the hit and ×2.3 a
+  tick, Primal Bite ×2.1, Faerie Fire 120 in bear form and Demoralizing Roar 48; Feral Instinct is no longer threat.
+  Rage threat takes the form, except Blood Frenzy's, and Enrage's rage ticks, which the log doesn't show, are added
+  from the cast. Dire Bear Form from before the pull is read from earlier in the log as Righteous Fury is (or from bear
+  abilities in the pull); before, bears showed no form and threat without it, and a bear with the cat's icon could get
+  the DPS page. The Sim tab is back for bears with the sim's Feral Bear rotation, and Barkskin and Frenzied
+  Regeneration only when you used them.
+- **Healing makes threat**, as in the game and WoWSims Forever: half a point per point of health restored (overhealing
+  makes none), Holy Light, Flash of Light and Holy Shock's heal half of that, split between the enemies. It counts for
+  every tank and shows on the Threat tab under the heal's name. Absorbs, and heals and mana with the game's no-threat
+  flag (a paladin's Shield Specialization mana), make none; before, Shield Specialization's mana counted.
+
+### Changed
+
+- Tank numbers (defense, armor, crit immunity at 440 defense) and the healers' base health are computed for level 60 against
+  a level 63 boss.
+- **Healers on WoW Forever.** The healer page reads Forever's healing: its own heals (Penance, Holy Binding,
+  Light's Vigil, Riptide, Wild Growth, Bloom) tell a bare class icon's spec apart, procs that heal on their own (Holy
+  Binding, Divine Aegis, Bloom, Light's Vigil, Prayer of Mending) no longer count as overheal by your own choice, Dark
+  Sacrifice counts as a mana cooldown, and TBC's Divine Illumination, Symbol of Hope and Arcane Torrent are gone. Checked
+  on 30 healers' dungeon boss pulls: mana, healing and casts read right.
+- **Peers from your own kill:** until ranked raids give peers, a healer is compared with the other healers of the same
+  spec in the same kill ("Your own kill").
+- **The healer score is off** until it's fit on WoW Forever raid kills: its pool is from TBC kills, which heal on another
+  scale. The uneven-split and held-back checks, which use the same pool, are off with it.
+- **Damage taken counts absorbed damage** on the healer pages, as healing counts the shields that absorbed it. A
+  Discipline priest's healing showed as up to seven times the raid's damage taken.
+- Carrion Swarm (Anetheron) and Shadow of Death (Teron) are found by the boss's and the debuff's name, since Forever's
+  Hyjal has its own ids.
+- **Play by ability** counts poisons and bleeds that are only ticks in the log (Deadly Poison) as ticks on
+  both sides, and a spell you cast but the sim never used is compared on casts.
+- **Starting rage from the log.** The sim started every warrior with 50 rage. Now it gets the rage you had at
+  the pull, from the log's rage graph: the last reading in the 5 seconds before the pull, otherwise 0, because rage
+  decays out of combat without being logged. In dungeons it ranges from 0 to 70; on a 36-second
+  pull, 50 rage is worth about 5 % DPS in the sim.
+- **Death Wish** is logged in Forever as a debuff on the warrior. It's now read from there, so its uptime and
+  length in the cooldown timeline are included.
+- **Deep Wound** has no casts in the log, but one per crit in the sim. Play by ability now compares
+  the log's hits with the sim's ticks instead of showing 0 casts.
+- The finding about a missing stone or oil on the off hand no longer comes up with a two-hander, a
+  shield or a held-in-off-hand item. The findings' titles keep spell names ("Low Bloodthirst cast
+  efficiency", "No main-hand stone or oil").
+- The finding about hit over the cap no longer says the white swings use it when you don't dual wield;
+  in Forever a two-hander's white swings have the same cap as special attacks.
+- Raid debuffs that don't exist in Forever (Misery, Mangle, Expose Weakness) are removed from
+  the raid check, and texts about drums, Bloodlust and gems are gone.
+- **Docs, changelog and release notes are in English** from this version on. The doc files got English names
+  (`docs/architecture.md`, `docs/operations.md`, `docs/new-spec.md`, `docs/sim-accuracy.md`,
+  `docs/developer-tools.md`, `docs/images/`), and the Windows package's update file is now "Update Parse Mirror".
+
+### Fixed (pre-release review)
+
+- **Rankings and parses for Forever characters.** Warcraft Logs' v2 API doesn't find Forever characters by name and
+  server (two-part names, "Normal"/"PvP" servers), so every parse lookup came back empty. Characters are now found by
+  their ID from the report they were ranked in, with the name lookup as a fallback.
+- **Might of Stormwind** is simmed like Warchief's Blessing (15 % attack speed and spell haste, 300 health, 10 mp5),
+  and a world buff that shows under two spell IDs counts once, at its best uptime.
+- **The raid check's hit column** works again on Forever: hit from gear rating, talents and weapon skill against the
+  cap for the boss.
+- **Flasks and elixirs in the raid check:** "Elixirs, no flask" replaces TBC's battle and guardian elixir pair, since
+  Forever lets a flask and elixirs stack.
+- **Bloodlust** columns and texts only show when a log has them; Forever has none (and no drums: the drum
+  column, finding and consume are gone).
+- **Cat Form and Moonkin Form uptimes** are gone: a form taken before the pull isn't in Forever logs, so cats and
+  moonkins showed 0 %.
+- **Buffs and totems are raid-wide.** In WoW Forever every buff and totem reaches the whole raid (only a shadow
+  priest's Dark Inspiration and Tremor Totem stay in the party), so nothing works out parties any more:
+  - The sims assume the usual totems from any shaman in the raid: Strength of Earth and Grace of Air for physical
+    DPS, Mana Spring for those who use mana. Windfury Totem is still found from its hits. It shares the air slot
+    with Grace of Air, so with Windfury's hits and only one shaman, Grace of Air isn't assumed.
+  - The whole-raid page's **Parties** panel is replaced by **Raid buffs**: each raid buff's coverage per kill, the
+    share of the players it helps that had it, times the share of the kill. It sits next to the boss debuffs.
+  - One player's **Your raid setup** shows their own uptime of the raid buffs that raise their damage instead of
+    their party.
+  - TBC's party mana from a shadow priest's Vampiric Touch is gone from the sims.
+- **Tanks compared with their own kill:** until ranked raids give peers, a tank is compared with the other tanks of
+  the same spec in the same kill ("Your own kill"), as healers are.
+- **Damage taken while tanking** on the tank sim tab divided by the share of the boss's melee damage, which gave every
+  tank in a kill the same number. It now divides by the share of the boss's swings.
+- **Play by ability's findings** for melee, procs and Windfury Totem no longer say "if you spent that time on
+  something else"; those hits follow your time on the boss.
+- **Page polish:**
+  - The supported specs on the front page are grouped by class.
+  - Play by ability's findings say how much of the gap the reason explains ("about 50 DPS of those 71").
+  - A group of one shows its value instead of a "143–143%" range.
+  - The gear what-if is named after the player when the group isn't the top 10 ("Woyyer Iol's gear", not "Rank 1").
+  - The luck line only says "as you'd expect for the best parses" against the top 10.
+  - A neck with Forever's +5 Strength shows "+5 Strength" instead of the bracer enchant's name.
+  - Healer and tank pages without peers drop the "/ 0" columns, "0 of 0 peers" and "nothing stands out against
+    the peers".
+  - The tank stance finding names your own class's stance, form or aura.
+  - The top bar stays on one row with the tank page's eight tabs.
+  - The progress page says why it's empty while Warcraft Logs hasn't ranked WoW Forever.
+  - The raid page's consumables hint no longer asks for TBC's battle and guardian elixir pair.
+- A link opened from the search box no longer blocks on a failed report lookup, the comparison picker resets when you
+  switch fights, your own name is no longer among "Other logs", and the expertise row shows the boss's dodge for its
+  level.
+- **From testing on the first Hyjal Summit, Barrow Deeps and Onyxia kills:**
+  - Fresh kills are ranked before Warcraft Logs works out their percentiles, and showed as parse 0. They now show
+    no parse yet: the raid page leaves them out of the median, the progress page says how many kills wait for one,
+    and "Same gear, a step ahead" says why it has no group.
+  - A death is shown: the raid page marks the kill "died at 1:37" (and doesn't pick it as the kill to start with),
+    and the analysis says that DPS, idle time and Execution count the time you were dead.
+  - Healers got no peers while the percentiles aren't worked out, since peers are picked from healers who parse
+    well. Healers with enough kills waiting for a parse are now taken unchecked, after the checked ones, and the
+    page says so.
+  - A healer's casts before a tank death read "Nature's Swiftness → undefined" for casts without a target; they now
+    show just the spell.
+  - The tank page no longer suggests gems (Forever has no sockets).
+  - Well of Sorrow's Power Overwhelming keeps a caster's mana full for about a minute at a time. The sim didn't have it
+    and ran out of mana, so casters there read up to 126 % of the sim; the mana it paid for now goes to the sim as
+    MP5 (a Frost Mage's sim went from 507 to 741 DPS). It also stacks every 3 s while you stand in it, each stack
+    3 % attack speed and spell haste: a Retribution paladin's swing went from 3.6 s to 1.7 s at about 38 stacks.
+    The sim gets the haste at its average over the kill, melee players included, and the top Retribution Paladins
+    there now do 98–123 % of their sim instead of 115–135 %.
+  - Food was never simmed: Forever's foods share one Well Fed aura per stat, which isn't the spell the sim lists.
+    The sim now gets the strongest food behind the aura, shown as "Well Fed, simmed as Lobster Stew".
+  - A mage who downranked Fireball was taken to use Magic Candle or Brimstone (they cast Fireball ranks 1 and 2),
+    and the sim failed on it.
+  - A rate limit on parses no longer fails the raid and whole-raid pages: they show everything from the log and say
+    the parses are left out.
+  - When Warcraft Logs can't be asked for the top players (a rate limit), the comparison note says so instead of
+    "no rankings for this boss yet".
+- **From testing the tank pages on the raids:**
+  - Bears often read as out of bear form, and paladins as without Righteous Fury, so their threat was counted
+    without it (a bear peer at 394 threat per second instead of 848). Warcraft Logs misses some bear form
+    applybuffs, and writes a removebuff for Righteous Fury at a death though the buff stays. A bear's form now comes
+    from the pull itself (its first form event, else casting Lacerate, Maul or the like), and Righteous Fury
+    removebuffs at a death don't count.
+  - The tank sim's damage taken compares the log per second the boss swung at you. Bosses that stop to cast or move
+    read at a quarter of the sim before (Kathris swings about a third of the kill); now they're close to it.
+  - On fights with several bosses (Time-Lost Battalion, the councils) the tank sim's boss swings like the one you
+    tanked, not whichever boss hit any tank most, and no longer mixes several bosses' swings.
+  - Broodweaver Arrax counts as Khalith the Dreadspinner's boss (three fifths of the raid's damage and all the tank
+    melee), and Well of Sorrow counts as the boss in reports that type it as an NPC. Khalith's DPS analyses said
+    60 % of the damage went to adds, and the tank pages found no boss.
+  - Bears aren't told to reach 440 defense: they have nothing that pushes crits off the table, so crits are a note,
+    not a fix. Holy Shield is no longer said to stop crushing blows by itself (its +30% block does only with enough
+    avoidance).
+  - The opener reads "well above the peers" when it is, not "on par".
+  - Execution and the sim count all your damage, adds included, as Warcraft Logs ranks it. Before, only boss damage
+    went against the sim. When adds took 15 % or more, a note says the sim has one target, so cleave and AoE on them
+    can put you over it (a Fire Mage on Elder Minderel: 128 % of the sim, the top 10 124-140 %).
+- **From testing every DPS spec against the rankings (40 analyses with all their sims, on every ranked boss):**
+  - A page of rankings with an anonymous player on it no longer fails: their row has no server, and reading it
+    threw, so the top 10 (Arcane Mages on Sylvestris and Stormwraith) or the "same gear" group fell back or failed.
+  - "Same gear, a step ahead" finds its band in today's rankings with today's percentile. Warcraft Logs locks a
+    kill's percentile in when it's ranked, out of the parses there were then (rank 137 of 1,323 for a Bandalar kill
+    that is rank 351 of 3,717 a week later), so the band landed among better players than meant. The item level
+    window starts at ±1 (Forever's raid gear spans 57-63) and widens only for want of players.
+  - Gear WoWSims doesn't have yet is left out of a player's sim, as before, and a weapon (a hunter's ranged one) or two
+    items or more now keep that player out of the group's medians, sim scale, gap tiles, Play by ability and luck,
+    with a note saying who and why. A Fury warrior in Deathbringer was simmed with no main hand, at 244 % execution,
+    and a hunter with a Hyjal bow at 0 DPS. Your own missing gear is a warning, and the gear what-if takes the best
+    player whose gear the sim has.
+  - Blessing of Wisdom and Mana Tide Totem are in the sim when you had them. WoW Forever logs both only as mana every
+    few seconds, never as a buff, so they were never found: a Frost Mage on Khalith simmed 18 % higher with them.
+  - Arcane Intellect, Fortitude, Mark of the Wild, Divine Spirit, Shadow Protection and the blessings are read from
+    the whole log. WoW Forever's log takes them off at each death but almost never logs them going back on, so after a
+    player's first death of the night Warcraft Logs shows them without these buffs: 18 of 20 players in a top Fire
+    Mage's raid, and nine of the top ten Fury warriors on Gharalis. A removal with no apply logged before it now means
+    the buff was up. Sims had none of them for most players, you and the top players alike, and the raid and guild
+    pages showed them at 0 %. With them, the top players do 90–93 % of their sim (the scale `k`) instead of about
+    100 % for Fury and Feral, which was the missing buffs hiding the usual loss to the fight.
+  - When fewer than ten parses of your spec are ranked on a boss, the group says how many.
+  - Arcane Intellect, Fortitude, Mark of the Wild, Divine Spirit and Shadow Protection count as up all fight when a
+    mage, priest or druid is in the kill, and the blessings as one per paladin: Kings, then Might for physical
+    players and tanks or Wisdom for casters and healers; hunters get Kings, Wisdom, then Might, and Enhancement,
+    Retribution and Feral Kings, Might, then Wisdom. WoW Forever has no
+    Blessing of Salvation, so it's gone from the sim's buffs too. WoW Forever's log loses them too often to go by. The raid and guild pages
+    mark them "assumed"; boss debuffs are still read from the log.
+  - The guild page's "Weapon oils & stones" showed question marks: the log gives a stone or oil only as a weapon
+    enchant, with no icon. The icons come from WoWSims' item data now, as do those of potions the log shows with the
+    placeholder icon "temp" (Major Healing Potion).
+  - Potions drunk before the pull count on the raid and guild pages. Warcraft Logs returns no events between fights,
+    so the drink isn't there, but its buff is in the player's combatant info at the pull: a tank's Greater
+    Stoneshield Potion went from showing on one kill in five to all five.
+  - Demonic Sacrifice was missing from nearly every warlock sim: WoW Forever's log shows its buff only when it ends at
+    a death, so Warcraft Logs' table has it on few kills, and the sim gave the warlock no sacrifice. With the talent,
+    the sim now sacrifices the demon its build does (the Imp for Affliction and Shadow Brand, the Succubus for Fire
+    Brand), and top Affliction warlocks on The Wild King do 91 % of their sim instead of 105 %. A kill where the
+    sacrifice really was missing shows in the DoT ticks: about 13 % smaller than on your other boss fights in the log
+    with the same consumables. That kill gets a finding, "No Demonic Sacrifice", and a "With Demonic Sacrifice"
+    what-if (+121 DPS for an Affliction warlock who forgot it on Bandalar).
+  - A bear off-tanking adds wasn't counted as a tank on the raid and tank pages: Warcraft Logs gives it the cat's
+    "Druid-Feral" icon on such a kill. A Feral-icon druid who took a fifth of the melee and was in bear form longer
+    than in Cat Form now counts (on Bandalar and Old Gloomlurker, a bear took 51 % and 32 % of the raid's melee).
+  - Raid bosses have their creature types, from Wowhead's Forever tooltips: Humanoid, Elemental, Undead, Giant,
+    Beast or Dragonkin per boss. Bonuses against a type (a hunter's Improved Tracking, Mark of the Champion against
+    Gharalis and Kathris) now count.
+  - A Frost mage who casts Frostfire Bolt is simmed with the Frost rotation. The sim's Frostfire rotation is a Fire
+    one with Scorch and Fire Blast and no Ice Barrier, so a Frost mage there lost Frigid Power and ran out of mana:
+    one top player read 160 % of their sim, now 117 %. Frostfire Bolt from a Fire build keeps the Frostfire rotation.
+  - Luck counts DoTs. In WoW Forever DoT ticks crit, in the game and in the sim, but luck only counted direct hits, and
+    the knock-on sim then gave every DoT the crit and hit of those few hits: an Affliction warlock's six Shadow Bolts
+    without a crit read as −118 DPS of luck. Tick crits now count (at the difference between a crit and a normal tick),
+    and so do a DoT's misses against its casts on the boss; that kill reads +12. The sim's crit multiplier for direct
+    hits no longer includes crit ticks (Immolate, Moonfire).
+  - A log with two raids in it (Onyxia, then Hyjal) had parses only for the raid the report is filed under: the raid,
+    guild, progress and healer pages showed the other raid's kills unranked, and "Same gear, a step ahead" failed on
+    them. Parses are now looked up in every raid of the log, and for one kill in that kill's raid.
+  - A rate limit while your own fight was being fetched stopped the whole server (an unhandled promise rejection), and
+    the page said only "Server error (500)". The analysis now fails with Warcraft Logs' message, and a missed catch
+    anywhere is logged instead of stopping the server.
+- **From a sweep of every DPS player in six Forever reports, and every healer and tank in five:**
+  - A tank who took at least 40% of the boss's melee is its main tank, even when adds hit them more often
+    (Landslide's shardlings, Gyth beside Rend); before, they showed as an add tank. A tank nobody hit is an off-tank.
+  - Furious Precision counts as off-hand hit only, as in the sim; a dual-wielding Fury warrior's hit no longer shows
+    10% too high.
+  - Friendly boss NPCs (the Seven in Blackrock Depths) are no longer listed as players.
+  - A character below 41 talent points (a dungeon run while levelling) gets a clear message instead of a level 60 sim;
+    one below 51 gets a warning.
+  - The race lookup asks the US and EU armories when the report's region is unknown, so fewer races are guesses.
+  - The overview's luck line shows misses when they are off, not only crits, and the baseline group's "What it's
+    worth" says there is no group to copy from yet.
+  - The talent split finding, the group's world buffs label and the conjured item names no longer use TBC-era wording.
+
+### Removed
+
+- The TBC Anniversary profile, its data, the other specs' modules (they come back one at a time),
+  the Classic Armory lookup and the TBC tests.
+
+### Known
+
+- Time-Lost Battalion, Sylvestris and Stormwraith (bosses of mixed types) and the Council of Thorns have no creature
+  type in the sim, so bonuses against a type (Improved Tracking, Spearing Strike, Mark of the Champion) don't count
+  there.
+- Hunters do 79–89 % of their sim: the turret loses no Auto Shots to moving, and the top Beast Mastery hunters cast
+  Multi-Shot where the sim prefers Aimed Shot.
+- WoWSims' mages regain far less mana while casting than the log shows (about 36 mana/s unaccounted for on a Frost
+  Mage), so mage sims can run out of mana that the player didn't.
+- A boss nobody has a ranked kill on yet is compared with other logs of it or with your own sim.
+- Destruction warlocks' Incinerate and Conflagrate hit about 1.2 times harder in the game than in WoWSims, with the
+  same setup, so their Execution against their own sim reads high (see [docs/forever.md](docs/forever.md)).
+
+## v0.4.0 (4 November 2026) · Windows package
+
+Collects everything since v0.3.8: how certain the numbers are, Play split per ability, and gaps in the rotation
+everyone had, kept apart from the ones only you had. The README has new pictures.
+
+### New
+
+- **Uncertainty on the sim numbers.** What-ifs now show e.g. "+120 DPS · ±25": the 95 % interval from
+  the sim's own randomness. Every sim uses the same seed, so two sims can be subtracted from each other
+  iteration by iteration, and most of the noise cancels. The tiles under "Where the DPS difference
+  comes from" (Gear & buffs, Kill time, Play, Luck) also get a ± from what's measured with noise:
+  the sims' own noise (paired iteration by iteration for the whole group's average) and the noise in
+  the luck numbers. Who is in the top 10 doesn't count: they're the comparison, not a sample. On
+  a warlock kill Play became ±17 and Gear ±10. A what-if or tile within its ± is grey.
+- **"Chance alone" under luck:** how much crits and misses alone typically move DPS on a kill like
+  yours (95 % of kills fall within it).
+- **Play by ability** on the Sim tab, under "Where the DPS difference comes from": Play split per ability. At the top three
+  tiles: Play against the group with ±, and your casts and your damage per cast overall as a share of the sim.
+  For each ability (with icon) two small plots: your casts and your damage per cast as a share of the sim of
+  your setup (100 % = like the sim, luck subtracted) as a dot, the group's average as a ring and
+  their lowest to highest as a band, so you can see what's normal. The last column is
+  what the difference is worth in DPS, with the same sign as the tile (+ = the group got more out of it);
+  the rows and "Other" (the smaller abilities, named) add up to the Play tile. Red where
+  the group got at least 1 % of your DPS more, green where you did. Luck is the ability's own crits, misses and resists plus its share
+  (by damage) of luck from knock-on effects and procs, e.g. Flameshadow. When the Play difference is outside
+  the noise, and one ability costs at least 3 % of your DPS, it's at the top and in Fix first, e.g.
   "Bloodthirst: 120 DPS behind the top 10".
-- **Huller alle havde, og huller kun du havde.** Hvert hul mellem casts på Rotation-fanen er nu
-  rødt, hvis de fleste i gruppen ikke havde et hul samme sted, og gråt, hvis mindst halvdelen havde
-  (en mekanik eller bevægelse). Tooltip'en siger fx "Shared: 8 of 10 had a gap here" eller "Only
-  you", med bossens liv før og efter hullet. "Samme sted" er samme bosliv (±2 %), fordi faser og de
-  fleste mekanikker sker ved samme liv, ikke samme sekund, eller samme tid (±2 s) for mekanikker på
-  et ur (Supremus' faseskift, Air Burst). Gruppens egne huller afgør, hvilken af de to der bruges:
-  den, der lægger flest af deres huller sammen, så valget ikke læner sig mod at undskylde dine.
-  Bossens liv læses fra spillerens egne hits, så der er ingen ekstra kald. Bosser matches på
-  NPC-ID, ikke navn, så en kinesisk eller koreansk log lægges sammen med resten (på Reliquary blev
-  overgangene mellem essences ellers "kun dig").
-- **Undgåelig tomgang:** et nyt tal ved tidslinjen, tiden i huller kun du (eller få) havde. For
-  casters også hvad det kostede: de sekunder ved din DPS, mens du caster. Melee og hunters slår
-  videre i et hul, så der står kun sekunder.
+- **Gaps everyone had, and gaps only you had.** Each gap between casts on the Rotation tab is now
+  red if most of the group didn't have a gap in the same place, and grey if at least half did
+  (a mechanic or movement). The tooltip says e.g. "Shared: 8 of 10 had a gap here" or "Only
+  you", with the boss's health before and after the gap. "The same place" is the same boss health (±2 %), because phases and
+  most mechanics happen at the same health, not the same second, or the same time (±2 s) for mechanics on
+  a clock (Supremus' phase change, Air Burst). The group's own gaps decide which of the two is used:
+  the one that lines up most of their gaps, so the choice doesn't lean towards excusing yours.
+  The boss's health is read from the player's own hits, so there are no extra calls. Bosses are matched by
+  NPC ID, not name, so a Chinese or Korean log lines up with the rest (on Reliquary the
+  transitions between essences were otherwise "only you").
+- **Avoidable idle:** a new number by the timeline, the time in gaps only you (or few) had. For
+  casters also what it cost: those seconds at your DPS while you cast. Melee and hunters keep swinging
+  in a gap, so only seconds are shown.
 
-### Ændret
+### Changed
 
-- **"Time not casting"** (casters) bruger nu den undgåelige tid i stedet for al tomgang, så det
-  ikke giver dig skylden for mekanikker. Det kommer, når din undgåelige tid er mindst 2 % af kampen
-  over gruppens median (de har også nogle huller alene), og nævner dine længste huller, som de
-  fleste ikke havde. De delte huller står i en linje for sig.
-- **Fix first** viser kun consumes-what-if'en, når gevinsten er over 2 standardfejl og over
-  0,5 % (før: over 1 %).
+- **"Time not casting"** (casters) now uses the avoidable time instead of all idle, so it
+  doesn't blame you for mechanics. It comes up when your avoidable time is at least 2 % of the fight
+  over the group's median (they also have some gaps alone), and names your longest gaps that most
+  didn't have. The shared gaps are on a line of their own.
+- **Fix first** only shows the consumes what-if when the gain is over 2 standard errors and over
+  0.5 % (before: over 1 %).
 
-### Rettet
+### Fixed
 
-- **Abilities med kun DoT-ticks** (Curse of Doom, Curse of Agony) blev smidt væk fra loggens
-  skade, fordi de ingen direkte hits har. I Play by ability så det ud, som om de ikke gjorde skade,
-  mens simmen fik 90-220 DPS af dem. Nu tæller deres skade.
-- **Destruction-warlocks' sim castede Immolate,** som top-spillere med Shadow Bolt ikke gør. Nu
-  caster simmen den kun, hvis spilleren gjorde (som for Affliction). Fire-warlocks beholder den.
-- **Fury-simmens execute-fase** spiller nu som top-spillerne: Execute på hvert GCD i stedet for
-  Bloodthirst og Whirlwind, og Heroic Strike bliver ved. WoWSims' APL holdt Bloodthirst og
-  Whirlwind først og stoppede Heroic Strike under 20 %, mens alle top 10 på Rage Winterchill
-  castede Execute 22-41 gange i minuttet i execute-fasen og næsten aldrig Bloodthirst eller
-  Whirlwind. Simmen giver det cirka 1 % mindre DPS end sin egen rækkefølge; til gengæld passer
-  Play by ability nu (Bloodthirst 82 % og Execute 105 % af simmens casts mod 71 % og 145 % før).
-- **Arcane Mage: potion og trinkets sammen med Arcane Power.** Simmen brugte Destruction Potion og
-  on-use trinkets ved 10 s, mens Arcane Power kom, når spilleren brugte den (ofte 20-30 s).
-  Spillerne lægger dem sammen, så deres Arcane Blasts under Arcane Power var op til 26 % større end
-  simmens. Nu venter simmen med potion og trinkets til første gang spilleren brugte Arcane Power
-  eller Destruction Potion. Top 10's skade pr. Arcane Blast på Rage Winterchill gik fra 104 % til
-  103 % af deres sims, og spredningen mellem spillerne blev mindre.
-- **Adept's Elixir i oversatte logs.** Buffen hedder "Spellpower Elixir" i logs fra ikke-engelske
-  klienter og blev ikke genkendt, så simmen manglede 24 spell power. Den findes nu på buffens ID.
+- **Abilities with only DoT ticks** (Curse of Doom, Curse of Agony) were dropped from the log's
+  damage, because they have no direct hits. In Play by ability it looked as if they did no damage,
+  while the sim got 90-220 DPS from them. Now their damage counts.
+- **Destruction warlocks' sim cast Immolate,** which top players with Shadow Bolt don't. Now
+  the sim only casts it if the player did (as for Affliction). Fire warlocks keep it.
+- **The Fury sim's execute phase** now plays like the top players: Execute on every GCD instead of
+  Bloodthirst and Whirlwind, and Heroic Strike continues. WoWSims' APL kept Bloodthirst and
+  Whirlwind first and stopped Heroic Strike under 20 %, while all of the top 10 on Rage Winterchill
+  cast Execute 22-41 times a minute in the execute phase and almost never Bloodthirst or
+  Whirlwind. The sim gives that about 1 % less DPS than its own order; in return
+  Play by ability now fits (Bloodthirst 82 % and Execute 105 % of the sim's casts against 71 % and 145 % before).
+- **Arcane Mage: potion and trinkets together with Arcane Power.** The sim used Destruction Potion and
+  on-use trinkets at 10 s, while Arcane Power came when the player used it (often 20-30 s).
+  The players stack them, so their Arcane Blasts under Arcane Power were up to 26 % bigger than
+  the sim's. Now the sim waits with potion and trinkets until the first time the player used Arcane Power
+  or Destruction Potion. The top 10's damage per Arcane Blast on Rage Winterchill went from 104 % to
+  103 % of their sims, and the spread between the players got smaller.
+- **Adept's Elixir in translated logs.** The buff is called "Spellpower Elixir" in logs from non-English
+  clients and wasn't recognized, so the sim was missing 24 spell power. It's now found by the buff's ID.
 
-Gemte resultater får ± på flisene, men ikke på what-ifs, og ingen Play by ability, til simmen
-køres igen.
+Saved results get ± on the tiles, but not on what-ifs, and no Play by ability, until the sim
+is run again.
 
-## v0.3.8 (4. november 2026)
+## v0.3.8 (4 November 2026)
 
-### Rettet
+### Fixed
 
-- **Held regnede med skade på adds.** Crits, misses og resists blev talt på alle mål, men Play og
-  "Execution, luck removed" regner kun skade på bossen. Adds har lavere level og misser, resister
-  og critter anderledes end bossen, så kampe med mange adds (fx Shade of Akama) gav et
-  skævt held. Nu tæller held kun slagene på bossen.
-- **Execute-fasen** var din for alle: top-spillernes egne sims brugte, hvornår din boss kom under
-  20 %. Nu simmes hver spiller med sin egen kill, og kun simmen på din kill-tid bruger din.
-  Påvirker warriors' execution og "Kill time".
-- **Dødsfald efter lang tid under 50 %** blev regnet som hurtige, hvis spilleren var under 50 % i
-  alle de 8 sekunder, der kigges på. Nu tæller de som dødsfald med tid til at redde, så tank-healere
-  får fundet for en tank, der døde sådan.
-- **Hit-tjekket på raid-siden** gav Elemental-shamans Totem of Wrath to gange, så nogen under
-  hit-cappet ikke blev vist.
-- **Sim-noten for warriors** sagde, at Recklessness ikke gør hvide slag til crits i simmen. Det gør
-  den, siden vores WoWSims-rettelse.
-- **Cast efficiency** brugte faste cooldowns. Nu tæller talenter, der gør dem kortere: Improved
-  Whirlwind, Improved Mortal Strike, Improved Judgement og Improved Mind Blast. Før nåede en Fury med
-  Improved Whirlwind let 100 %, så gode og mindre gode spillere stod ens.
-- **Improved Shadow Bolt-andelen** af en warlocks hits blev opgivet, hvis alle crits (ofte få på et
-  kort kill) havde den. Så brugte simmen debuffens lavere tids-uptime. Nu afgør de almindelige hits.
-- **Held for crits uden normale hits i loggen** (eller omvendt) regnede alle crits som dobbelt
-  skade. Nu bruges simmens crit-bonus for den spell, så spells tæller 1,5×.
-- **Proc-held** talte procs, der kommer af crits, med to gange: simmen med spillerens crits gav
-  allerede flere procs. Proc-uptimen sammenlignes nu med den sim.
-- **Party ud fra drums** kendte ikke Drums of Speed og Drums of Restoration på DPS-siden (raid-siden
-  gjorde).
-- **Tank-threat** manglede threat fra rage og mana, tanken får (Bloodrage, Primal Fury, Spiritual
-  Attunement...): 5 pr. rage og 0,5 pr. mana, som i WoWSims. Peers' kampe hentes én gang igen for at
-  få dem med.
-- **Maksimalt liv** uden store slag at gå ud fra brugte `10 × stamina + 4000` for alle; cloth-klasser
-  fik cirka 800 for meget. Nu bruges klassens base-liv fra WoWSims.
-- **WoWSims: Improved Mortal Strike** gav ingen kortere cooldown med 1–4 point (en afrunding til 0
-  s). Rettet med en ny WoWSims-rettelse, så simmen er bygget om (`wowsim.wasm.gz`).
+- **Luck counted damage on adds.** Crits, misses and resists were counted on all targets, but Play and
+  "Execution, luck removed" only count damage on the boss. Adds have a lower level and miss, resist
+  and crit differently from the boss, so fights with many adds (e.g. Shade of Akama) gave
+  skewed luck. Now luck only counts the hits on the boss.
+- **The execute phase** was yours for everyone: the top players' own sims used when your boss went under
+  20 %. Now each player is simmed with their own kill, and only the sim at your kill time uses yours.
+  Affects warriors' execution and "Kill time".
+- **Deaths after a long time under 50 %** were counted as fast if the player was under 50 % in
+  all of the 8 seconds looked at. Now they count as deaths with time to save, so tank healers
+  get the finding for a tank who died that way.
+- **The hit check on the raid page** gave Elemental shamans' Totem of Wrath twice, so some under
+  the hit cap weren't shown.
+- **The sim note for warriors** said Recklessness doesn't turn white swings into crits in the sim. It does,
+  since our WoWSims patch.
+- **Cast efficiency** used fixed cooldowns. Now talents that shorten them count: Improved
+  Whirlwind, Improved Mortal Strike, Improved Judgement and Improved Mind Blast. Before, a Fury with
+  Improved Whirlwind easily reached 100 %, so good and less good players looked the same.
+- **The Improved Shadow Bolt share** of a warlock's hits was given up if all crits (often few on a
+  short kill) had it. Then the sim used the debuff's lower time uptime. Now the ordinary hits decide.
+- **Luck for crits without normal hits in the log** (or the other way round) counted every crit as double
+  damage. Now the sim's crit bonus for the spell is used, so spells count 1.5×.
+- **Proc luck** counted procs that come from crits twice: the sim with the player's crits already gave
+  more procs. The proc uptime is now compared with that sim.
+- **Party from drums** didn't know Drums of Speed and Drums of Restoration on the DPS page (the raid page
+  did).
+- **Tank threat** was missing threat from rage and mana the tank gains (Bloodrage, Primal Fury, Spiritual
+  Attunement...): 5 per rage and 0.5 per mana, as in WoWSims. The peers' fights are fetched once more to
+  include them.
+- **Max health** without big hits to go by used `10 × stamina + 4000` for everyone; cloth classes
+  got about 800 too much. Now the class's base health from WoWSims is used.
+- **WoWSims: Improved Mortal Strike** gave no shorter cooldown with 1–4 points (a rounding to 0
+  s). Fixed with a new WoWSims patch, so the sim is rebuilt (`wowsim.wasm.gz`).
 
-## v0.3.7 (3. november 2026) · Windows-pakke
+## v0.3.7 (3 November 2026) · Windows package
 
-### Forbedret
+### Improved
 
-- **Boss-debuffs simmes med deres rigtige uptime.** Før var en debuff oppe hele kampen, hvis den var
-  oppe mindst 40 % af den, og ellers slet ikke. Nu er den oppe i de tidsrum, loggen viser, så en
-  Curse of the Elements oppe 70 % tæller som 70 %. Huller i raidets debuffs flytter dermed fra Play
-  til Gear & buffs, hvor de hører til. "Top 10 raid buffs" løfter en debuff til top 10's median-uptime,
-  hvis den er højere end din. Det kræver en ny WoWSims-rettelse, så simmen er bygget om
-  (`wowsim.wasm.gz`). Gemte resultater bruger den gamle regel, til kampen hentes igen.
+- **Boss debuffs are simmed with their real uptime.** Before, a debuff was up the whole fight if it was
+  up at least 40 % of it, and otherwise not at all. Now it's up in the time windows the log shows, so a
+  Curse of the Elements up 70 % counts as 70 %. Gaps in the raid's debuffs thereby move from Play
+  to Gear & buffs, where they belong. "Top 10 raid buffs" raises a debuff to the top 10's median uptime
+  if it's higher than yours. It needs a new WoWSims patch, so the sim is rebuilt
+  (`wowsim.wasm.gz`). Saved results use the old rule until the fight is fetched again.
 
-## v0.3.6 (3. november 2026)
+## v0.3.6 (3 November 2026)
 
-### Rettet
+### Fixed
 
-- **Play i "Where the DPS difference comes from"** tog simmens generelle afvigelse med. Ramte
-  simmen fx 3 % for højt for alle, så top-spillere med bedre gear ud til at spille dårligere.
-  Simmens tal skaleres nu med medianen af, hvor meget af deres simmede DPS top-spillerne fik ud af
-  det uden held, så Play og "Execution, luck removed" måler det samme. Gear & buffs og Kill time er
-  skaleret med samme tal, og de fire dele lægger sig stadig præcist sammen. Gemte resultater bruger
-  også den nye opdeling.
+- **Play in "Where the DPS difference comes from"** included the sim's general deviation. If
+  the sim hit e.g. 3 % too high for everyone, top players with better gear seemed to play worse.
+  The sim's numbers are now scaled by the median of how much of their simmed DPS the top players got out of
+  it without luck, so Play and "Execution, luck removed" measure the same thing. Gear & buffs and Kill time are
+  scaled by the same number, and the four parts still add up exactly. Saved results use
+  the new split too.
 
-## v0.3.5 (31. oktober 2026) · Windows-pakke
+## v0.3.5 (31 October 2026) · Windows package
 
-### Rettet
+### Fixed
 
-- **Carrion Swarm på Anetheron** tager 75 % af den healing, en spiller laver, men værktøjet regnede
-  det ikke med, så ramte healere kunne stå som sandbagging. HPS og healing per mana rettes nu for
-  den tid, healeren var ramt, før healer score, healing-fordeling og held-back-tjek. Den viste HPS
-  er stadig den rigtige. Anetheron-kills, der allerede ligger i browseren, hentes igen. Healer-siden
-  skriver, at debuffen ramte, og giver ingen fund om healing per mana på den kamp.
-- **Kampe manglede:** en kampliste, der blev gemt midt i et raid, kunne stå som færdig dagen efter.
-- **Sims, der aldrig blev færdige:** en sim-worker, der gik ned, efterlod siden med en spinner for
-  evigt. Nu får du en fejl, og en side, der forlader en kørsel, holder ikke længere de andre hen.
-- **Forkert healers historik:** skiftede du hurtigt healer, kunne den forriges kills blive vist.
-- **Dødsfald ved fuldt liv** blev set som Feign Death for alle. Nu gælder det kun hunters.
-- **Rate limits** stod som "ingen parses fundet". Nu vises den rigtige besked, også for peers.
-- **Sandbagging-tjek:** healere under 5 % af healingen pustede de andres andel op, og samme kill
-  logget af to personer talte med i healerens sædvanlige andel.
-- **Duplikerede kills** på Progress og i healer score, når to loggede samme kill.
-- **Fejlbeskeder** fra en gammel side kunne dukke op på den nye, og private logs gav en besked om
-  nøglen. En tank-analyse går ikke længere tabt, hvis uploaden til sims fejler, og sims kan startes
-  igen, efter serveren har genstartet.
-- **Links med `fight=last`** åbner nu sidste kamp.
-- **CSV-filer** bruger semikolon og decimalkomma, så de åbner rigtigt i dansk Excel.
-- **Opdatering på Windows** stopper nu, før noget ændres, hvis Parse Mirror kører, virker fra andre
-  drev end C:, og beholder de hentede logs.
+- **Carrion Swarm on Anetheron** takes 75 % of the healing a player does, but the tool didn't account for
+  it, so affected healers could show as sandbagging. HPS and healing per mana are now corrected for
+  the time the healer was affected, before healer score, healing split and the held-back check. The HPS shown
+  is still the real one. Anetheron kills already stored in the browser are fetched again. The healer page
+  says the debuff hit, and gives no findings about healing per mana on that fight.
+- **Fights were missing:** a fight list saved in the middle of a raid could stand as finished the next day.
+- **Sims that never finished:** a sim worker that crashed left the page with a spinner
+  forever. Now you get an error, and a page that leaves a run no longer holds up the others.
+- **Wrong healer's history:** if you switched healer quickly, the previous one's kills could be shown.
+- **Deaths at full health** were seen as Feign Death for everyone. Now that only applies to hunters.
+- **Rate limits** showed as "no parses found". Now the right message is shown, also for peers.
+- **Sandbagging check:** healers under 5 % of the healing inflated the others' share, and the same kill
+  logged by two people counted twice in the healer's usual share.
+- **Duplicated kills** on Progress and in the healer score when two people logged the same kill.
+- **Error messages** from an old page could show up on the new one, and private logs gave a message about
+  the key. A tank analysis is no longer lost if the upload for sims fails, and sims can be started
+  again after the server has restarted.
+- **Links with `fight=last`** now open the last fight.
+- **CSV files** use semicolons and decimal commas, so they open correctly in Danish Excel.
+- **Updating on Windows** now stops before anything changes if Parse Mirror is running, works from drives
+  other than C:, and keeps the fetched logs.
+- **False healers:** a Retribution paladin or Enhancement shaman with only a class icon became a healer
+  from a single heal. Now the talents decide. The same check is used for roles on the raid page.
+- **Tanks** with only a class icon were missing from the tank panel, and Shield Block counted as a defensive cooldown.
+- **Progress** now shows healing parses for healers.
+- **Potions:** Fel Mana and other potions now count, and sims get every conjured item.
+- **Sims:** no comparison players no longer breaks the sim, gems and enchants WoWSims doesn't
+  know are left out, and the notes show which items were left out.
+- **API key:** save or forget now takes effect right away.
+- **Non-English logs:** healer and tank analyses now use the TBC names of spells.
+- **Sims:** a Destruction warlock now gets the demon the log shows, not always an Imp.
+- **Findings:** "over the hit cap" only uses the high bound for dual wield, Arms shows potion names, and
+  without comparison players consumes no longer show as "Different choice".
+- **Gear:** items held in the off hand no longer show "No enchant".
+- **Healers with only a class icon** now count by talents, so a Discipline priest doesn't need to use
+  Pain Suppression to be seen as a healer.
+- **Tank roles:** main and off-tank are now measured the same way for you and peers, from the boss's melee damage.
+- **Small things:** Progress has a fallback icon, and Continue on the landing page opens Progress again.
 
-- **Falske healere:** en Retribution-paladin eller Enhancement-shaman med kun klasseikon blev healer
-  af én enkelt heal. Nu afgør talenterne det. Samme tjek bruges for roller på raid-siden.
-- **Tanks** med kun klasseikon manglede i tank-panelet, og Shield Block talte som defensiv cooldown.
-- **Progress** viser nu healing-parses for healere.
-- **Potions:** Fel Mana og andre potions tæller nu med, og sims får alle conjured items.
-- **Sims:** ingen sammenligningsspillere ødelægger ikke længere simmen, gems og enchants, WoWSims ikke
-  kender, udelades, og noterne viser hvilke items der blev udeladt.
-- **API-nøgle:** gem eller glem nu slår igennem med det samme.
-- **Ikke-engelske logs:** healer- og tank-analyser bruger nu TBC-navnene på spells.
-- **Sims:** en Destruction-warlock får nu den demon, loggen viser, ikke altid en Imp.
-- **Fund:** "over hit-cappet" bruger kun den høje grænse for dual wield, Arms viser potion-navne, og
-  uden sammenligningsspillere står consumes ikke længere som "Different choice".
-- **Gear:** ting holdt i off-hand står ikke længere med "No enchant".
-- **Healere med kun klasseikon** tæller nu ud fra talenter, så en Discipline-priest ikke skal bruge
-  Pain Suppression for at blive set som healer.
-- **Tank-roller:** main og off-tank måles nu ens for dig og peers, ud fra bossens melee-skade.
-- **Småt:** Progress har reserve-ikon, og Continue på forsiden åbner Progress igen.
+### Improved
 
-### Forbedret
-
-- **Hurtigere healer-analyser:** reaktion og saves slår nu heals op pr. spiller i stedet for at
-  gennemgå alle heals for hvert fald i liv, og 4-ugers scoren regnes ikke om ved hver tegning.
-- **Mindre hukommelse og diskplads:** siden husker de seneste 20 analyser, og cachen af hentede logs
-  holdes under 2 GB (`WCL_CACHE_MB`).
-- **Tests og CI:** `npm test` tjekker scoring, sandbagging-reglerne, Warcraft Logs-klienten,
-  sim-køen og andre kerneregler, og GitHub kører tests, typecheck og build på hver ændring.
-- **Sim-filer** får ny URL af sig selv ved en ny build, og sim-noter viser udeladte items.
-- **Dev-scripts:** engangs-scripts er flyttet til `scripts/dev/`, og tank-threat kan tjekkes med
+- **Faster healer analyses:** reaction and saves now look up heals per player instead of
+  going through every heal for each drop in health, and the 4-week score isn't recomputed on every render.
+- **Less memory and disk space:** the page remembers the latest 20 analyses, and the cache of fetched logs
+  is kept under 2 GB (`WCL_CACHE_MB`).
+- **Tests and CI:** `npm test` checks scoring, the sandbagging rules, the Warcraft Logs client,
+  the sim queue and other core rules, and GitHub runs tests, typecheck and build on every change.
+- **Sim files** get a new URL by themselves on a new build, and sim notes show items left out.
+- **Dev scripts:** one-off scripts moved to `scripts/dev/`, and tank threat can be checked with
   `npm run check-threat`.
-- **Dokumentation:** spillernavne er fjernet fra `docs/healer-score.md`, og nye indstillinger og
-  kommandoer er beskrevet.
+- **Documentation:** player names are removed from `docs/healer-score.md`, and new settings and
+  commands are described.
 
-### Sikkerhed
+### Security
 
-- Lokale installationer kan kun nås fra pc'en selv, ikke fra resten af netværket (`HOST`).
-- Tank-sims på serveren tjekker nøgle og rapportkoder og har en grænse pr. time, og hele raid-sider
-  og analyser tæller nu mere i grænsen for opslag på serverens nøgle.
+- Local installs can only be reached from the pc itself, not from the rest of the network (`HOST`).
+- Tank sims on the server check the key and report codes and have an hourly limit, and whole raid pages
+  and analyses now count more towards the limit for lookups on the server's key.
 
-## v0.3.4 (30. oktober 2026)
+## v0.3.4 (30 October 2026)
 
-### Rettet
+### Fixed
 
-- **Empty Mug of Direbrew** talte som alkohol under consumables, så de fleste stod som manglende
-  noget. Dire Drunkard er trinkettens on-use. Den vises nu under cooldowns, og uden trinketten er det
-  en forskel i gear. Simmen havde den allerede fra gearet.
-- **Alkohol i consumables:** tabellen over alle spillere samler nu forskellige drikke i én række,
-  som den øverste tabel.
+- **Empty Mug of Direbrew** counted as alcohol under consumables, so most people showed as missing
+  something. Dire Drunkard is the trinket's on-use. It's now shown under cooldowns, and without the trinket it's
+  a difference in gear. The sim already had it from the gear.
+- **Alcohol in consumables:** the table of every player now gathers different drinks in one row,
+  like the top table.
 
-## v0.3.3 (30. oktober 2026)
+## v0.3.3 (30 October 2026)
 
-### Forbedret
+### Improved
 
-- **Skærmbillederne i README'en** er taget igen, så de viser raidets dato, healer score over fire
-  uger og wipes under **Show healers**.
+- **The README screenshots** were taken again, so they show the raid's date, the healer score over four
+  weeks and wipes under **Show healers**.
 
-## v0.3.2 (30. oktober 2026) · Windows-pakke
+## v0.3.2 (30 October 2026) · Windows package
 
-### Forbedret
+### Improved
 
-- **Færre kald til Warcraft Logs**, så nye nøgler med 1.000 kald i timen rækker længere. Flere
-  ting hentes nu i ét kald: en DPS-analyse koster cirka 78 kald mod 122 før, og en spillers hele raid
-  46 mod 57. Healer- og tank-sider sparer lidt mindre. Resultaterne er uændrede.
-- **Healer- og tank-data gemmes i browseren** med din egen nøgle, så det ikke koster kald at åbne
-  et kill igen.
-- Nøgle-panelet nævner nu grænsen på 1.000 kald for nye nøgler.
-- **Versionsnummer** i bunden af siden, så du kan se, hvad du kører.
+- **Fewer calls to Warcraft Logs**, so new keys with 1,000 calls an hour go further. More
+  things are now fetched in one call: a DPS analysis costs about 78 calls against 122 before, and a player's whole raid
+  46 against 57. Healer and tank pages save a bit less. The results are unchanged.
+- **Healer and tank data is stored in the browser** with your own key, so opening
+  a kill again costs no calls.
+- The key panel now mentions the limit of 1,000 calls for new keys.
+- **Version number** at the bottom of the page, so you can see what you're running.
 
-## v0.3.1 (30. oktober 2026)
+## v0.3.1 (30 October 2026)
 
-### Nyt
+### New
 
-- **Raidets dato** står i toppen af alle sider: DPS, healer, tank, en spillers raid og hele raidet.
-- **Scrolls på hunter-pets** vises under consumables som "Pet: Scroll of Agility V" og "Pet: Scroll
-  of Strength V" og simmes med. Pets har ingen data ved pullet, så en scroll ses kun, når den bruges,
-  eller petten dør eller sendes væk, mens loggen kører. Derfor antages de brugt: en scroll set på
-  din pet i loggen gælder alle dine kampe ("not seen here" på en boss, hvor den ikke sås), og alle
-  de hunters, du sammenlignes med, regnes for at bruge begge ("9 seen" viser, hvor mange der faktisk
-  sås på bossen). Uden en scroll i din log står der None, men det markeres ikke som manglende.
-- **Healere der holder igen:** ud over ujævne kills tjekkes den enkelte healer nu på kills og wipes
-  på mindst et minut. Se [healer-score.md](docs/healer-score.md#healere-der-holder-igen). Kampen vises
-  under **Show healers** og på healer-siden og tæller ikke med i nogens fire-ugers-score. Tjekket
-  bruges kun på de healere, der kigges på, ikke på referencepuljen.
-- **Show healers** viser wipes på mindst et minut.
-- **Changelog:** denne fil.
+- **The raid's date** is at the top of every page: DPS, healer, tank, a player's raid and the whole raid.
+- **Scrolls on hunter pets** are shown under consumables as "Pet: Scroll of Agility V" and "Pet: Scroll
+  of Strength V" and are simmed. Pets have no data at the pull, so a scroll is only seen when it's used,
+  or the pet dies or is dismissed while the log runs. So they're assumed used: a scroll seen on
+  your pet in the log applies to all your fights ("not seen here" on a boss where it wasn't seen), and all
+  the hunters you're compared with are counted as using both ("9 seen" shows how many were actually
+  seen on the boss). Without a scroll in your log it says None, but it isn't marked as missing.
+- **Healers who hold back:** besides uneven kills, the single healer is now checked on kills and wipes
+  of at least a minute. See [healer-score.md](docs/healer-score.md#healers-who-hold-back). The fight is shown
+  under **Show healers** and on the healer page and doesn't count in anyone's four-week score. The check
+  is only used on the healers being looked at, not on the reference pool.
+- **Show healers** shows wipes of at least a minute.
+- **Changelog:** this file.
 
-### Rettet
+### Fixed
 
-- **Elixir of Major Mageblood** blev ikke fundet, fordi buffen hedder "Greater Versatility" i loggen,
-  så hunters med den stod som manglende guardian elixir. Den findes nu for alle klasser og simmes med.
-- **Healere under 5 % af raidets healing** gav en fejl på healer-siden. Siden åbner nu med en
-  note, og de vises under **Show healers**, men tæller stadig ikke som raidets healere.
+- **Elixir of Major Mageblood** wasn't found, because the buff is called "Greater Versatility" in the log,
+  so hunters with it showed as missing a guardian elixir. It's now found for every class and simmed.
+- **Healers under 5 % of the raid's healing** gave an error on the healer page. The page now opens with a
+  note, and they're shown under **Show healers**, but still don't count as the raid's healers.
 
-## v0.3 (29. oktober 2026) · Windows-pakke
+## v0.3 (29 October 2026) · Windows package
 
-### Nyt
+### New
 
-- **Healer score:** fire vaner (healing pr. mana, overheal efter eget valg, idle mens nogen er lav,
-  reaktionstid) og HPS for situationen, hver som percentil blandt healere af samme spec efter at
-  have taget raidets kontekst ud og rettet for bossen. For det enkelte kill og de sidste fire uger.
-  Referencepuljen har alle 14 bosser i Hyjal og Black Temple.
-- **Ujævn healing-fordeling:** kills, der er skævere end 95 % af puljens på bossen, markeres og
-  tæller ikke med i scoren. Visningen **Healing split** under **Show healers**.
-- **Windows-pakke:** to filer, Start og Opdater, der klarer Node.js, nøgle, installation og
-  opdatering.
+- **Healer score:** four habits (healing per mana, overheal by own choice, idle while someone is low,
+  reaction time) and HPS for the situation, each as a percentile among healers of the same spec after
+  taking out the raid's context and correcting for the boss. For the single kill and the last four weeks.
+  The reference pool has all 14 bosses in Hyjal and Black Temple.
+- **Uneven healing distribution:** kills more skewed than 95 % of the pool's on the boss are marked and
+  don't count in the score. The **Healing split** view under **Show healers**.
+- **Windows package:** two files, Start and Update, that handle Node.js, key, install and
+  updates.
 
-### Forbedret
+### Improved
 
-- **Healer- og tank-sider kører i browseren** med din egen nøgle, så de er meget hurtigere på
-  hjemmesiden. DPS-siderne bliver på serveren.
-- Kills til fire-ugers-scoren hentes i browseren, og fight-lister holdes i hukommelsen på serveren.
-- Simmen bruger WoWSims' standard-reaktionstid: 5 gange hurtigere for rogues og 2,7 for hunters.
-- Sunder Armor regnes med, indtil raidets Expose Armor kommer på efter 10 s.
+- **Healer and tank pages run in the browser** with your own key, so they're much faster on
+  the website. The DPS pages stay on the server.
+- Kills for the four-week score are fetched in the browser, and fight lists are kept in memory on the server.
+- The sim uses WoWSims' default reaction time: 5 times faster for rogues and 2.7 for hunters.
+- Sunder Armor is counted until the raid's Expose Armor goes on after 10 s.
 
-### Rettet
+### Fixed
 
-- "Everyone in this raid" hænger ikke længere ved lange rate limits fra Warcraft Logs.
-- Analyze virker på kills, hvor spilleren tankede eller healede.
-- Tank-EHP læste forkert under Fel Rage på Gurtogg.
-- Curse of Doom-uptime nævnes ikke, når cast-effektiviteten er fuld.
-- Enhancement får ikke længere en Fire Elemental i simmen, hvis spilleren ikke brugte en.
+- "Everyone in this raid" no longer hangs on long rate limits from Warcraft Logs.
+- Analyze works on kills where the player tanked or healed.
+- Tank EHP read wrong under Fel Rage on Gurtogg.
+- Curse of Doom uptime isn't mentioned when the cast efficiency is full.
+- Enhancement no longer gets a Fire Elemental in the sim if the player didn't use one.
 
-## v0.2 (28. oktober 2026)
+## v0.2 (28 October 2026)
 
-### Nyt
+### New
 
-- **Nye specs:** Arms Warrior, Affliction Warlock, Elemental og Enhancement Shaman, Balance og Feral
-  Druid, Retribution Paladin, Combat Rogue samt Beast Mastery, Marksmanship og Survival Hunter.
-- **Healere:** egen analyse mod healere fra velspillede raids.
-- **Tanks:** egen analyse med tank-sims og analyse af opener.
-- **Pets** tæller med: hunterens pet (familie og uptime), warlockens dæmon, Fire Elemental,
-  Shadowfiend og treants, også i "var det held?".
-- **Kun klassen i loggen** ("Shaman", "Druid"): talenterne afgør spec'en.
+- **New specs:** Arms Warrior, Affliction Warlock, Elemental and Enhancement Shaman, Balance and Feral
+  Druid, Retribution Paladin, Combat Rogue, and Beast Mastery, Marksmanship and Survival Hunter.
+- **Healers:** their own analysis against healers from well-played raids.
+- **Tanks:** their own analysis with tank sims and an opener analysis.
+- **Pets** count: the hunter's pet (family and uptime), the warlock's demon, Fire Elemental,
+  Shadowfiend and treants, also in "was it luck?".
+- **Only the class in the log** ("Shaman", "Druid"): the talents decide the spec.
 
-### Forbedret
+### Improved
 
-- Simmen spiller som top-spillerne: seal-twisting, totem-twisting, powershifting, Arms med to sværd
-  eller tohånds-våben, Affliction med Shadow Bolt. Evner og cooldowns, du ikke brugte, simmes ikke.
-- Windfury Totem procer 32 % i Anniversary, ikke 20 % som i WoWSims.
+- The sim plays like the top players: seal twisting, totem twisting, powershifting, Arms with two swords
+  or a two-hander, Affliction with Shadow Bolt. Abilities and cooldowns you didn't use aren't simmed.
+- Windfury Totem procs 32 % in Anniversary, not 20 % as in WoWSims.
 
-### Rettet
+### Fixed
 
-- Dark Iron Smoking Pipe og Direbrew Hops talte både som trinket og consumable, så de gav dobbelt
-  spell damage i simmen.
-- The Battlemaster's trinkets har andre item-ID'er i Anniversary end i WoWSims.
+- Dark Iron Smoking Pipe and Direbrew Hops counted both as a trinket and a consumable, so they gave double
+  spell damage in the sim.
+- The Battlemaster's trinkets have other item IDs in Anniversary than in WoWSims.
 
-## v0.1 (25. oktober 2026)
+## v0.1 (25 October 2026)
 
-Første preview, med Fury Warrior, Destruction Warlock, Arcane Mage og Shadow Priest.
+First preview, with Fury Warrior, Destruction Warlock, Arcane Mage and Shadow Priest.
 
-- Ét kill mod top 10: rotation, cooldowns, consumables, gear og hit, og hvad du skal rette først.
-- Sim-fanen deler forskellen op i gear og buffs, kill-tid, spil og held.
-- "Same gear, a step ahead": spillere med dit gear, der gjorde det lidt bedre.
-- En spillers hele raid og hele raidet: parses, consumables, debuff-uptime, parties og gear check.
+- One kill against the top 10: rotation, cooldowns, consumables, gear and hit, and what to fix first.
+- The Sim tab splits the difference into gear and buffs, kill time, play and luck.
+- "Same gear, a step ahead": players with your gear who did a bit better.
+- A player's whole raid and the whole raid: parses, consumables, debuff uptime, parties and gear check.

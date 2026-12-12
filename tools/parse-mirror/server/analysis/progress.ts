@@ -3,15 +3,17 @@
 import type { ProgressSummary } from '../../shared/types.ts';
 import type { WclClient } from '../wcl/client.ts';
 import { mayHeal } from '../specs/healers.ts';
-import { HEALER_PARSE_SPECS, parsesFor } from './characters.ts';
+import { HEALER_PARSE_SPECS, isPending, parsesFor } from './characters.ts';
+import { reportZones } from '../wcl/forever.ts';
 
 export async function progressSummary(client: WclClient, report: string, source: number): Promise<ProgressSummary> {
   const fights = await client.fights(report);
   const actor = fights.friendlies.find((a) => a.id === source);
   if (!actor) throw new Error(`Player ${source} not found in report ${report}`);
-  const dps = await parsesFor(client, actor.name, actor.server, fights.zone);
+  // Every raid in the log: one can hold Onyxia and Hyjal.
+  const dps = await parsesFor(client, actor.name, actor.server, reportZones(fights), 'dps', report);
   // Healers rank on healing: whichever the character has more kills of.
-  const heals = mayHeal(actor.icon) ? await parsesFor(client, actor.name, actor.server, fights.zone, 'hps') : undefined;
+  const heals = mayHeal(actor.icon) ? await parsesFor(client, actor.name, actor.server, reportZones(fights), 'hps', report) : undefined;
   const healKills = heals?.parses.filter((p) => HEALER_PARSE_SPECS.includes(p.spec)) ?? [];
   const healer = healKills.length > dps.parses.filter((p) => !HEALER_PARSE_SPECS.includes(p.spec)).length;
   const parses = healer ? healKills : dps.parses;
@@ -20,7 +22,8 @@ export async function progressSummary(client: WclClient, report: string, source:
   const byBoss = new Map<number, ProgressSummary['bosses'][number]>();
   // The same kill can be in two reports (two people logging), pulled moments apart; keep one.
   const lastPull = new Map<number, number>();
-  for (const p of [...parses].sort((a, b) => a.startTime - b.startTime)) {
+  // Kills without a percentile yet (fresh rankings) wait until Warcraft Logs has one.
+  for (const p of [...parses].filter((x) => !isPending(x)).sort((a, b) => a.startTime - b.startTime)) {
     if (p.startTime - (lastPull.get(p.encounterID) ?? -Infinity) < 120_000) continue;
     lastPull.set(p.encounterID, p.startTime);
     const boss = byBoss.get(p.encounterID) ?? { encounterId: p.encounterID, name: p.encounterName, kills: [] };
@@ -36,9 +39,13 @@ export async function progressSummary(client: WclClient, report: string, source:
     });
     byBoss.set(p.encounterID, boss);
   }
+  // Kills still waiting for a percentile, one per pull (two reports of the same kill are pulled moments apart).
+  const pending = parses.filter(isPending).sort((a, b) => a.startTime - b.startTime);
+  const pendingKills = pending.filter((p, i) => !pending.slice(0, i).some((q) => q.encounterID === p.encounterID && p.startTime - q.startTime < 120_000)).length;
   return {
     report,
     metric: healer ? 'hps' : 'dps',
+    ...(pendingKills ? { pendingKills } : {}),
     player: { name: actor.name, server: actor.server, region, icon: actor.icon, source },
     bosses: [...byBoss.values()],
   };

@@ -1,7 +1,10 @@
 // A spec module describes everything spec-specific: what to track in the logs,
 // which talent presets to assume, and how to build the WoWSims player.
 import type { PlayerFightRaw } from '../analysis/collect.ts';
-import type { WclGear } from '../wcl/types.ts';
+import type { SimPlayerSetup } from '../sim/request.ts';
+import type { WclClient } from '../wcl/client.ts';
+import type { WclFightsResponse, WclGear } from '../wcl/types.ts';
+import type { PlayerFight } from '../../shared/types.ts';
 
 export interface TalentPreset {
   name: string;
@@ -44,6 +47,11 @@ export interface SpecConfig {
   gcdAbilities: string[];
   /** Channelled spells and their unhasted length in seconds (one cast event, at the start). */
   channels?: Record<string, number>;
+  /**
+   * Channels that log a cast for each tick and none for the channel (WoW Forever's Arcane Missiles), with the most
+   * ticks one channel has: each run of ticks counts as one cast, busy from a tick before the first to the last.
+   */
+  tickedChannels?: Record<string, number>;
   gcdSec: number;
   /** Cooldowns whose usage timing is compared (cast names as in the log). */
   cooldowns: string[];
@@ -63,42 +71,57 @@ export interface SpecConfig {
   outcomeAliases?: Record<string, string>;
   /** Buffs whose uptime is compared (higher is better). */
   uptimes: string[];
+  /**
+   * Auras the log has as debuffs on the player but that act as buffs (WoW Forever logs Death Wish this way);
+   * read from the debuffs table on the player and counted among the buffs.
+   */
+  selfDebuffs?: string[];
   /** Debuffs the player applies to the boss whose uptime is compared. */
   debuffUptimes?: string[];
   /** Abilities top players should use if the fight allows it (e.g. Execute). */
   expectedAbilities: string[];
   /** Damage spell ID of an execute-range ability, used to measure the execute phase from logs. */
   executeSpellId?: number;
-  /**
-   * Which shamans' usual totems to assume (casts before the pull aren't logged): 'party' only ones
-   * proven to be in the player's party; 'raid' any in the raid (warlocks get Totem of Wrath wherever
-   * an Elemental shaman is). Default: the party's, or the raid's when the party can't be worked out.
-   */
-  totems?: 'party' | 'raid';
   /** Measure how long the pet was attacking (one more request per player); WoWSims takes it as pet uptime. */
   petUptime?: boolean;
   /** Rage class: track rage gained from damage taken (standing in boss AoE is a real strategy). */
   rageFromDamageTaken?: boolean;
   /**
+   * A Warcraft Logs resource type (101 rage) to read at the pull, for the sim's starting value: the last
+   * reading in the RESOURCE_LOOKBACK_MS before the pull, else 0 (rage decays out of combat, unlogged).
+   */
+  resourceAtPull?: number;
+  /**
    * Hit chance check: the combatant info's hit rating, rating per 1%, the cap against a raid boss,
    * and talents that add hit (per point).
    */
   hit: {
-    stat: 'hitSpell' | 'hitMelee' | 'hitRanged';
+    /** 'gear': the hit rating on the items and enchants (WoW Forever's combatant info has no hit). */
+    stat: 'hitSpell' | 'hitMelee' | 'hitRanged' | 'gear';
     perPct: number;
+    /** The cap with no bonus weapon skill; with weaponSkill, worked out per weapon (analysis/weaponSkill.ts). */
     capPct: number;
-    talents: { name: string; pctPerPoint: number }[];
+    /** Melee: the cap follows the main hand's weapon skill, and dual wielders' white cap adds 19%. */
+    weaponSkill?: boolean;
+    /** Hit per talent point, or per rank; offHandOnly: only the off-hand weapon's attacks (shown, not added). */
+    talents: { name: string; pctPerPoint?: number; pctByRank?: number[]; offHandOnly?: boolean }[];
     /** Dual wielders: white hits keep gaining from hit up to this (27% against a raid boss), so "over the cap" only counts past it. */
     whiteCapPct?: number;
   };
   /**
-   * Melee specs: show expertise against the boss's dodge (26 points to remove it), with talents that
-   * add expertise (per point). Racial weapon skill is added from the main-hand weapon.
+   * Melee specs: how much of the boss's dodge (6.5% for a level 63 boss) is gone, with talents that take
+   * `perPoint` % of it away per point (Weapon Expertise). Bonus weapon skill is added from the gear.
    */
   expertise?: { talents: { name: string; perPoint: number }[] };
 
   /** Fallback talents when the armory has nothing, picked by closest tree split. */
   talentPresets: TalentPreset[];
+
+  /**
+   * More of the fight summary, read from the log after the rest (a warlock's Demonic Sacrifice, which can take a
+   * request of its own). Merged into the player's fight.
+   */
+  fightExtras?: (ctx: { client: WclClient; report: string; fights: WclFightsResponse; fightId: number; actorName: string; fight: PlayerFight }) => Promise<Partial<PlayerFight>>;
 
   sim: {
     /** Name of the spec field on the WoWSims Player proto, e.g. "dpsWarrior". */
@@ -107,6 +130,11 @@ export interface SpecConfig {
     specOptions: (raw: PlayerFightRaw, talents: string) => unknown;
     /** File in data/wowsims with the APL rotation (may depend on what the player cast). */
     aplFile: string | ((raw: PlayerFightRaw) => string);
+    /**
+     * Extra what-ifs on your own setup (a hunter's full melee weave, a warlock's missing Demonic Sacrifice), shown
+     * with the other scenarios; none when the list is empty. `setup` changes your sim setup.
+     */
+    whatIfs?: (raw: PlayerFightRaw) => { key: string; label: string; description: string; setup: (s: SimPlayerSetup) => SimPlayerSetup }[];
     /** Damage abilities the sim can't model (e.g. a summoned Infernal); left out of execution %. */
     unmodeledDamage?: string[];
     /** Spec-specific notes shown with sim results. */
@@ -117,6 +145,12 @@ export interface SpecConfig {
      * provided them in the log they're left out of the raid environment, so they aren't counted twice.
      */
     selfProvided?: string[];
+    /**
+     * Buffs left out of the raid environment whenever the player cast the spell that gives them, on anyone (buff name ->
+     * cast name): a Balance druid's Innervate, whose buff on them is either their own or Dreamstate's share of one given
+     * away (the sim models both); an Elemental's Mana Tide (cast as Mana Tide Totem), which the rotation drops itself.
+     */
+    selfProvidedIfCast?: Record<string, string>;
     /** What crits and hits feed, for the luck panel's knock-on wording ("rage, Flurry"). */
     knockOn?: string;
     /**
@@ -125,21 +159,39 @@ export interface SpecConfig {
      */
     aplGroups?: { enable?: string[]; disable?: string[] };
     /**
-     * Change the APL's priority list in place, for rotation changes groups can't switch: e.g.
-     * moving an action up so the sim plays like top players. Runs after aplGroups.
+     * APL groups switched on when the player cast a spell (group name -> cast name) and off when they didn't:
+     * the rotation weaves Rend or Sunders only if the player did. Runs before aplGroups.
      */
-    aplEdit?: (priorityList: AplListItem[]) => void;
+    aplGroupsByCast?: Record<string, string>;
+    /**
+     * Change the APL's priority list in place, for rotation changes groups can't switch: e.g.
+     * moving an action up so the sim plays like top players, or a seal the player chose. Runs after aplGroups.
+     */
+    aplEdit?: (priorityList: AplListItem[], player: PlayerUse) => void;
     /**
      * Rotation spells the sim only casts when the player cast them in the log (by cast name): e.g.
-     * Immolate or Siphon Life for warlocks who skip them. The APL's actions for them are switched off.
+     * Immolate or Siphon Life for warlocks who skip them. The APL's actions for them are switched off. With `onSelf`,
+     * only when they cast it on themselves (ownAuras): a druid whose Innervate went to a healer gets none in the sim.
      */
-    onlyIfCast?: { spellId: number; name: string }[];
+    onlyIfCast?: { spellId: number; name: string; onSelf?: boolean }[];
+    /**
+     * Target dummies (empty players) to add to the raid: someone for a spell the player cast on another, e.g. a
+     * Balance druid's Innervate given to a healer, whose Dreamstate share comes back to the druid. They join the
+     * player's party after the player, so the first is raid slot 1.
+     */
+    targetDummies?: (raw: PlayerFightRaw) => number;
     /**
      * APL value variables to set (by variable name, as APL values): from the simmed gear (which
      * branch of a rotation fits the weapons; follows gear swaps in what-ifs) or from what the player
-     * did (`used`: cast names and pet summons; `ownAuras`: see PlayerFightRaw), e.g. "Use Faerie Fire".
+     * did (`used`: cast names and pet summons; `ownAuras`: see PlayerFightRaw; `buffs`: the buffs they had, a seal
+     * cast before the pull among them), e.g. "Use Faerie Fire".
      */
-    aplVariables?: (gear: (WclGear | undefined)[], player: { used: string[]; ownAuras: string[] }) => Record<string, unknown>;
+    aplVariables?: (gear: (WclGear | undefined)[], player: PlayerUse) => Record<string, unknown>;
+    /**
+     * APL groups (by name) whose actions become one cast of the given spell, from what the player did: the aura a
+     * paladin keeps up, the seal it judges for the raid. `null` empties the group.
+     */
+    aplGroupCasts?: (player: PlayerUse) => Record<string, { spellId: number; rank?: number } | null>;
     /**
      * Buffs the sim's rotation always gives the player itself (an Elemental's own totems): left out
      * of the raid environment whoever gave them in the log, because WoWSims would stack the two.
@@ -147,7 +199,8 @@ export interface SpecConfig {
     excludeBuffs?: string[];
     /**
      * Cooldowns the sim uses at the time the player first used them in the log (or never, if they
-     * didn't), instead of the APL's own timing. Bloodlust is always timed from the log.
+     * didn't), instead of the APL's own timing. For situational cooldowns a raid plans around
+     * (Retaliation, Shield Wall), not ones a player should press on cooldown.
      */
     timedCooldowns?: {
       spellId: number;
@@ -156,6 +209,16 @@ export interface SpecConfig {
       keepCondition?: boolean;
       /** A pet summon that shows it was used before the pull (Fire Elemental Totem): then it goes at 0 s. */
       pet?: string;
+      /**
+       * Its aura, up from the pull with no use in the log when it was cast before the pull (Retaliation): then the APL's
+       * own pre-pull cast stays, or it goes at 0 s.
+       */
+      prepullAura?: string;
+      /**
+       * A warrior cooldown the sim's stance can't cast (Retaliation in Defensive Stance) goes with a swap to its stance
+       * and back. Only where the rotation doesn't swap stances around it itself (Arms' stance dance does).
+       */
+      stanceSwap?: boolean;
     }[];
     /**
      * An APL value variable holding when the rotation starts its other cooldowns (potions, on-use
@@ -167,6 +230,13 @@ export interface SpecConfig {
     distanceFromTarget: number;
     defaultRace: { horde: string; alliance: string };
   };
+}
+
+/** What the player did, for the APL hooks: cast names and pet summons, their own auras, and the buffs they had. */
+export interface PlayerUse {
+  used: string[];
+  ownAuras: string[];
+  buffs?: string[];
 }
 
 export const castLabel = (spec: SpecConfig, name: string) => spec.castLabels[name] ?? name;

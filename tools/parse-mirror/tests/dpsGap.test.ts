@@ -27,6 +27,15 @@ test('a sim that reads high for everyone is not play', () => {
   for (const e of rows.filter((r) => r.rank)) assert.ok(Math.abs(gapParts(e, you, k).play) < 1e-9);
 });
 
+test('a player whose sim misses a weapon stays out of the scale', () => {
+  const you = player(undefined, 1400, 1500, 0);
+  const rows = [you, player(1, 1800, 1800, 0), player(2, 1700, 1700, 0), player(3, 1650, 1650, 0)];
+  // Simmed without a main hand: 868 real out of a 356 sim.
+  const partial = { ...player(4, 868, 356, 0), partialSim: true as const };
+  assert.equal(simScale([...rows, partial]), 1);
+  assert.equal(gapNoise([...rows, partial], you).parts.gear.se, gapNoise(rows, you).parts.gear.se);
+});
+
 test('no top players leaves the sim unscaled', () => {
   assert.equal(simScale([player(undefined, 1400, 1500, 0)]), 1);
 });
@@ -76,8 +85,8 @@ test('a cast that matches the sim is no play, and knock-on and proc luck comes o
   ]);
   const top = withAbilities(player(1, 3000, 2900, 200), [{ name: 'Shadow Bolt', realDps: 3000, simDps: 2900, casts: 60, simCasts: 60, luckDps: 200 }]);
   const rows = [you, top];
-  const k = simScale(rows);
-  assert.ok(k < 1);
+  // One player is too few to scale the sim by (simScale gives 1); a scale below 1 shows casts don't use it.
+  const k = 0.95;
   const t = playByAbility(rows, you, k)!;
   const sb = t.rows.find((r) => r.name === 'Shadow Bolt')!;
   const cod = t.rows.find((r) => r.name === 'Curse of Doom')!;
@@ -128,4 +137,11 @@ test('the biggest ability gap says why only when that part matters', () => {
   assert.equal(biggestAbilityGap(t({ castsPart: 20, perCastPart: -1 }), you)?.reason, 'group');
   // Under 3% of your DPS: no finding.
   assert.equal(biggestAbilityGap(t({ gap: 50 }), you), undefined);
+});
+
+test('the sim is only scaled with three players or more', () => {
+  const you = player(undefined, 1000, 1000, 0);
+  const two = [you, player(1, 900, 1000, 0), player(2, 900, 1000, 0)];
+  assert.equal(simScale(two), 1);
+  assert.ok(Math.abs(simScale([...two, player(3, 900, 1000, 0)]) - 0.9) < 1e-9);
 });

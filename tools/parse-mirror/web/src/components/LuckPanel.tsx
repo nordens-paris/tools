@@ -33,7 +33,7 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
         <div>
           <h2>Was it luck?</h2>
           <p className="sub">
-            Your actual crits, {spells ? 'misses, full and partial resists' : 'misses/dodges/parries'} and proc uptimes compared with what the sim expects from your gear, buffs and talents. The sim is re-run as if it had rolled like you, so effects like {knockOn} count too. {G.Noun} averaged {fmtSigned(topLuck, 1)}% from luck, as you'd expect for the best parses.
+            Your actual crits, {spells ? 'misses, full and partial resists' : 'misses/dodges/parries'} and proc uptimes compared with what the sim expects from your gear, buffs and talents. The sim is re-run as if it had rolled like you, so effects like {knockOn} count too.{top.length ? ` ${G.Noun} averaged ${fmtSigned(topLuck, 1)}% from luck${G.short === 'Top 10' && topLuck > 0 ? ", as you'd expect for the best parses" : ''}.` : ''}
           </p>
         </div>
       </div>

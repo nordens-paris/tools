@@ -17,9 +17,9 @@ const client = new WclClient(process.env.WCL_API_KEY!, process.env.WCL_HOST!);
 const cli = process.env.WOWSIMS_CLI!;
 const out = process.argv[2] ?? 'crit-unbiased.json';
 
-// Mostly single-target bosses: Hyjal minus Archimonde, plus Naj'entus and Gurtogg.
-const BOSSES = [50618, 50619, 50620, 50621, 50601, 50605];
-const SAMPLE_FROM = { encounters: [50620, 50601], pages: [3, 10, 20], perPage: 4 };
+// Single-target Hyjal Summit bosses: Old Gloomlurker, Tracker Stillwind, Ancient of Decay, Nythus, The Wild King.
+const BOSSES = [3338, 3343, 3344, 3348, 3349];
+const SAMPLE_FROM = { encounters: [3344, 3349], pages: [3, 10, 20], perPage: 4 };
 const MAX_KILLS_PER_CHAR = Number(process.env.MAX_KILLS ?? 12);
 
 const specName = spec.specName.toLowerCase();
@@ -31,7 +31,7 @@ for (const enc of SAMPLE_FROM.encounters) {
     const step = Math.floor(r.rankings.length / SAMPLE_FROM.perPage) || 1;
     for (let i = 0; i < r.rankings.length && i / step < SAMPLE_FROM.perPage; i += step) {
       const x = r.rankings[i];
-      if (!x.hidden) chars.set(`${x.name}-${x.serverName}`, { name: x.name, server: x.serverName, region: x.regionName });
+      if (!x.hidden && x.serverName && x.regionName) chars.set(`${x.name}-${x.serverName}`, { name: x.name, server: x.serverName, region: x.regionName });
     }
   }
 }

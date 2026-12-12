@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 import { median as med } from '../../../../server/analysis/stats.ts';
 import type { TankAnalysis, TankMetrics, TankTab } from '../../../../shared/types.ts';
-import { abilityIcon, fmt, fmtDate, fmtTime, wclReportUrl, wclUrl } from '../../format.ts';
+import { abilityIcon, fmt, fmtDate, fmtTime, wclUrl } from '../../format.ts';
 import { Findings } from '../Findings.tsx';
 import { Hint } from '../Hint.tsx';
 import { Kpi } from '../SummaryCards.tsx';
@@ -10,13 +10,17 @@ import { RowTable, fmtRow, iconOf, pct, rowTone } from '../healer/HealerTables.t
 import { TankOpener } from './TankOpener.tsx';
 import { TankSim } from './TankSim.tsx';
 
-export const TANK_TABS: TankTab[] = ['Overview', 'Survivability', 'Swings', 'Mitigation', 'Threat', 'Cooldowns', 'Sim', 'Peers'];
+const TANK_TABS: TankTab[] = ['Overview', 'Survivability', 'Swings', 'Mitigation', 'Threat', 'Cooldowns', 'Sim', 'Peers'];
+/** Classes whose tank sim is ported to WoWSims Forever (server/specs/tank-sim.ts); the others get no Sim tab yet. */
+const SIM_CLASSES = new Set(['Warrior', 'Paladin', 'Druid']);
+export const tankTabs = (a: TankAnalysis): TankTab[] => TANK_TABS.filter((t) => t !== 'Sim' || SIM_CLASSES.has(a.you.className));
 
 const ROLE: Record<TankMetrics['role'], string> = { main: 'Main tank', off: 'Off-tank', adds: 'Add tank' };
 const MATCH: Record<TankAnalysis['group']['match'], { label: string; pill: string }> = {
   close: { label: 'Close match', pill: 'ok' },
   loose: { label: 'Looser match', pill: 'acc' },
   role: { label: 'Other role', pill: 'warn' },
+  raid: { label: 'Your own kill', pill: 'warn' },
   none: { label: 'No peers found', pill: 'bad' },
 };
 const k = (v: number) => `${(v / 1000).toFixed(1)}k`;
@@ -52,7 +56,7 @@ function TankHeader({ analysis: a, picker, onRaid }: { analysis: TankAnalysis; p
             Whole raid →
           </button>
         )}
-        <a className="btn" href={wclUrl(a.report, a.fight, you.source).replace('type=damage-done', 'type=damage-taken')} target="_blank" rel="noreferrer">
+        <a className="btn" href={wclUrl(a.report, a.fight, you.source, 'damage-taken')} target="_blank" rel="noreferrer">
           Warcraft Logs ↗
         </a>
       </div>
@@ -174,6 +178,8 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
   const max = Math.max(...rows.map((r) => r.m.survivability.effectiveHealth), 1);
   const g = a.you.gear;
   const st = g?.stats ?? {};
+  // A warrior's Shield Block pushes crits off the boss's table while it's up (TankSpec.coversCrits).
+  const block = a.you.className === 'Warrior' ? a.you.mitigation.find((m) => m.name === 'Shield Block') : undefined;
   const statRows: [string, string, string?][] = [
     ['Stamina', 'sta'],
     ['Armor (items)', 'armor'],
@@ -194,7 +200,7 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
         <div className="panel-head">
           <div>
             <h2>Effective health</h2>
-            <p className="sub">Health ÷ (1 − armor reduction) against a level 73 boss: how much physical damage it takes to kill you from full. Health is measured from big hits (raid buffs and forms included).</p>
+            <p className="sub">Health ÷ (1 − armor reduction) against a level 63 boss: how much physical damage it takes to kill you from full. Health is measured from big hits (raid buffs and forms included).</p>
           </div>
         </div>
         <div className="ov-rows">
@@ -214,7 +220,11 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
           <div className="panel-head">
             <div>
               <h2>Crit immunity</h2>
-              <p className="sub">A boss crits a tank 5.6% of the time unless defense, talents and resilience take it away.</p>
+              <p className="sub">
+                A boss crits a tank 5.6% of the time unless defense and talents take it away (440 defense).
+                {a.you.className === 'Warrior' && ' Shield Block pushes crits off its attack table while it’s up, so a warrior is crit immune with it up and rarely has 440 defense in current gear.'}
+                {a.you.className === 'Druid' && ' A bear has nothing that pushes crits off the table and can’t reach 440 defense in current gear, so it takes some crits; armor and health carry it through them.'}
+              </p>
             </div>
           </div>
           {g ? (
@@ -226,19 +236,25 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
                 </tr>
                 <tr>
                   <td>Less chance to be crit</td>
-                  <td className={`num mono ${g.critImmune ? 'tone-good' : 'tone-bad'}`}>{g.critReduction.toFixed(2)}% of 5.6%</td>
+                  <td className={`num mono ${g.critImmune ? 'tone-good' : a.you.className === 'Paladin' ? 'tone-bad' : ''}`}>{g.critReduction.toFixed(2)}% of 5.6%</td>
                 </tr>
                 <tr>
                   <td>Crits taken on this kill</td>
                   <td className={`num mono ${a.you.swings.crit ? 'tone-bad' : ''}`}>{a.you.swings.crit}</td>
                 </tr>
+                {block?.critsUncovered !== undefined && (
+                  <tr>
+                    <td>… while Shield Block was down</td>
+                    <td className={`num mono ${block.critsUncovered ? 'tone-bad' : ''}`}>{block.critsUncovered}</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           ) : (
             <p className="muted">No gear in the log for this kill.</p>
           )}
           <div className="muted small">
-            {a.you.className === 'Druid' ? 'Bears get 3% from Survival of the Fittest; the rest comes from defense and resilience.' : 'Warriors and paladins need 490 defense (Anticipation gives 20).'}
+            {a.you.className === 'Druid' ? 'Bears can only get there from defense on gear.' : a.you.className === 'Warrior' ? 'Anticipation gives 4 defense per rank; Shield Block covers the rest while it’s up.' : 'Paladins need 440 defense (Anticipation gives 4 per rank).'}
           </div>
         </section>
         <section className="panel">
@@ -246,7 +262,7 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
             <div>
               <h2>
                 Gear choices
-                <Hint text="Stats on your items, gems and enchants. Mitigation share = stamina, armor, defense, avoidance and block, out of those plus threat stats (strength, agility, hit, expertise, attack power, spell damage). Bears count agility half each." />
+                <Hint text="Stats on your items and enchants. Mitigation share = stamina, armor, defense, avoidance and block, out of those plus threat stats (strength, agility, hit, expertise, attack power, spell damage). Bears count agility half each." />
               </h2>
               <p className="sub">
                 {g ? `${pct(g.mitigationLean)} of your gear's stat budget is mitigation (peers ${pct(med(a.peers.map((p) => p.gear?.mitigationLean ?? 0)))}).` : ''}
@@ -474,7 +490,7 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
           <div>
             <h2>Threat</h2>
             <p className="sub">
-              Threat per second from your damage and abilities with WoWSims' threat values (stance, form, talents and Righteous Fury included; healing and rage gains aren't counted, as in WoWSims). The first seconds are what the DPS can open on.
+              Threat per second from your damage and abilities with WoWSims' threat values (stance, form, talents and Righteous Fury included; rage and mana gains and your own heals count, as in WoWSims Forever). The first seconds are what the DPS can open on.
             </p>
           </div>
         </div>
@@ -541,7 +557,7 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
           <div className="panel-head">
             <div>
               <h2>Holding {you.tanked}</h2>
-              <p className="sub">Its first swing, and how often it hit players who aren't tanks (mechanics like Fel Rage count here too).</p>
+              <p className="sub">Its first swing, and how often it hit players who aren't tanks (boss mechanics that pick a target count here too).</p>
             </div>
           </div>
           <table className="t">
@@ -680,7 +696,7 @@ function PeerTable({ analysis: a }: { analysis: TankAnalysis }) {
             {a.peers.map((p) => (
               <tr key={`${p.peer.report}:${p.name}`}>
                 <td>
-                  <a className="spell-name" href={`${wclReportUrl(p.peer.report)}?fight=${p.peer.fight}&source=${p.source}&type=damage-taken`} target="_blank" rel="noreferrer">
+                  <a className="spell-name" href={wclUrl(p.peer.report, p.peer.fight, p.source, 'damage-taken')} target="_blank" rel="noreferrer">
                     <img src={iconOf(p.icon)} alt="" />
                     {p.name}
                     <span className="muted small">{p.peer.region}</span>
@@ -688,7 +704,7 @@ function PeerTable({ analysis: a }: { analysis: TankAnalysis }) {
                 </td>
                 <td>
                   <span className="muted small">
-                    {p.peer.raidRanking.guild ?? 'Raid'} · {p.peer.raidRanking.metric} #{p.peer.raidRanking.rank} · {fmtTime(p.durationSec)}
+                    {p.peer.raidRanking ? `${p.peer.raidRanking.guild ?? 'Raid'} · ${p.peer.raidRanking.metric} #${p.peer.raidRanking.rank}` : 'This kill'} · {fmtTime(p.durationSec)}
                   </span>
                 </td>
                 <td className="num mono">{p.peer.raid.tanks}</td>
@@ -715,7 +731,7 @@ export function TankPage({ analysis: a, tab, onTab, onRaid, picker }: { analysis
         <>
           <FixFirst analysis={a} onTab={onTab} />
           <div className="grid-2">
-            <Findings findings={a.findings.map((f) => ({ ...f, area: f.tab }))} warnings={a.warnings} />
+            <Findings findings={a.findings.map((f) => ({ ...f, area: f.tab }))} warnings={a.warnings} alone={!a.peers.length} />
             <PeerMatch analysis={a} onTab={onTab} />
           </div>
           <RowTable title="Compared with peers" subtitle="Gear choices, mitigation, threat and cooldowns: things in your hands." rows={a.judged} peers={a.peers} />
@@ -732,7 +748,7 @@ export function TankPage({ analysis: a, tab, onTab, onRaid, picker }: { analysis
         </>
       )}
       {tab === 'Cooldowns' && <Cooldowns analysis={a} />}
-      {tab === 'Sim' && <TankSim analysis={a} />}
+      {tab === 'Sim' && SIM_CLASSES.has(a.you.className) && <TankSim analysis={a} />}
       {tab === 'Peers' && <PeerTable analysis={a} />}
     </>
   );

@@ -35,9 +35,9 @@ export interface AuraUptime {
   starts?: number[];
   /** Seconds into the fight the aura was up, [from, to] per band (saved results before v0.3.7 have none). */
   bands?: [number, number][];
-  /** Not in the log; a totem from a shaman in the player's party. */
-  fromPartyShaman?: boolean;
-  /** A party shaman's usual totem, assumed up all fight because pre-pull casts aren't logged. */
+  /** Not in the log; a totem from a shaman in the raid (WoW Forever's totems reach the whole raid). */
+  fromShaman?: boolean;
+  /** A shaman's usual totem, assumed up all fight because pre-pull casts aren't logged. */
   assumed?: boolean;
 }
 
@@ -62,30 +62,35 @@ export interface ConsumeUse {
   assumed?: boolean;
 }
 
+// WoW Forever: a flask and any number of elixirs (one per stat group) stack; jujus and Zanza potions on top.
 export type ConsumeCategory =
   | 'Flask'
-  | 'Battle Elixir'
-  | 'Guardian Elixir'
+  | 'Elixir'
+  | 'Juju & Zanza'
   | 'Food'
   | 'Scroll'
   | 'Potion'
   | 'Engineering'
-  | 'Drums'
   | 'Weapon (MH)'
   | 'Weapon (OH)'
+  | 'Poison (MH)'
+  | 'Poison (OH)'
+  | 'World buff'
   | 'Other';
 
 export const CONSUME_CATEGORIES: ConsumeCategory[] = [
   'Flask',
-  'Battle Elixir',
-  'Guardian Elixir',
+  'Elixir',
+  'Juju & Zanza',
   'Food',
   'Scroll',
   'Potion',
   'Engineering',
-  'Drums',
   'Weapon (MH)',
   'Weapon (OH)',
+  'Poison (MH)',
+  'Poison (OH)',
+  'World buff',
   'Other',
 ];
 
@@ -101,7 +106,7 @@ export interface PetSummary {
   name: string;
   /** pet: a hunter's or warlock's own pet; guardian: a temporary summon (Fire Elemental, trinkets...). */
   kind: 'pet' | 'guardian' | 'totem';
-  /** Hunter pets: the WoWSims family worked out from its abilities (Gore -> Ravager). */
+  /** Hunter pets: the WoWSims family worked out from its abilities (Lightning Breath -> WindSerpent). */
   family?: string;
   /** The spell that summoned it ("Summon Imp", "Call Pet", "Inferno"). */
   summon?: string;
@@ -150,15 +155,20 @@ export interface PlayerFight {
   race: string;
   durationSec: number;
   kill: boolean;
+  /** Seconds into the fight the player died, if they did. */
+  diedAtSec?: number;
   totalDamage: number;
   dps: number;
-  /** DPS without damage the sim can't model (e.g. a summoned Infernal). */
+  /** DPS, adds included as Warcraft Logs ranks it, without damage the sim can't model (e.g. a summoned Infernal). */
   simComparableDps: number;
+  /** DPS on the boss alone, for the note on damage that went to adds. */
+  bossDps?: number;
   avgItemLevel: number;
   talentSplit: [number, number, number];
   /** Talent string used for sims, and where it came from. */
   talents: string;
-  talentSource: 'armory' | 'preset';
+  /** 'log': the full tree from the log's combatant info; 'preset': a standard build with the log's split. */
+  talentSource: 'log' | 'preset';
   gear: GearItem[];
   buffs: AuraUptime[];
   casts: AbilityCasts[];
@@ -175,11 +185,14 @@ export interface PlayerFight {
   isbHitPct?: number;
   /** Rage classes: rage per minute from damage taken, and what most of that damage was. */
   rageFromDamageTaken?: { perMinute: number; mainSource?: string };
-  /** DPS of a shadow priest in the player's party (their Vampiric Touch gives the party mana). */
-  partyShadowPriestDps?: number;
-  /** Hit chance from rating, talents and party auras, against the cap for a raid boss. */
-  hit?: { pct: number; capPct: number; fromRating: number; extras: string[] };
-  /** Melee specs: expertise (rating, talents, racial weapon skill) against the boss's dodge. */
+  /** Hit chance from rating and talents, against the cap for a raid boss. */
+  /** whiteCapPct: dual wielders' cap for white hits (the special cap plus 19%). */
+  /**
+   * Hit against this boss's cap. raidCapPct: the cap against a raid boss, set when this boss is lower (a dungeon pull,
+   * level 62): hit is geared for raid bosses, so "over the cap" is measured against that.
+   */
+  hit?: { pct: number; capPct: number; fromRating: number; extras: string[]; whiteCapPct?: number; raidCapPct?: number };
+  /** Melee specs: the boss's dodge taken away by expertise rating and weapon skill, in tenths of a percent (cap: all of it, 6.5% on a raid boss, 6% on a dungeon boss). */
   expertise?: { points: number; capPoints: number; fromRating: number; extras: string[] };
   /** Pets, guardians and totems that did damage, most damage first. */
   pets?: PetSummary[];
@@ -193,6 +206,12 @@ export interface PlayerFight {
   bossDebuffs: AuraUptime[];
   /** Debuffs this player kept on the boss (curses, DoTs), for specs that track them. */
   ownDebuffs: AuraUptime[];
+  /**
+   * A warlock with Demonic Sacrifice: the demon sacrificed and how that's known. log: its buff is in the fight;
+   * assumed: the log doesn't show it, so the sim build's demon; missing: the DoT ticks were `tickPct`% of the
+   * player's usual ones on the report's other boss fights (`comparedFights`), about 1/1.15, so the buff wasn't up.
+   */
+  demonicSacrifice?: { demon: string; buff: string; state: 'log' | 'assumed' | 'missing'; tickPct?: number; comparedFights?: number };
 }
 
 export type Severity = 'high' | 'medium' | 'low' | 'info';
@@ -223,7 +242,17 @@ export interface MetricRow {
 
 /** Who you're compared with, and the words for them used throughout the page. */
 export interface ComparisonGroup {
-  mode: 'top' | 'peers';
+  /**
+   * top: the best ranked parses. peers: same item level, parsed a bit better. reference: other players of the
+   * spec on the boss in this report and pasted ones. baseline: no group, just the sim of your own setup.
+   */
+  mode: 'top' | 'peers' | 'reference' | 'baseline';
+  /** What was asked for; `auto` takes the top 10, else other logs, else your sim. */
+  requested?: 'auto' | 'top' | 'peers' | 'reference' | 'baseline';
+  /** Why `auto` didn't land on the top 10. */
+  fallback?: string;
+  /** Reports pasted to compare with (reference group), as asked for. */
+  refs?: string[];
   /** Toggle label, e.g. "Top 10" or "Same gear, a step ahead". */
   label: string;
   /** One-line description of how the group was picked. */
@@ -254,6 +283,8 @@ export interface AnalysisResult {
   };
   findings: Finding[];
   warnings: string[];
+  /** A DPS player who tanked: their share of the bosses' melee damage, in percent. */
+  tanked?: { bossMeleePct: number };
 }
 
 export interface SimScenarioResult {
@@ -313,6 +344,18 @@ export interface LuckSummary {
 export interface SimPlayerResult {
   name: string;
   rank?: number;
+  /**
+   * Baseline mode: a stand-in for a group, your setup as the sim plays it (actual = sim, no luck). It has a
+   * rank so the gap tiles and Play by ability compare you with it; player lists leave it out.
+   */
+  synthetic?: true;
+  /** Gear WoWSims doesn't have yet, left out of this player's sim (item names). */
+  unsimmed?: string[];
+  /**
+   * So much gear left out (a weapon, or two items or more) that this player's sim can't be compared
+   * with anyone's: kept out of the group's medians, sim scale, gap tiles and Play by ability.
+   */
+  partialSim?: true;
   actualDps: number;
   simDps: number;
   /** The sim of this player's setup on your kill time (the difference to simDps is kill length). */
@@ -384,14 +427,16 @@ export interface RaidBoss {
   /** The player's previous ranked kill of this boss (before this one), and their best this tier. */
   previous?: { percentile: number; startTime: number };
   bestPercentile?: number;
+  /** Seconds into the kill the player died, if they did. */
+  diedAtSec?: number;
   /** Place among the raid's DPS players on this kill (1 = most damage). */
   raidRank?: { rank: number; of: number };
   /** DPS of the comparison players (RaidSummary.peers) on this kill, by source. */
   peerDps: Record<number, number>;
   consumes?: GuildFight['consumes'];
   potions: GuildFight['potions'];
-  /** The player's party on this kill (members by source, guessed ones flagged). */
-  party?: RaidParty;
+  /** The raid buffs that raise this player's damage, with their uptime on this kill (missing before v0.5.0). */
+  buffs?: { name: string; icon: string; uptime: number; target: number; assumed?: boolean }[];
   /** The raid debuffs that raise this player's damage, with their uptime on this kill. */
   debuffs: { name: string; icon: string; uptime: number; target: number }[];
   /** The player's healing on this kill, when they healed. */
@@ -405,6 +450,8 @@ export interface GuildSummary {
   title: string;
   /** Report start, epoch ms (shown as the raid's date). */
   startTime?: number;
+  /** Parses couldn't be fetched (a rate limit): why, for a note on the page. */
+  parsesFailed?: string;
   bosses: { fight: number; encounterId: number; name: string; durationSec: number }[];
   players: {
     source: number;
@@ -420,10 +467,24 @@ export interface GuildSummary {
     /** Gear problems on their latest kill (missing enchants, empty sockets, hit under the cap). */
     gearIssues: GearIssue[];
   }[];
-  /** Who was in which party, per kill, with what the party was missing. */
-  parties: { fight: number; groups: RaidParty[] }[];
+  /** Raid buffs (they reach the whole raid in WoW Forever): uptime per kill (missing before v0.5.0). */
+  raidBuffs?: RaidUptimeRow[];
   /** Raid debuffs on the boss: uptime per kill. Only debuffs someone in the raid can bring. */
-  debuffs: { name: string; icon: string; by: string; uptime: Record<number, number>; /** Uptime % that counts as good. */ target: number }[];
+  debuffs: RaidUptimeRow[];
+}
+
+/** A raid buff or boss debuff over a raid's kills. Only ones someone in the raid can bring. */
+export interface RaidUptimeRow {
+  name: string;
+  icon: string;
+  /** Who brings it ("Warrior", "Shaman"...). */
+  by: string;
+  /** Uptime % per kill, by fight id. */
+  uptime: Record<number, number>;
+  /** Uptime % that counts as good. */
+  target: number;
+  /** Not in the log (shaman totems): assumed up all fight when someone who brings it was there. */
+  assumed?: boolean;
 }
 
 export interface GuildFight {
@@ -431,7 +492,7 @@ export interface GuildFight {
   percentile?: number;
   /** Pre-pull buffs; missing when the player was out of logging range at the pull. */
   consumes?: {
-    /** Flask, or a battle plus a guardian elixir: 'full'. One elixir only: 'half'. */
+    /** A flask: 'full'. Elixirs without a flask (they stack with one in WoW Forever): 'half'. */
     flask: 'full' | 'half' | 'none';
     food: boolean;
     weapon?: boolean;
@@ -449,21 +510,12 @@ export interface GearIssue {
   text: string;
 }
 
-export interface RaidParty {
-  members: number[];
-  /** Members placed by guess (nothing in the log tied them to a party); also in `members`. */
-  guessed: number[];
-  /** Drums used in the party on this kill. */
-  drums: number;
-  drumIcon?: string;
-  /** Problems with the party's setup, e.g. melee without a shaman. */
-  notes: string[];
-}
-
 export interface ProgressSummary {
   report: string;
   /** What the parses rank; `dps` on each kill is this amount per second. */
   metric: 'dps' | 'hps';
+  /** Ranked kills Warcraft Logs hasn't worked out a percentile for yet (left out of `bosses`). */
+  pendingKills?: number;
   player: { name: string; server?: string; region?: string; icon: string; source: number };
   bosses: {
     encounterId: number;
@@ -478,6 +530,8 @@ export interface RaidSummary {
   title: string;
   /** Report start, epoch ms (shown as the raid's date). */
   startTime?: number;
+  /** Parses couldn't be fetched (a rate limit): why, for a note on the page. */
+  parsesFailed?: string;
   /** healer: they healed on most kills; the boss table then shows healing instead of DPS. */
   /** healer / tank: they healed or tanked on most kills. healerLocked: may be a healer or tank, but
    * those views need the visitor's own key on this site. */
@@ -497,8 +551,6 @@ export interface RaidSummary {
   bosses: RaidBoss[];
   /** Who the player is compared with in their own raid: the same class, or else the top DPS of the same role. */
   peers: { basis: 'class' | 'role'; players: { source: number; name: string; icon: string }[] };
-  /** Names and class icons of everyone in the player's parties, for the party column. */
-  people: Record<number, { name: string; icon: string }>;
   /** Gear problems on the latest kill. */
   gearIssues: GearIssue[];
 }
@@ -647,8 +699,8 @@ export interface HealerPeer {
   region?: string;
   report: string;
   fight: number;
-  /** Which whole-raid ranking the raid came from, and its place there. */
-  raidRanking: { metric: 'execution' | 'speed'; rank: number; guild?: string };
+  /** Which whole-raid ranking the raid came from, and its place there. None for a healer from your own kill. */
+  raidRanking?: { metric: 'execution' | 'speed'; rank: number; guild?: string };
   raid: { healers: number; dtpsPerHealer: number; deaths: number; durationSec: number };
   tankShareIcon: number;
   /** Median percentile of their healing parses this tier, and how many kills. */
@@ -656,8 +708,11 @@ export interface HealerPeer {
 }
 
 export interface HealerPeerGroup {
-  /** How strictly the peers match: same healers and damage, looser, or only the closest assignment. */
-  match: 'close' | 'loose' | 'assignment' | 'none';
+  /**
+   * How strictly the peers match: same healers and damage, looser, or only the closest assignment. `raid`: no
+   * ranked raids gave peers, so they're the other healers of your spec in your own kill.
+   */
+  match: 'close' | 'loose' | 'assignment' | 'raid' | 'none';
   description: string;
   you: { healers: number; dtpsPerHealer: number; role: HealerRole; tankShareIcon: number };
   peers: HealerPeer[];
@@ -827,10 +882,12 @@ export interface TankMitigationBuff {
   /** Crushing blows taken while it was up / down. */
   crushesCovered: number;
   crushesUncovered: number;
+  /** Crits taken while it was down (saved results before v0.5.0 have none). */
+  critsUncovered?: number;
 }
 
 export interface TankGear {
-  /** Defense skill (350 base + rating + talents) and the crit reduction it gives. */
+  /** Defense skill (300 base + rating + talents) and the crit reduction it gives. */
   defense: number;
   critReduction: number;
   /** Crit immune by gear (crits taken in the log say the same, or not). */
@@ -921,10 +978,10 @@ export interface TankMetrics {
   swingShare: number;
   survivability: {
     armor: number;
-    /** Physical damage reduction from armor against a level 73 boss. */
+    /** Physical damage reduction from armor against a level 63 boss. */
     armorReduction: number;
     maxHp: number;
-    maxHpFrom: 'damage' | 'stamina';
+    maxHpFrom: 'log' | 'damage' | 'stamina';
     /** Health / (1 - armor reduction). */
     effectiveHealth: number;
     stamina: number;
@@ -953,6 +1010,8 @@ export interface TankMetrics {
   dtps: number;
   /** Melee damage taken per second from the enemy they tanked. */
   meleeDtps: number;
+  /** The same per second it swung at them (their swings × its swing timer), else over their share of its swings. */
+  meleeDtpsTanking?: number;
   opener: TankOpener;
   bossMelee?: TankBossMelee;
   nearDeaths: number;
@@ -1047,14 +1106,16 @@ export interface TankPeer {
   region?: string;
   report: string;
   fight: number;
-  raidRanking: { metric: 'execution' | 'speed'; rank: number; guild?: string };
+  /** Missing for a tank from your own kill (match `raid`). */
+  raidRanking?: { metric: 'execution' | 'speed'; rank: number; guild?: string };
   raid: { tanks: number; healers: number; deaths: number; durationSec: number };
   /** Share of the boss's melee damage on players that this tank took. */
   swingShare: number;
 }
 
 export interface TankPeerGroup {
-  match: 'close' | 'loose' | 'role' | 'none';
+  /** `raid`: no ranked raids had one, so the other tanks of your spec in your own kill. */
+  match: 'close' | 'loose' | 'role' | 'raid' | 'none';
   description: string;
   you: { role: TankRole; tanks: number; durationSec: number };
   peers: TankPeer[];

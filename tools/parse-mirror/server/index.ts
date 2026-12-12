@@ -4,13 +4,13 @@ import path from 'node:path';
 import express from 'express';
 
 import type { SimResult, TankSimResult } from '../shared/types.ts';
-import { analyze, dpsSpecFor, specNameOf, type StoredAnalysis } from './analysis/analyze.ts';
+import { analyze, dpsSpecFor, MAX_REFERENCE_REPORTS, REQUESTED_MODES, specNameOf, type RequestedMode, type StoredAnalysis } from './analysis/analyze.ts';
 import { guildSummary } from './analysis/guild.ts';
 import { analyzeHealer } from './analysis/healer/compare.ts';
 import { healerHistory, healerKillScores } from './analysis/healer/history.ts';
 import { healerRaidSummary } from './analysis/healer/raid.ts';
 import { analyzeTank, type StoredTank } from './analysis/tank/compare.ts';
-import { isTanking } from './analysis/tank/data.ts';
+import { FERAL_ICON, inBearForm, isTanking } from './analysis/tank/data.ts';
 import { tankRaidSummary } from './analysis/tank/raid.ts';
 import { progressSummary } from './analysis/progress.ts';
 import { raidSummary } from './analysis/raid.ts';
@@ -19,15 +19,18 @@ import { BrowserSims, type JobOutcome } from './sim/browser.ts';
 import { runSim } from './sim/runner.ts';
 import { CLI_PARALLEL, runScenarios, type SimRun } from './sim/scenarios.ts';
 import { runTankSims } from './sim/tank.ts';
+import { newerReleaseNotice } from './sim/wowsimsReleases.ts';
 import { mayHeal } from './specs/healers.ts';
 import { mayTank } from './specs/tanks.ts';
 import { mayBeDps, specForIcon } from './specs/index.ts';
 import { WclClient, pruneCache } from './wcl/client.ts';
+import { isPlayer } from './wcl/types.ts';
+import { rankingsFromV2, wclV2 } from './wcl/v2.ts';
 
 // Locally the Vite dev server proxies to API_PORT (from .env); hosts like Render give the port in
 // PORT. API_PORT wins, since dev tools may set PORT for Vite.
 const PORT = Number(process.env.API_PORT ?? process.env.PORT ?? 5174);
-const WCL_HOST = game.wclHost;
+const WCL_HOST = game.reportHost;
 // The server's own key is optional: visitors can bring their own (see clientFor).
 const serverClient = process.env.WCL_API_KEY ? new WclClient(process.env.WCL_API_KEY, WCL_HOST) : undefined;
 const cliPath = process.env.WOWSIMS_CLI ?? '';
@@ -88,6 +91,9 @@ const ROLES_NEED_OWN_KEY = (process.env.ROLES_NEED_OWN_KEY ?? process.env.HEALER
 /** Tank analyses a visitor can leave here for sims in an hour: each can be megabytes of memory. */
 const TANK_UPLOADS_PER_HOUR = 30;
 const lookups = new Map<string, number[]>();
+/** Rankings and parses lookups through /api/wcl/* (v2, server credentials) per visitor an hour. Cached for hours. */
+const RANKING_LOOKUPS_PER_HOUR = 600;
+const rankingLookups = new Map<string, number[]>();
 const tankUploads = new Map<string, number[]>();
 /** Adds `weight` uses to this visitor's last hour; false if they were at `max` already. */
 function spend(uses: Map<string, number[]>, req: express.Request, max: number, weight: number) {
@@ -161,7 +167,8 @@ function fail(res: express.Response, what: string, err: unknown) {
 }
 
 app.get('/api/config', (_req, res) => {
-  res.json({ ...publicGameConfig(), simMode: SIM_MODE, rolesNeedOwnKey: ROLES_NEED_OWN_KEY });
+  // rankingsViaServer: the browser's own Warcraft Logs reader gets rankings and parses from /api/wcl/*.
+  res.json({ ...publicGameConfig(), simMode: SIM_MODE, rolesNeedOwnKey: ROLES_NEED_OWN_KEY, rankingsViaServer: rankingsFromV2() });
 });
 
 app.get('/api/quota', (req, res) => {
@@ -170,6 +177,60 @@ app.get('/api/quota', (req, res) => {
     res.json({ own, ...clientFor(req).quota() });
   } catch (err) {
     fail(res, 'Quota', err);
+  }
+});
+
+// Rankings, raid rankings and character parses from the v2 API, on the server's v2 credentials,
+// for the browser's Warcraft Logs reader (web/src/wclBrowser.ts): v1 keys can't read v2, and
+// WoW Forever's rankings are only there. No visitor key is needed or read here.
+const WCL_REGIONS = new Set(['US', 'EU', 'KR', 'TW', 'CN']);
+function wclLookup(req: express.Request) {
+  if (!spend(rankingLookups, req, RANKING_LOOKUPS_PER_HOUR, 1)) throw new BadRequest('Too many rankings lookups this hour. Wait a bit.');
+}
+function intParam(value: unknown, what: string, max = 1_000_000): number {
+  const n = Number(value ?? NaN);
+  if (!Number.isInteger(n) || n < 0 || n > max) throw new BadRequest(`Expected ${what} as a whole number.`);
+  return n;
+}
+const pageOf = (req: express.Request) => (req.query.page === undefined ? 1 : Math.max(1, intParam(req.query.page, 'a page', 50)));
+
+app.get('/api/wcl/rankings/:encounter/:classId/:specId', async (req, res) => {
+  try {
+    const metric = req.query.metric ?? 'dps';
+    if (metric !== 'dps' && metric !== 'hps') throw new BadRequest('metric must be "dps" or "hps".');
+    wclLookup(req);
+    res.json(await wclV2().rankings(intParam(req.params.encounter, 'an encounter'), intParam(req.params.classId, 'a class', 100), intParam(req.params.specId, 'a spec', 100), pageOf(req), metric));
+  } catch (err) {
+    fail(res, 'Rankings', err);
+  }
+});
+
+app.get('/api/wcl/raid-rankings/:encounter/:metric', async (req, res) => {
+  try {
+    const metric = req.params.metric;
+    if (metric !== 'speed' && metric !== 'execution') throw new BadRequest('metric must be "speed" or "execution".');
+    wclLookup(req);
+    res.json(await wclV2().raidRankings(intParam(req.params.encounter, 'an encounter'), metric, pageOf(req)));
+  } catch (err) {
+    fail(res, 'Raid rankings', err);
+  }
+});
+
+app.get('/api/wcl/parses/:region/:server/:name', async (req, res) => {
+  try {
+    const { region, server, name } = req.params;
+    const metric = req.query.metric ?? 'dps';
+    if (metric !== 'dps' && metric !== 'hps') throw new BadRequest('metric must be "dps" or "hps".');
+    if (!WCL_REGIONS.has(region)) throw new BadRequest('Unknown region.');
+    if (!name || name.length > 32 || !server || server.length > 64) throw new BadRequest('Expected a character name and server.');
+    const zone = req.query.zone === undefined ? undefined : intParam(req.query.zone, 'a zone');
+    // A report the character is in: where v2 finds WoW Forever's characters.
+    const report = req.query.report === undefined ? undefined : String(req.query.report);
+    if (report !== undefined && !/^[A-Za-z0-9]{16}$/.test(report)) throw new BadRequest('Expected a report code.');
+    wclLookup(req);
+    res.json(await wclV2().parses(name, server, region, zone || undefined, metric, report));
+  } catch (err) {
+    fail(res, 'Parses', err);
   }
 });
 
@@ -182,7 +243,7 @@ app.get('/api/report/:code', async (req, res) => {
       title: fights.title,
       fights: bosses.map((f) => ({ id: f.id, name: f.name, kill: !!f.kill, durationSec: (f.end_time - f.start_time) / 1000 })),
       players: fights.friendlies
-        .filter((a) => a.type !== 'Pet' && a.type !== 'NPC')
+        .filter(isPlayer)
         .map((a) => ({ id: a.id, name: a.name, icon: a.icon, supported: !!specForIcon(a.icon) || mayBeDps(a.icon) || mayHeal(a.icon) || mayTank(a.icon), fights: a.fights.map((f) => f.id) })),
     });
   } catch (err) {
@@ -281,8 +342,10 @@ async function roleOf(client: WclClient, code: string, fight: number, source: nu
   const fights = await client.fights(code);
   const actor = fights.friendlies.find((a) => a.id === source);
   const theFight = fights.fights.find((f) => f.id === fight);
-  // A bare class icon ("Druid") may be a tank with DPS talents (feral), so tanking is checked first.
-  const tanking = !!actor && !specForIcon(actor.icon) && mayTank(actor.icon) && (await isTanking(client, code, fight, source, fights));
+  // A bare class icon ("Druid") may be a tank with DPS talents (feral), so tanking is checked first. Warcraft Logs
+  // gives bears the cat's "Druid-Feral" icon: one in bear form most of the fight is a tank.
+  const bear = actor?.icon === FERAL_ICON && (await inBearForm(client, code, fight, source, fights));
+  const tanking = bear || (!!actor && !specForIcon(actor.icon) && mayTank(actor.icon) && (await isTanking(client, code, fight, source, fights)));
   const spec = actor && theFight && !tanking ? await dpsSpecFor(client, code, theFight, actor) : undefined;
   const dpsTree = !!actor && !!theFight && !spec && !tanking && !HEAL_OR_TANK_TREES.test((await specNameOf(client, code, theFight, actor)) ?? 'Restoration');
   if (actor && !spec && !dpsTree && (tanking || mayHeal(actor.icon) || mayTank(actor.icon))) {
@@ -329,16 +392,18 @@ app.post('/api/tank/sims', (req, res) => {
 
 app.post('/api/analyze', async (req, res) => {
   try {
-    const { report, fight, source, mode = 'top' } = req.body ?? {};
+    const { report, fight, source, mode = 'auto', refs = [] } = req.body ?? {};
     if (!Number.isInteger(fight) || !Number.isInteger(source)) throw new BadRequest('Expected { report, fight, source }');
-    if (mode !== 'top' && mode !== 'peers') throw new BadRequest('mode must be "top" or "peers"');
+    if (!REQUESTED_MODES.includes(mode)) throw new BadRequest(`mode must be one of ${REQUESTED_MODES.join(', ')}`);
+    if (!Array.isArray(refs) || refs.length > MAX_REFERENCE_REPORTS) throw new BadRequest(`refs must be a list of at most ${MAX_REFERENCE_REPORTS} reports`);
+    const refCodes = refs.map(reportCode);
     limitVisitor(req);
     const client = clientFor(req);
     const code = reportCode(report);
     const role = await roleOf(client, code, fight, source);
     if (role.kind !== 'dps') requireRoleKey(req);
-    // The analysis fetches the players it compares with, not just this one.
-    limitVisitor(req, 2);
+    // The analysis fetches the players it compares with, not just this one; each pasted report adds one.
+    limitVisitor(req, 2 + refCodes.length);
     if (role.kind !== 'dps') {
       if (role.kind === 'tank') {
         const stored = await analyzeTank(client, code, fight, source, log);
@@ -349,7 +414,7 @@ app.post('/api/analyze', async (req, res) => {
       }
       return;
     }
-    const stored = await analyze(client, code, fight, source, log, mode, role.spec);
+    const stored = await analyze(client, code, fight, source, log, mode as RequestedMode, role.spec, refCodes);
     rememberDps(stored);
     res.json(stored.result);
   } catch (err) {
@@ -440,9 +505,15 @@ if (fs.existsSync(dist)) {
 
 void pruneCache().catch((err) => log(`Cache trim failed: ${(err as Error).message}`));
 
+// A promise that fails with no one listening (a missed catch) is a bug, but it shouldn't stop the server and every
+// analysis on it: say so and keep serving.
+process.on('unhandledRejection', (err) => log(`Unhandled failure (a bug): ${(err as Error)?.stack ?? err}`));
+
 // A local install has no login, so it's only open to this pc. API_PORT is what marks one (see PORT
 // above); hosts give the port in PORT and need to reach the server from outside.
 const HOST = process.env.HOST ?? (process.env.API_PORT ? '127.0.0.1' : '0.0.0.0');
-app.listen(PORT, HOST, () =>
-  log(`Server listening on http://localhost:${PORT} (sims: ${SIM_MODE}${serverClient ? '' : '; no server API key: visitors must bring their own'})`),
-);
+app.listen(PORT, HOST, () => {
+  log(`Server listening on http://localhost:${PORT} (sims: ${SIM_MODE}${serverClient ? '' : '; no server API key: visitors must bring their own'})`);
+  // On the developer's machine only: say when WoWSims Forever has a newer release. A failed check stays quiet.
+  newerReleaseNotice().then((notice) => notice && log(notice), () => {});
+});

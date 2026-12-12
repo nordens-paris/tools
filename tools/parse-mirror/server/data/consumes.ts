@@ -1,141 +1,82 @@
-// Detects consumables from a player's buffs, casts and weapon enchants, and maps
-// them to the IDs WoWSims expects.
+// Detects consumables from a player's buffs, casts and weapon enchants, and maps them to the WoWSims items
+// (ConsumesSpec takes item IDs). WoW Forever's database lists, per consumable, the aura its use gives
+// (itemEffects[].buffId, extracted as `buffs`), so a buff or cast in the log finds its item by spell ID, foods
+// included (each Well Fed has its own spell). World buffs aren't consumables: see WORLD_BUFFS in sim/environment.ts.
 import type { ConsumeUse } from '../../shared/types.ts';
-import { ConsumableType, consumables } from './db.ts';
+import { consumables, type Consumable } from './db.ts';
 
-// Buff spell ID -> WoWSims food item ID. "Well Fed" buffs all share a name,
-// so the spell ID is the only way to tell foods apart.
-const WELL_FED: Record<number, { name: string; simId: number }> = {
-  33256: { name: 'Roasted Clefthoof (20 Str)', simId: 27658 },
-  33261: { name: 'Warp Burger / Grilled Mudfish (20 Agi)', simId: 27659 },
-  33259: { name: 'Ravager Dog (40 AP)', simId: 27655 },
-  33263: { name: 'Blackened Basilisk (23 Spell Dmg)', simId: 27657 },
+// WoWSims ConsumableType.
+const T = { None: 0, Potion: 1, Flask: 2, Food: 3, Scroll: 4, Explosive: 5, Imbue: 6, Other: 7, Device: 10, Elixir: 11, Conjured: 12, WeaponImbue: 13 } as const;
+/** WoWSims PotionClass: which APL potion slot a potion fits. */
+export const PotionClass = { Resource: 1, Defensive: 2, Offensive: 3 } as const;
+/** WoWSims Profession enum value of Engineering (a consumable's `prof`). */
+const ENGINEERING = 4;
+
+const categoryOf = (c: Consumable): ConsumeUse['category'] | undefined => {
+  switch (c.type) {
+    case T.Flask:
+      return 'Flask';
+    case T.Elixir:
+      return 'Elixir';
+    case T.Food:
+      return 'Food';
+    case T.Potion:
+      return 'Potion';
+    case T.Scroll:
+      return 'Scroll';
+    case T.Explosive:
+    case T.Device:
+      return 'Engineering';
+    case T.Conjured:
+      return 'Other';
+  }
+  // Jujus have no type; R.O.I.D.S. and Spirit of Zanza are "other" in the Zanza group.
+  if (c.onUse && (c.type === T.None || c.type === T.Other)) return 'Juju & Zanza';
+  return undefined;
 };
 
-// Potion buff/cast spell ID -> name and WoWSims item ID, if it has one. Thistle Tea is a rogue's potion.
-export const POTIONS: Record<number, { name?: string; simId?: number }> = {
-  28507: { name: 'Haste Potion', simId: 22838 },
-  28494: { name: 'Insane Strength Potion', simId: 22828 },
-  28506: { name: 'Heroic Potion', simId: 22837 },
-  28508: { name: 'Destruction Potion', simId: 22839 },
-  17528: { name: 'Mighty Rage Potion', simId: 13442 },
-  28515: { name: 'Ironshield Potion', simId: 22849 },
-  28499: { name: 'Super Mana Potion', simId: 22832 },
-  // Not simmed: only so a kill with one of these doesn't read as no potion.
-  28495: { name: 'Super Healing Potion' },
-  17531: { name: 'Major Mana Potion' },
-  17534: { name: 'Major Healing Potion' },
-  38929: { name: 'Fel Mana Potion' },
-  9512: { name: 'Thistle Tea' },
-  22729: {},
-};
+// Buff or cast spell ID -> consumable. When two items give the same aura, the one listed first wins (the
+// database lists the original item before later copies).
+// Class spells some items cast are left out: Magic Candle and Brimstone cast Fireball ranks 1 and 2, so a mage
+// downranking Fireball would show as using an explosive (and the sim fails on the shared aura).
+const CLASS_SPELLS = new Set([133, 143]);
+const BY_SPELL = new Map<number, Consumable>();
+for (const c of consumables) for (const id of c.buffs ?? []) if (!BY_SPELL.has(id) && !CLASS_SPELLS.has(id) && categoryOf(c)) BY_SPELL.set(id, c);
+// Well Fed aura -> the strongest food that leads to it. Forever's foods share one Well Fed per stat (a fish's
+// spell damage is always 1249520) and hand it their own value, so the log can't tell Lobster Stew from Nightfin
+// Soup: raiders eat the best one, so that's what the sim gets.
+const BY_WELL_FED = new Map<number, Consumable>();
+for (const c of consumables) if (c.wf && c.wf[1] > (BY_WELL_FED.get(c.wf[0])?.wf?.[1] ?? -Infinity)) BY_WELL_FED.set(c.wf[0], c);
+// Weapon temporary enchant effect ID -> stone, oil, firestone or poison.
+const BY_TEMP_ENCHANT = new Map<number, Consumable>();
+for (const c of consumables) if (c.temp && !BY_TEMP_ENCHANT.has(c.temp)) BY_TEMP_ENCHANT.set(c.temp, c);
 
-type Flag = 'superSapper' | 'goblinSapper' | 'scrollAgi' | 'scrollStr' | 'petScrollAgi' | 'petScrollStr' | 'nightmareSeed' | 'boglingRoot';
+/** Potion cast spell IDs -> name and WoWSims item (raid checks count potions by cast). */
+export const POTIONS: Record<number, { name?: string; simId?: number }> = Object.fromEntries(
+  [...BY_SPELL].filter(([, c]) => c.type === T.Potion).map(([id, c]) => [id, { name: c.name, simId: c.id }]),
+);
 
-// Engineering items, keyed by cast spell ID. A number is a WoWSims explosive ID.
-const ENGINEERING: Record<number, { name: string; sim?: Flag | number }> = {
-  30486: { name: 'Super Sapper Charge', sim: 'superSapper' },
-  13241: { name: 'Goblin Sapper Charge', sim: 'goblinSapper' },
-  30217: { name: 'Adamantite Grenade', sim: 30217 },
-  30216: { name: 'Fel Iron Bomb', sim: 30216 },
-};
-
-// Other used items, keyed by cast name (with translate=true names are English).
-const OTHER_CASTS: Record<string, { name: string; conjuredId?: number; flag?: Flag; simulated?: boolean }> = {
-  'Flame Cap': { name: 'Flame Cap', conjuredId: 22788 },
-  'Nightmare Seed': { name: 'Nightmare Seed', flag: 'nightmareSeed' },
-  'Fury of the Bogling': { name: 'Bogling Root', flag: 'boglingRoot' },
-  // Same mana and shared cooldown; WoWSims only has the Demonic Rune.
-  'Dark Rune': { name: 'Dark Rune', conjuredId: 12662 },
-  'Demonic Rune': { name: 'Demonic Rune', conjuredId: 12662 },
-  // Not here: "Dark Iron Pipeweed", "Hopped Up" and "Dire Drunkard" are the on-use buffs of the
-  // trinkets Dark Iron Smoking Pipe, Direbrew Hops and Empty Mug of Direbrew, which WoWSims sims
-  // from the player's gear.
-};
-
-const SCROLLS: Record<number, { name: string; sim: Flag }> = {
-  33077: { name: 'Scroll of Agility V', sim: 'scrollAgi' },
-  33082: { name: 'Scroll of Strength V', sim: 'scrollStr' },
-};
-
-/** The same scrolls on a pet: read from scroll events on it, see petScrollsOn in collect.ts. */
-const PET_SCROLLS: Record<number, { name: string; sim: Flag; icon: string }> = {
-  33077: { name: 'Pet: Scroll of Agility V', sim: 'petScrollAgi', icon: 'spell_holy_blessingofagility.jpg' },
-  33082: { name: 'Pet: Scroll of Strength V', sim: 'petScrollStr', icon: 'spell_nature_strength.jpg' },
-};
-export const PET_SCROLL_IDS = Object.keys(PET_SCROLLS).map(Number);
-
-const DRUMS: Record<number, { name: string; sim: string }> = {
-  35476: { name: 'Drums of Battle', sim: 'LesserDrumsOfBattle' },
-  35475: { name: 'Drums of War', sim: 'LesserDrumsOfWar' },
-  351355: { name: 'Greater Drums of Battle', sim: 'GreaterDrumsOfBattle' },
-};
-
-// Weapon temporary enchant effect ID -> imbue. WoWSims identifies imbues by spell ID.
-const IMBUES: Record<number, { name: string; simId?: number; icon: string }> = {
-  2713: { name: 'Adamantite Sharpening Stone', simId: 29453, icon: 'inv_stone_sharpeningstone_07' },
-  2955: { name: 'Adamantite Weightstone', simId: 34340, icon: 'inv_stone_weightstone_07' },
-  2684: { name: 'Consecrated Sharpening Stone', simId: 28891, icon: 'inv_stone_sharpeningstone_02' },
-  2628: { name: 'Brilliant Wizard Oil', simId: 25122, icon: 'inv_potion_105' },
-  2677: { name: 'Superior Wizard Oil', simId: 28017, icon: 'inv_potion_141' },
-  // Rogue poisons: WoWSims takes the poison's spell ID as the imbue (sim/rogue/poisons.go).
-  2641: { name: 'Instant Poison VII', simId: 26891, icon: 'ability_poisons' },
-  2643: { name: 'Deadly Poison VII', simId: 27186, icon: 'ability_rogue_dualweild' },
-  2644: { name: 'Wound Poison V', simId: 27188, icon: 'inv_misc_herb_16' },
-  // Not in WoWSims (healers' oils, older stones): only shown, not simmed.
-  2629: { name: 'Brilliant Mana Oil', icon: 'inv_potion_100' },
-  2678: { name: 'Superior Mana Oil', icon: 'inv_potion_101' },
-  2685: { name: 'Blessed Wizard Oil', icon: 'inv_potion_26' },
-  2712: { name: 'Fel Sharpening Stone', icon: 'inv_stone_sharpeningstone_06' },
-  2954: { name: 'Fel Weightstone', icon: 'inv_stone_weightstone_06' },
-  2506: { name: 'Elemental Sharpening Stone', icon: 'inv_stone_02' },
-};
-
-// Temporary enchants applied by a shaman's Windfury Totem rather than a consumable.
-const WINDFURY_TOTEM_ENCHANTS = new Set([2639]);
+// Temporary enchants a shaman's Windfury Totem puts on the weapon, not a consumable (every rank).
+const WINDFURY_TOTEM_ENCHANTS = new Set([563, 564, 1783, 2638, 2639]);
 
 /** WoWSims' ShamanImbue names. */
 export type ShamanImbue = 'WindfuryWeapon' | 'FlametongueWeapon' | 'FrostbrandWeapon' | 'RockbiterWeapon';
-// A shaman's own weapon imbues, every rank (enchant IDs from WoWSims' spell data). They're class
-// spells, not consumables: the shaman specs pass them to the sim as spec options.
+// A shaman's own weapon imbues, every rank. Class spells, not consumables: shaman specs pass them as spec options.
 const SHAMAN_IMBUES: Record<number, { name: string; imbue: ShamanImbue }> = Object.fromEntries([
-  ...[283, 284, 525, 1669, 2636].map((id) => [id, { name: 'Windfury Weapon', imbue: 'WindfuryWeapon' }]),
-  ...[5, 4, 3, 523, 1665, 1666, 2634].map((id) => [id, { name: 'Flametongue Weapon', imbue: 'FlametongueWeapon' }]),
-  ...[2, 12, 524, 1667, 1668, 2635].map((id) => [id, { name: 'Frostbrand Weapon', imbue: 'FrostbrandWeapon' }]),
-  ...[3021].map((id) => [id, { name: 'Rockbiter Weapon', imbue: 'RockbiterWeapon' }]),
+  ...[283, 284, 525, 1669].map((id) => [id, { name: 'Windfury Weapon', imbue: 'WindfuryWeapon' }]),
+  ...[5, 4, 3, 523, 1665, 1666].map((id) => [id, { name: 'Flametongue Weapon', imbue: 'FlametongueWeapon' }]),
+  ...[2, 12, 524, 1667, 1668].map((id) => [id, { name: 'Frostbrand Weapon', imbue: 'FrostbrandWeapon' }]),
+  ...[1, 6, 29, 503, 1663, 683].map((id) => [id, { name: 'Rockbiter Weapon', imbue: 'RockbiterWeapon' }]),
 ]);
 
 /** The shaman imbue a weapon's temporary enchant is, if any. */
 export const shamanImbueOf = (effect?: number) => (effect ? SHAMAN_IMBUES[effect]?.imbue : undefined);
 
-// Elixirs WoWSims doesn't have (healers', tanks' and old ones), by buff name: only used to see that
-// an elixir slot was filled.
-const OTHER_ELIXIRS: Record<string, 'Battle Elixir' | 'Guardian Elixir'> = {
-  'Greater Intellect': 'Guardian Elixir',
-  'Mana Regeneration': 'Guardian Elixir',
-  'Greater Armor': 'Guardian Elixir',
-  'Health II': 'Guardian Elixir',
-  'Earthen Elixir': 'Guardian Elixir',
-  "Major Troll's Blood Potion": 'Guardian Elixir',
-  'Greater Agility': 'Battle Elixir',
-  'Greater Firepower': 'Battle Elixir',
-  'Elixir of the Sages': 'Battle Elixir',
-};
+// Alcohol shows as a buff without an item behind it; shown, not simmed.
+const ALCOHOL = /Stout|Brew|Ale\b|Drunk|Rumsey|Grog/;
 
-// Elixirs whose buff is named unlike the item: buff ID -> item ID. Major Mageblood's buff is
-// "Greater Versatility" in the log; Adept's Elixir's is "Spellpower Elixir" in translated logs
-// (non-English clients) and "Adept's Elixir" in English ones.
-const ELIXIR_BUFFS: Record<number, number> = { 28509: 22840, 33721: 28103 };
-
-// Elixir buff names don't always match item names ("Major Agility" vs "Elixir of Major Agility").
-function findByBuffName(buffName: string, types: number[]) {
-  // Shattrath flasks ("Pure Death of Shattrath") have the same effect as the normal flask.
-  const shatt = buffName.match(/^(.*) of Shattrath$/)?.[1];
-  const candidates = [buffName, `Elixir of ${buffName}`, `${buffName} Elixir`, ...(shatt ? [`Flask of ${shatt}`] : [])].map((n) =>
-    n.toLowerCase(),
-  );
-  return consumables.find((c) => types.includes(c.type) && candidates.includes(c.name.toLowerCase()));
-}
+/** Pet scrolls (hunter): none in WoW Forever's sim yet; kept so collect.ts's lookup stays in one place. */
+export const PET_SCROLL_IDS: number[] = [];
 
 export interface ConsumeInput {
   buffs: { id: number; name: string; icon?: string }[];
@@ -144,99 +85,85 @@ export interface ConsumeInput {
   petScrolls?: { id: number; assumed: boolean }[];
   mhTempEnchant?: number;
   ohTempEnchant?: number;
+  /** The player's own damage by ability name: a poison shows there ("Instant Poison VI"). */
+  damage?: string[];
 }
 
+/** What the sim gets beyond the one-per-kind list: whether Engineering is needed for an explosive. */
 export interface DetectedConsumes {
   list: ConsumeUse[];
-  /** WoWSims ConsumesSpec boolean fields. */
-  flags: Partial<Record<Flag, boolean>>;
+  flags: { engineering?: boolean };
   conjuredId?: number;
-  /** Every conjured item used; conjuredId is the one the sim leads with. */
   conjuredIds?: number[];
-  drums?: string;
 }
 
 export function detectConsumes(input: ConsumeInput): DetectedConsumes {
   const out: DetectedConsumes = { list: [], flags: {} };
   const seen = new Set<string>();
-  // The icon of the buff or cast being looked at.
-  let icon: string | undefined;
-  const add = (category: ConsumeUse['category'], name: string, sim: { simId?: number; simulated?: boolean; assumed?: boolean } = {}) => {
+  const add = (category: ConsumeUse['category'], name: string, icon: string | undefined, sim: { simId?: number; simulated?: boolean } = {}) => {
     const key = `${category}:${name}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.list.push({ category, name, simId: sim.simId, simulated: sim.simulated ?? sim.simId !== undefined, ...(icon ? { icon } : {}), ...(sim.assumed ? { assumed: true } : {}) });
+    out.list.push({ category, name, simId: sim.simId, simulated: sim.simulated ?? sim.simId !== undefined, ...(icon ? { icon } : {}) });
+  };
+  const found = (id: number, icon?: string) => {
+    const c = BY_SPELL.get(id);
+    const category = c && categoryOf(c);
+    if (!c || !category) return false;
+    add(category, c.name, icon, { simId: c.id });
+    if (c.prof === ENGINEERING) out.flags.engineering = true;
+    if (c.type === T.Conjured) {
+      out.conjuredId ??= c.id;
+      out.conjuredIds = [...new Set([...(out.conjuredIds ?? []), c.id])];
+    }
+    return true;
   };
 
   for (const b of input.buffs) {
-    icon = b.icon;
-    const flask = findByBuffName(b.name, [ConsumableType.Flask]);
-    if (flask) add('Flask', flask.name, { simId: flask.id });
-    const byId = consumables.find((c) => c.id === ELIXIR_BUFFS[b.id]);
-    const battle = byId ? (byId.type === ConsumableType.BattleElixir ? byId : undefined) : findByBuffName(b.name, [ConsumableType.BattleElixir]);
-    if (battle) add('Battle Elixir', battle.name, { simId: battle.id });
-    const guardian = byId ? (byId.type === ConsumableType.GuardianElixir ? byId : undefined) : findByBuffName(b.name, [ConsumableType.GuardianElixir]);
-    if (guardian) add('Guardian Elixir', guardian.name, { simId: guardian.id });
-    if (b.name === 'Scourgebane Draught' || b.name === 'Scourgebane Infusion') add('Battle Elixir', b.name);
-    if (OTHER_ELIXIRS[b.name] && !battle && !guardian) add(OTHER_ELIXIRS[b.name], b.name);
-    if (/Stout|Brew|Ale|Drunk/.test(b.name) && !/Drums/.test(b.name) && b.name !== 'Dire Drunkard') add('Other', `Alcohol (${b.name})`);
-
-    if (b.name === 'Well Fed') {
-      const food = WELL_FED[b.id];
-      add('Food', food?.name ?? `Well Fed (buff ${b.id})`, { simId: food?.simId });
-    }
-    if (SCROLLS[b.id]) {
-      add('Scroll', SCROLLS[b.id].name, { simulated: true });
-      out.flags[SCROLLS[b.id].sim] = true;
-    }
-    if (DRUMS[b.id]) {
-      add('Drums', DRUMS[b.id].name, { simulated: true });
-      out.drums = DRUMS[b.id].sim;
-    }
-    if (POTIONS[b.id]) add('Potion', POTIONS[b.id].name ?? b.name, { simId: POTIONS[b.id].simId });
-  }
-
-  // "Other": a log often doesn't show them (see collect.ts), so one missing isn't flagged.
-  for (const s of input.petScrolls ?? []) {
-    icon = PET_SCROLLS[s.id].icon;
-    add('Other', PET_SCROLLS[s.id].name, { simulated: true, assumed: s.assumed });
-    out.flags[PET_SCROLLS[s.id].sim] = true;
-  }
-
-  for (const c of input.casts) {
-    icon = c.icon;
-    if (POTIONS[c.id]) add('Potion', POTIONS[c.id].name ?? c.name, { simId: POTIONS[c.id].simId });
-    const eng = ENGINEERING[c.id];
-    if (eng) {
-      if (typeof eng.sim === 'number') add('Engineering', eng.name, { simId: eng.sim });
-      else {
-        add('Engineering', eng.name, { simulated: !!eng.sim });
-        if (eng.sim) out.flags[eng.sim] = true;
-      }
-    }
-    const other = OTHER_CASTS[c.name];
-    if (other) {
-      add('Other', other.name, { simulated: !!(other.conjuredId || other.flag || other.simulated) });
-      if (other.conjuredId) {
-        out.conjuredId = other.conjuredId;
-        out.conjuredIds = [...new Set([...(out.conjuredIds ?? []), other.conjuredId])];
-      }
-      if (other.flag) out.flags[other.flag] = true;
+    if (found(b.id, b.icon)) continue;
+    if (ALCOHOL.test(b.name)) add('Other', `Alcohol (${b.name})`, b.icon);
+    else if (b.name === 'Well Fed') {
+      const food = BY_WELL_FED.get(b.id);
+      add('Food', food ? `Well Fed, simmed as ${food.name}` : `Well Fed (buff ${b.id})`, b.icon, { simId: food?.id });
     }
   }
+  for (const c of input.casts) found(c.id, c.icon);
 
   for (const [slot, effect] of [
     ['Weapon (MH)', input.mhTempEnchant],
     ['Weapon (OH)', input.ohTempEnchant],
   ] as const) {
     if (!effect || WINDFURY_TOTEM_ENCHANTS.has(effect) || SHAMAN_IMBUES[effect]) continue;
-    const imbue = IMBUES[effect];
-    icon = imbue?.icon;
-    add(slot, imbue?.name ?? `Unknown (enchant ${effect})`, { simId: imbue?.simId });
+    const imbue = BY_TEMP_ENCHANT.get(effect);
+    const poison = imbue && POISON_BY_NAME.has(imbue.name);
+    add(poison ? (slot === 'Weapon (MH)' ? 'Poison (MH)' : 'Poison (OH)') : slot, imbue?.name ?? `Unknown (enchant ${effect})`, imbue?.i, { simId: imbue?.id });
   }
-
+  const has = (slot: string) => out.list.some((c) => c.category === slot);
+  for (const [slot, poison] of poisonsFromDamage(input.damage ?? [], { mh: has('Poison (MH)'), oh: has('Poison (OH)') })) add(slot, poison.name, poison.i, { simId: poison.id });
   return out;
 }
 
+/** Rogue poisons by name: the log's poison damage carries the poison's own name. */
+const POISON_BY_NAME = new Map(consumables.filter((c) => c.type === T.WeaponImbue && /Poison/.test(c.name)).map((c) => [c.name, c]));
+
+/**
+ * Poisons on the weapons, from the damage done. In WoW Forever a poison sits beside a stone or oil, and the log's
+ * temporary enchant shows only the stone. The log doesn't say which hand had which poison: with two, Instant goes
+ * on the main hand and Deadly on the off-hand, the usual split; with one, both hands.
+ */
+function poisonsFromDamage(damage: string[], has: { mh: boolean; oh: boolean }) {
+  const found = [...new Set(damage)].map((n) => POISON_BY_NAME.get(n)).filter((c): c is Consumable => !!c);
+  found.sort((a, b) => Number(b.name.startsWith('Instant')) - Number(a.name.startsWith('Instant')));
+  if (!found.length) return [];
+  const [mh, oh = mh] = found;
+  return [...(has.mh ? [] : [['Poison (MH)', mh] as const]), ...(has.oh ? [] : [['Poison (OH)', oh] as const])];
+}
+
+/** The WoWSims consumable for an item ID (types, potion classes, groups). */
+export const consumableById = (id: number) => consumables.find((c) => c.id === id);
+
+/** Whether a temporary enchant is a weapon imbue (firestone, poison), not a stone or oil: a field of its own. */
+export const isWeaponImbue = (id: number) => consumableById(id)?.type === T.WeaponImbue;
+
 export const tempEnchantName = (effect: number) =>
-  WINDFURY_TOTEM_ENCHANTS.has(effect) ? 'Windfury Totem' : (IMBUES[effect]?.name ?? SHAMAN_IMBUES[effect]?.name);
+  WINDFURY_TOTEM_ENCHANTS.has(effect) ? 'Windfury Totem' : (BY_TEMP_ENCHANT.get(effect)?.name ?? SHAMAN_IMBUES[effect]?.name);

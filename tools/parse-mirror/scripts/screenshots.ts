@@ -1,4 +1,4 @@
-// Takes the screenshots for the user guide in README.md (docs/billeder/), with the example logs.
+// Takes the screenshots for the user guide in README.md (docs/images/), with the example logs.
 // Needs the dev server running (npm run dev) and Chrome or Edge installed.
 // Usage: npx tsx scripts/screenshots.ts [base-url]   (default http://localhost:5173)
 // CHROME=<path> picks the browser.
@@ -8,7 +8,7 @@ import path from 'node:path';
 import puppeteer, { type ElementHandle, type Page } from 'puppeteer-core';
 
 const BASE = process.argv[2] ?? 'http://localhost:5173';
-const OUT = path.resolve('docs/billeder');
+const OUT = path.resolve('docs/images');
 const BROWSERS = [
   process.env.CHROME,
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -18,13 +18,14 @@ const BROWSERS = [
 ].filter((p): p is string => !!p);
 
 // The guild's example kills (public logs).
-const WARLOCK = 'r=q1Jr4LdHVzycnGA9&f=40&s=19'; // Darkfadè, Destruction, Kaz'rogal
-const WARRIOR = 'r=dqF8J9TbnCHQ4jgk&f=10&s=6'; // Nuttý, Fury, Rage Winterchill
-const RAID = 'r=q1Jr4LdHVzycnGA9';
-const HEALER = 'r=nbfHKZ2Ax6JghkjD&f=64&s=13'; // Sanctalux, Holy Paladin, Gurtogg Bloodboil
-const TANK = 'r=nbfHKZ2Ax6JghkjD&f=64&s=30'; // Tinkywiinky, Protection Paladin, Gurtogg Bloodboil
-const BEAR = 'r=nbfHKZ2Ax6JghkjD&f=114&s=4'; // Storbøf, bear, Archimonde (main tank: the opener is judged)
-const HUNTER = 'r=nbfHKZ2Ax6JghkjD&f=101&s=9'; // Miracleprime, Beast Mastery, Kaz'rogal
+// WoW Forever, Hyjal Summit, 10 December 2026.
+const WARLOCK = 'r=3HBhDn19wpJMdrc6&f=37&s=32'; // Dotty Mcnutty, Affliction, Gharalis the Abyssal
+const WARRIOR = 'r=3HBhDn19wpJMdrc6&f=37&s=1'; // Prime Prime, Fury, Gharalis the Abyssal
+const RAID = 'r=3HBhDn19wpJMdrc6';
+const HEALER = 'r=3HBhDn19wpJMdrc6&f=37&s=11'; // Sancta Lux, Holy Paladin, Gharalis the Abyssal
+const TANK = 'r=3HBhDn19wpJMdrc6&f=21&s=17'; // Dark Fade, Protection Warrior, Ancient of Decay (main tank)
+const BEAR = 'r=3HBhDn19wpJMdrc6&f=37&s=3'; // Bigbad Justen, bear, Gharalis the Abyssal (main tank: the opener is judged)
+const HUNTER = 'r=3HBhDn19wpJMdrc6&f=37&s=18'; // Smed Forever, Marksmanship, Gharalis the Abyssal
 
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await puppeteer.launch({
@@ -95,23 +96,23 @@ async function shots(page: Page) {
   void page;
   log('Landing page');
   await open('');
-  await view('01-forside.png', 820);
+  await view('01-landing.png', 820);
 
   log('Warlock kill vs top 10 (waits for the sims)');
   await open(WARLOCK);
   await waitForSims();
-  await view('02-overblik.png', 1250);
-  await panel('03-fund.png', 'What to look at');
+  await view('02-overview.png', 1250);
+  await panel('03-findings.png', 'What to look at');
 
   await tab('Rotation');
-  await panel('04-huller.png', 'Gaps between casts');
+  await panel('04-gaps.png', 'Gaps between casts');
   await panel('05-casts.png', 'Casts per minute');
 
   await tab('Sim');
-  await panel('06-held.png', 'Was it luck?');
+  await panel('06-luck.png', 'Was it luck?');
   await click('What changed', 'summary');
   await panel('07-whatif.png', 'What would change your DPS?');
-  await panel('08-forskel.png', 'Where the DPS difference');
+  await panel('08-difference.png', 'Where the DPS difference');
   await click('Play by ability', 'summary');
   await panel('34-play-ability.png', 'Play by ability');
   await click('Execution');
@@ -122,7 +123,7 @@ async function shots(page: Page) {
   await panel('11-gear.png', 'Gear vs');
 
   await tab('Players');
-  await panel('12-spillere.png', 'Compared players');
+  await panel('12-players.png', 'Compared players');
 
   log('Warrior kill: cooldowns and consumables');
   await open(`${WARRIOR}&tab=Cooldowns`);
@@ -144,7 +145,7 @@ async function shots(page: Page) {
   await tab('Sim');
   await panel('33-hunter-luck.png', 'Was it luck?');
 
-  log('Healer: Holy Paladin on Bloodboil');
+  log('Healer: Holy Paladin on Gharalis');
   await open(HEALER);
   await page.waitForSelector('.kpis', { timeout: 300_000 });
   // The healer score's 4-week column: find the kills and score them.
@@ -159,7 +160,7 @@ async function shots(page: Page) {
   await tab('Deaths');
   await panel('24-healer-deaths.png', 'Deaths');
 
-  log('Tank: Protection Paladin on Bloodboil');
+  log('Tank: Protection Warrior on Ancient of Decay');
   await open(TANK);
   await page.waitForSelector('.kpis', { timeout: 300_000 });
   await view('26-tank.png', 1400);
@@ -175,11 +176,11 @@ async function shots(page: Page) {
   await panel('30-tank-opener.png', 'Your opener');
 
   log('Raid, progress and guild overviews');
-  await open(`${RAID}&s=19`);
+  await open(`${RAID}&s=1`);
   await page.waitForSelector('h2', { timeout: 300_000 });
   await page.waitForFunction(() => document.body.innerText.includes('Boss kills'), { timeout: 300_000 });
   await view('16-raid.png', 1500);
-  await open(`${RAID}&s=19&p=1`);
+  await open(`${RAID}&s=1&p=1`);
   await page.waitForFunction(() => document.body.innerText.includes('Every boss'), { timeout: 300_000 });
   await view('17-progress.png', 1000);
   await open(RAID);
@@ -187,7 +188,6 @@ async function shots(page: Page) {
   await view('18-guild.png', 1000);
   // Debuffs and gear check sit side by side; shoot the row they share.
   await row('19-debuffs-gear.png', 'Debuffs on the boss');
-  await panel('20-parties.png', 'Parties');
   await click('Show healers');
   await page.waitForFunction(() => document.body.innerText.includes('Healing per mana'), { timeout: 300_000 });
   await panel('25-healers.png', 'Healers');

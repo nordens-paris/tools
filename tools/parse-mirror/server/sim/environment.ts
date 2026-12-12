@@ -1,305 +1,282 @@
-// Translates the buffs a player had and the debuffs on the boss (from the log)
-// into WoWSims raid/party/individual buffs and debuffs.
+// Translates the buffs a player had and the debuffs on the boss (from the log) into WoW Forever WoWSims raid,
+// party and individual buffs and debuffs. The sim's party/raid split is only how its settings are grouped: in
+// WoW Forever buffs and totems reach the whole raid, and each player's own buff table says what they had.
+// Field names and spell IDs follow the sim's buff manifest
+// (tools/database/buffmanifest/buffs.go in the sim source); auras match by spell ID first, then by name.
 import type { AuraUptime } from '../../shared/types.ts';
+import type { Debuffs, IndividualBuffs, PartyBuffs, RaidBuffs } from './proto/wowsims.ts';
 
 export interface SimEnvironment {
-  raidBuffs: Record<string, unknown>;
-  partyBuffs: Record<string, unknown>;
-  individualBuffs: Record<string, unknown>;
-  debuffs: Record<string, unknown>;
-  /** Stats from buffs WoWSims doesn't model, averaged by uptime; keyed by WoWSims stat index. */
+  raidBuffs: RaidBuffs & Record<string, unknown>;
+  partyBuffs: PartyBuffs & Record<string, unknown>;
+  individualBuffs: IndividualBuffs & Record<string, unknown>;
+  debuffs: Debuffs & Record<string, unknown>;
+  /** Stats from buffs WoWSims has no option for (world buffs), averaged by uptime; keyed by WoWSims stat index. */
   bonusStats: Record<number, number>;
+  /** The player's strength and agility at the pull, for world buffs that add a share of them. */
+  baseStats?: { strength: number; agility: number };
   /** Human readable list of what was detected, for the UI. */
   detected: string[];
 }
 
-// WoWSims stat indexes (proto Stat enum).
-export const STAT = { spellDamage: 5, spellCritRating: 13, spirit: 16, attackPower: 17 } as const;
+// WoWSims stat indexes (proto Stat enum, WoW Forever).
+export const STAT = { strength: 0, agility: 1, stamina: 2, intellect: 3, spellDamage: 5, spirit: 13, attackPower: 14, rangedAttackPower: 15, hitRating: 17, critRating: 18, hasteRating: 19, mp5: 31 } as const;
+type StatName = keyof typeof STAT;
+/** Level 60 combat ratings (sim/core/base_stats_auto_gen.go): rating per 1%. */
+export const RATING_PER_PCT = { hit: 10, crit: 14, haste: 10 } as const;
 
-// Buffs WoWSims has no option for (mostly Anniversary additions and zone buffs), by spell ID.
-// Their stats are added scaled by uptime: a +209 spell damage buff up 25% of the fight adds ~52.
-// That ignores burst alignment (these are usually popped with Bloodlust), so it's slightly low.
-const STAT_BUFFS: Record<number, { name: string; stats: Partial<Record<keyof typeof STAT, number>>; consumable?: boolean }> = {
-  31732: { name: 'Rallying Cry', stats: { attackPower: 165 } }, // Hyjal NPC buff
-  // Not trinket buffs like Dark Iron Pipeweed (Dark Iron Smoking Pipe), Dire Drunkard (Empty Mug of
-  // Direbrew) or Hopped Up (Direbrew
-  // Hops): WoWSims has those trinkets and sims them from the gear, so adding them would count twice.
-  29308: { name: 'Power Surge', stats: { spellDamage: 25 }, consumable: true }, // Power Core
-  43722: { name: 'Enlightened', stats: { spellCritRating: 20, spirit: 20 }, consumable: true },
+// World buffs: WoWSims has no option for them, so their stats go in as bonus stats, scaled by uptime (a buff up
+// half the kill adds half). They follow the player, like consumables: the consumes what-if uses the top players'.
+// Percent buffs (Spirit of Zandalar) take their share of the player's strength and agility at the pull, which
+// already includes them (combatant info), so the share is of the stats without the buff.
+interface StatBuff {
+  name: string;
+  stats?: Partial<Record<StatName, number>>;
+  /** Percent more strength and agility. */
+  pct?: number;
+  consumable: boolean;
+}
+const crit = (pct: number) => pct * RATING_PER_PCT.crit;
+const RALLYING_CRY: StatBuff = { name: 'Rallying Cry of the Dragonslayer', stats: { attackPower: 140, rangedAttackPower: 140, critRating: crit(5) }, consumable: true };
+// WoW Forever's Warchief's Blessing and the Alliance's Might of Stormwind are the same buff: 15% attack speed and 15%
+// spell haste (and 300 health, 10 mana per 5 s). Haste rating speeds up both in the sim (sim/core/unit.go). Each
+// shows in the log under two IDs: the visible aura and a hidden one with the effects.
+const HASTE_BUFF = (name: string): StatBuff => ({ name, stats: { hasteRating: 15 * RATING_PER_PCT.haste }, consumable: true });
+const SPIRIT_OF_ZANDALAR: StatBuff = { name: 'Spirit of Zandalar', pct: 15, consumable: true };
+export const WORLD_BUFFS: Record<number, StatBuff> = {
+  22888: RALLYING_CRY,
+  355363: RALLYING_CRY,
+  15366: { name: 'Songflower Serenade', stats: { strength: 15, agility: 15, stamina: 15, intellect: 15, spirit: 15, critRating: crit(5) }, consumable: true },
+  16609: HASTE_BUFF("Warchief's Blessing"),
+  1304594: HASTE_BUFF("Warchief's Blessing"),
+  355366: HASTE_BUFF("Warchief's Blessing"),
+  460939: HASTE_BUFF('Might of Stormwind'),
+  1304678: HASTE_BUFF('Might of Stormwind'),
+  460940: HASTE_BUFF('Might of Stormwind'),
+  24425: SPIRIT_OF_ZANDALAR,
+  355365: SPIRIT_OF_ZANDALAR,
+  22817: { name: "Fengus' Ferocity", stats: { attackPower: 200, rangedAttackPower: 200 }, consumable: true },
+  // Spell crit only (ratings are shared with melee in Forever, so it can't go in as rating) and stamina: listed,
+  // not simmed, as nothing a DPS sim measures changes.
+  22820: { name: "Slip'kik's Savvy", consumable: true },
+  22818: { name: "Mol'dar's Moxie", consumable: true },
 };
+export const WORLD_BUFF_IDS = new Set(Object.keys(WORLD_BUFFS).map(Number));
+/** Kept for older callers; every stat buff here is a world buff. */
+export const STAT_BUFF_IDS = WORLD_BUFF_IDS;
 
-/**
- * Applies another player's consumable-driven environment (drums, stat-buff consumables like
- * Power Core) on top of an environment, for the "top 10 consumes" scenario.
- */
-export function withConsumablesFrom(
-  env: SimEnvironment,
-  others: { buffs: AuraUptime[]; drums?: string; durationSec: number }[],
-  durationSec: number,
-): SimEnvironment {
+function addStatBuff(env: SimEnvironment, sb: StatBuff, uptimePct: number, suffix = '') {
+  const share = uptimePct / 100;
+  for (const [stat, value] of Object.entries(sb.stats ?? {})) {
+    const idx = STAT[stat as StatName];
+    env.bonusStats[idx] = (env.bonusStats[idx] ?? 0) + value * share;
+  }
+  if (sb.pct && env.baseStats) {
+    const f = sb.pct / (100 + sb.pct);
+    env.bonusStats[STAT.strength] = (env.bonusStats[STAT.strength] ?? 0) + env.baseStats.strength * f * share;
+    env.bonusStats[STAT.agility] = (env.bonusStats[STAT.agility] ?? 0) + env.baseStats.agility * f * share;
+  }
+  const simmed = !!(sb.stats || (sb.pct && env.baseStats));
+  env.detected.push(`${sb.name} (${Math.round(uptimePct)}%${simmed ? '' : ', not simmed'})${suffix}`);
+}
+
+/** Your environment with the world buffs most of the group had, for the group's consumes scenario. */
+export function withConsumablesFrom(env: SimEnvironment, others: { buffs: AuraUptime[]; durationSec: number }[], durationSec: number): SimEnvironment {
   const out = structuredClone(env);
   if (!others.length) return out;
   const half = others.length / 2;
-  const drums = others.map((o) => o.drums).filter(Boolean) as string[];
-  if (!out.partyBuffs.drums && drums.length >= half) {
-    out.partyBuffs.drums = drums.sort((a, b) => drums.filter((d) => d === b).length - drums.filter((d) => d === a).length)[0];
-    out.detected.push('Drums (top 10)');
-  }
-  for (const [idStr, sb] of Object.entries(STAT_BUFFS)) {
-    if (!sb.consumable) continue;
-    const id = Number(idStr);
-    // Seconds of buff per fight, rescaled to this fight's length (a 20 s buff covers less of a long kill).
+  const seen = new Set<string>();
+  for (const [idStr, sb] of Object.entries(WORLD_BUFFS)) {
+    if (!sb.consumable || seen.has(sb.name)) continue;
+    seen.add(sb.name);
+    const ids = Object.entries(WORLD_BUFFS)
+      .filter(([, b]) => b.name === sb.name)
+      .map(([id]) => Number(id));
+    // Seconds of buff per fight, rescaled to this fight's length.
     const seconds = others
-      .map((o) => ({ b: o.buffs.find((b) => b.id === id), d: o.durationSec }))
+      .map((o) => ({ b: o.buffs.find((b) => ids.includes(b.id)), d: o.durationSec }))
       .filter((x) => x.b && x.b.uptimePct > 0)
       .map((x) => (x.b!.uptimePct / 100) * x.d);
     if (seconds.length < half || out.detected.some((d) => d.startsWith(sb.name))) continue;
-    const uptime = Math.min(100, ((seconds.reduce((s, v) => s + v, 0) / seconds.length) / durationSec) * 100);
-    for (const [stat, value] of Object.entries(sb.stats)) {
-      const idx = STAT[stat as keyof typeof STAT];
-      out.bonusStats[idx] = (out.bonusStats[idx] ?? 0) + (value * uptime) / 100;
-    }
-    out.detected.push(`${sb.name} (top 10, ${Math.round(uptime)}%)`);
+    const uptime = Math.min(100, (seconds.reduce((s, v) => s + v, 0) / seconds.length / durationSec) * 100);
+    addStatBuff(out, WORLD_BUFFS[Number(idStr)], uptime, ' (group)');
   }
   return out;
 }
-export const STAT_BUFF_IDS = new Set(Object.keys(STAT_BUFFS).map(Number));
 
-const IMPROVED = 'TristateEffectImproved';
+type Rule = {
+  ids?: number[];
+  names: string[];
+  minUptime: number;
+  field: string;
+  /** A fixed value, or one per spell ID (ranked fields: 1 = the first rank in the manifest, 2 = the next). */
+  value: unknown;
+  byId?: Record<number, unknown>;
+  label: string;
+};
+
 const REGULAR = 'TristateEffectRegular';
 
-type Rule = { names: string[]; minUptime: number; field: string; value: unknown; label: string };
-
-// Buffs that are up most of the fight count from 50% uptime; short raid cooldowns count if present at all.
+// Buffs that are up most of the fight count from 50% uptime.
 const RAID: Rule[] = [
-  { names: ['Arcane Brilliance', 'Arcane Intellect'], minUptime: 50, field: 'arcaneBrilliance', value: true, label: 'Arcane Intellect' },
-  { names: ['Prayer of Fortitude', 'Power Word: Fortitude'], minUptime: 50, field: 'powerWordFortitude', value: IMPROVED, label: 'Fortitude' },
-  { names: ['Gift of the Wild', 'Mark of the Wild'], minUptime: 50, field: 'giftOfTheWild', value: IMPROVED, label: 'Mark of the Wild' },
-  { names: ['Prayer of Spirit', 'Divine Spirit'], minUptime: 50, field: 'divineSpirit', value: IMPROVED, label: 'Divine Spirit' },
-  { names: ['Prayer of Shadow Protection', 'Shadow Protection'], minUptime: 50, field: 'shadowProtection', value: true, label: 'Shadow Protection' },
-  { names: ['Bloodlust', 'Heroism'], minUptime: 0, field: 'bloodlust', value: true, label: 'Bloodlust' },
+  { ids: [10157, 23028], names: ['Arcane Intellect', 'Arcane Brilliance'], minUptime: 50, field: 'arcaneIntellect', value: true, label: 'Arcane Intellect' },
+  { ids: [10938, 21564], names: ['Power Word: Fortitude', 'Prayer of Fortitude'], minUptime: 50, field: 'powerWordFortitude', value: true, label: 'Fortitude' },
+  { ids: [9885, 21850], names: ['Mark of the Wild', 'Gift of the Wild'], minUptime: 50, field: 'markOfTheWild', value: true, label: 'Mark of the Wild' },
+  { ids: [27681, 27841], names: ['Prayer of Spirit', 'Divine Spirit'], minUptime: 50, field: 'prayerOfSpirit', value: true, label: 'Divine Spirit' },
+  { ids: [10958, 27683], names: ['Shadow Protection', 'Prayer of Shadow Protection'], minUptime: 50, field: 'shadowProtection', value: true, label: 'Shadow Protection' },
+  { ids: [10441, 25362], names: ['Strength of Earth'], minUptime: 30, field: 'strengthOfEarthTotem', value: 1, byId: { 25362: 2 }, label: 'Strength of Earth Totem' },
+  { ids: [10626, 25360], names: ['Grace of Air'], minUptime: 30, field: 'graceOfAirTotem', value: 1, byId: { 25360: 2 }, label: 'Grace of Air Totem' },
+  // 1: rank 6 (the trainer's), 2: rank 7 (Manual of Battle Shout VII). 3 (rank 7 plus a warrior's 3-piece
+  // Battlegear of Wrath) can't be told from the log.
+  { ids: [11551, 25289], names: ['Battle Shout'], minUptime: 50, field: 'battleShout', value: 1, byId: { 25289: 2 }, label: 'Battle Shout' },
+  { ids: [20906, 19506], names: ['Trueshot Aura'], minUptime: 50, field: 'trueshotAura', value: true, label: 'Trueshot Aura' },
+  { ids: [24932], names: ['Leader of the Pack'], minUptime: 50, field: 'leaderOfThePack', value: true, label: 'Leader of the Pack' },
+  { ids: [24907], names: ['Moonkin Aura'], minUptime: 50, field: 'moonkinAura', value: true, label: 'Moonkin Aura' },
+  { ids: [20190], names: ['Aspect of the Wild'], minUptime: 50, field: 'aspectOfTheWild', value: true, label: 'Aspect of the Wild' },
+  { ids: [24597], names: ['Furious Howl'], minUptime: 0, field: 'furiousHowl', value: true, label: 'Furious Howl' },
 ];
 const PARTY: Rule[] = [
-  { names: ['Leader of the Pack'], minUptime: 50, field: 'leaderOfThePack', value: REGULAR, label: 'Leader of the Pack' },
-  { names: ['Sanctity Aura'], minUptime: 50, field: 'sanctityAura', value: IMPROVED, label: 'Sanctity Aura' },
-  { names: ['Trueshot Aura'], minUptime: 50, field: 'trueshotAura', value: true, label: 'Trueshot Aura' },
-  { names: ['Ferocious Inspiration'], minUptime: 30, field: 'ferociousInspiration', value: 1, label: 'Ferocious Inspiration' },
-  { names: ['Battle Shout'], minUptime: 50, field: 'battleShout', value: IMPROVED, label: 'Battle Shout' },
-  { names: ['Commanding Shout'], minUptime: 50, field: 'commandingShout', value: IMPROVED, label: 'Commanding Shout' },
-  { names: ['Grace of Air'], minUptime: 30, field: 'graceOfAirTotem', value: IMPROVED, label: 'Grace of Air Totem' },
-  { names: ['Strength of Earth'], minUptime: 30, field: 'strengthOfEarthTotem', value: IMPROVED, label: 'Strength of Earth Totem' },
-  { names: ['Windfury Totem'], minUptime: 0, field: 'windfuryTotem', value: IMPROVED, label: 'Windfury Totem' },
-  { names: ['Braided Eternium Chain'], minUptime: 50, field: 'braidedEterniumChain', value: true, label: 'Braided Eternium Chain' },
-  { names: ['Moonkin Aura'], minUptime: 50, field: 'moonkinAura', value: REGULAR, label: 'Moonkin Aura' },
-  { names: ['Totem of Wrath'], minUptime: 30, field: 'totemOfWrath', value: 1, label: 'Totem of Wrath' },
-  { names: ['Wrath of Air Totem'], minUptime: 30, field: 'wrathOfAirTotem', value: REGULAR, label: 'Wrath of Air Totem' },
-  { names: ['Mana Spring'], minUptime: 30, field: 'manaSpringTotem', value: REGULAR, label: 'Mana Spring Totem' },
-  { names: ['Chain of the Twilight Owl'], minUptime: 50, field: 'chainOfTheTwilightOwl', value: true, label: 'Chain of the Twilight Owl' },
-  { names: ['Eye of the Night'], minUptime: 50, field: 'eyeOfTheNight', value: true, label: 'Eye of the Night' },
-  { names: ['Jade Pendant of Blasting'], minUptime: 50, field: 'jadePendantOfBlasting', value: true, label: 'Jade Pendant of Blasting' },
-  { names: ['Heroic Presence'], minUptime: 50, field: 'draeneiRacialMelee', value: true, label: 'Heroic Presence' },
+  { ids: [11767], names: ['Blood Pact'], minUptime: 50, field: 'bloodPact', value: true, label: 'Blood Pact' },
+  { ids: [10293], names: ['Devotion Aura'], minUptime: 50, field: 'devotionAura', value: true, label: 'Devotion Aura' },
+  { ids: [10301], names: ['Retribution Aura'], minUptime: 50, field: 'retributionAura', value: true, label: 'Retribution Aura' },
+  { ids: [19746], names: ['Concentration Aura'], minUptime: 50, field: 'concentrationAura', value: true, label: 'Concentration Aura' },
+  { ids: [10494], names: ['Mana Spring'], minUptime: 30, field: 'manaSpringTotem', value: REGULAR, label: 'Mana Spring Totem' },
+  { ids: [10405], names: ['Stoneskin'], minUptime: 30, field: 'stoneskinTotem', value: REGULAR, label: 'Stoneskin Totem' },
+  { ids: [16939], names: ['Darkspear'], minUptime: 50, field: 'darkspear', value: true, label: 'Darkspear' },
+  { ids: [18264], names: ["Headmaster's Charge"], minUptime: 50, field: 'headmastersCharge', value: true, label: "Headmaster's Charge" },
 ];
 const INDIVIDUAL: Rule[] = [
-  { names: ['Greater Blessing of Kings', 'Blessing of Kings'], minUptime: 50, field: 'blessingOfKings', value: true, label: 'Blessing of Kings' },
-  { names: ['Greater Blessing of Might', 'Blessing of Might'], minUptime: 50, field: 'blessingOfMight', value: IMPROVED, label: 'Blessing of Might' },
-  { names: ['Greater Blessing of Salvation', 'Blessing of Salvation'], minUptime: 50, field: 'blessingOfSalvation', value: true, label: 'Blessing of Salvation' },
-  { names: ['Greater Blessing of Wisdom', 'Blessing of Wisdom'], minUptime: 50, field: 'blessingOfWisdom', value: IMPROVED, label: 'Blessing of Wisdom' },
-  { names: ['Unleashed Rage'], minUptime: 50, field: 'unleashedRage', value: true, label: 'Unleashed Rage' },
+  { ids: [25898, 20217], names: ['Greater Blessing of Kings', 'Blessing of Kings'], minUptime: 50, field: 'greaterBlessingOfKings', value: true, label: 'Blessing of Kings' },
+  // The normal blessing's top ranks give what the greater blessing's do.
+  { ids: [25782, 25916, 19838, 25291], names: ['Greater Blessing of Might', 'Blessing of Might'], minUptime: 50, field: 'greaterBlessingOfMight', value: 1, byId: { 25916: 2, 25291: 2 }, label: 'Blessing of Might' },
+  { ids: [25894, 25918, 19854, 25290], names: ['Greater Blessing of Wisdom', 'Blessing of Wisdom'], minUptime: 50, field: 'greaterBlessingOfWisdom', value: 1, byId: { 25918: 2, 25290: 2 }, label: 'Blessing of Wisdom' },
+  { ids: [9910], names: ['Thorns'], minUptime: 50, field: 'thorns', value: true, label: 'Thorns' },
 ];
+// Boss debuffs up 40% of the fight or more count for all of it. (The TBC sim took the log's windows; that patch
+// isn't ported to the Forever sim yet.)
 const DEBUFFS: Rule[] = [
-  { names: ['Sunder Armor'], minUptime: 40, field: 'sunderArmor', value: true, label: 'Sunder Armor' },
-  { names: ['Expose Armor'], minUptime: 40, field: 'exposeArmor', value: IMPROVED, label: 'Expose Armor' },
-  { names: ['Faerie Fire', 'Faerie Fire (Feral)'], minUptime: 40, field: 'faerieFire', value: IMPROVED, label: 'Faerie Fire' },
-  { names: ['Curse of Recklessness'], minUptime: 40, field: 'curseOfRecklessness', value: true, label: 'Curse of Recklessness' },
-  { names: ['Blood Frenzy'], minUptime: 40, field: 'bloodFrenzy', value: true, label: 'Blood Frenzy' },
-  // Blood Frenzy doesn't always show up as its own debuff; an Arms warrior keeping up
-  // Mortal Strike almost always has it talented.
-  { names: ['Mortal Strike'], minUptime: 40, field: 'bloodFrenzy', value: true, label: 'Blood Frenzy (from Mortal Strike)' },
-  { names: ["Hunter's Mark"], minUptime: 40, field: 'huntersMark', value: IMPROVED, label: "Hunter's Mark" },
-  { names: ['Judgement of the Crusader'], minUptime: 40, field: 'improvedSealOfTheCrusader', value: IMPROVED, label: 'Judgement of the Crusader' },
-  { names: ['Judgement of Wisdom'], minUptime: 40, field: 'judgementOfWisdom', value: true, label: 'Judgement of Wisdom' },
-  { names: ['Judgement of Light'], minUptime: 40, field: 'judgementOfLight', value: true, label: 'Judgement of Light' },
-  { names: ['Misery'], minUptime: 40, field: 'misery', value: true, label: 'Misery' },
-  { names: ['Curse of the Elements'], minUptime: 40, field: 'curseOfElements', value: IMPROVED, label: 'Curse of the Elements' },
-  { names: ['Mangle (Cat)', 'Mangle (Bear)'], minUptime: 40, field: 'mangle', value: true, label: 'Mangle' },
-  // "Critical Mass" is what WoWSims' spell list calls Improved Scorch's debuff (22959).
-  { names: ['Improved Scorch', 'Fire Vulnerability', 'Critical Mass'], minUptime: 40, field: 'improvedScorch', value: true, label: 'Improved Scorch' },
-  { names: ["Winter's Chill"], minUptime: 40, field: 'wintersChill', value: true, label: "Winter's Chill" },
-  { names: ['Gift of Arthas'], minUptime: 40, field: 'giftOfArthas', value: true, label: 'Gift of Arthas' },
+  { ids: [11597], names: ['Sunder Armor'], minUptime: 40, field: 'sunderArmor', value: true, label: 'Sunder Armor' },
+  { ids: [11198], names: ['Expose Armor'], minUptime: 40, field: 'exposeArmor', value: true, label: 'Expose Armor' },
+  { ids: [9907, 17392], names: ['Faerie Fire', 'Faerie Fire (Feral)'], minUptime: 40, field: 'faerieFire', value: true, label: 'Faerie Fire' },
+  { ids: [11717], names: ['Curse of Recklessness'], minUptime: 40, field: 'curseOfRecklessness', value: true, label: 'Curse of Recklessness' },
+  { ids: [1311680, 11722], names: ['Curse of the Elements'], minUptime: 40, field: 'curseOfElements', value: true, label: 'Curse of the Elements' },
+  { ids: [14325], names: ["Hunter's Mark"], minUptime: 40, field: 'huntersMark', value: true, label: "Hunter's Mark" },
+  { ids: [20303], names: ['Judgement of the Crusader'], minUptime: 40, field: 'judgementOfTheCrusader', value: REGULAR, label: 'Judgement of the Crusader' },
+  { ids: [20346], names: ['Judgement of Light'], minUptime: 40, field: 'judgementOfLight', value: true, label: 'Judgement of Light' },
+  { ids: [20355], names: ['Judgement of Wisdom'], minUptime: 40, field: 'judgementOfWisdom', value: true, label: 'Judgement of Wisdom' },
+  { ids: [11374], names: ['Gift of Arthas'], minUptime: 40, field: 'giftOfArthas', value: true, label: 'Gift of Arthas' },
+  { ids: [16928], names: ['Armor Shatter'], minUptime: 40, field: 'armorShatter', value: true, label: 'Armor Shatter (Annihilator)' },
+  { ids: [21992], names: ['Thunderfury'], minUptime: 40, field: 'thunderfury', value: true, label: 'Thunderfury' },
+  { ids: [11556], names: ['Demoralizing Shout'], minUptime: 40, field: 'demoralizingShout', value: true, label: 'Demoralizing Shout' },
+  { ids: [9898], names: ['Demoralizing Roar'], minUptime: 40, field: 'demoralizingRoar', value: true, label: 'Demoralizing Roar' },
+  { ids: [11581], names: ['Thunder Clap'], minUptime: 40, field: 'thunderClap', value: true, label: 'Thunder Clap' },
 ];
 
 function apply(rules: Rule[], auras: AuraUptime[], target: Record<string, unknown>, detected: string[]) {
   for (const rule of rules) {
     if (target[rule.field] !== undefined) continue;
-    const aura = auras.find((a) => rule.names.includes(a.name) && a.uptimePct >= rule.minUptime && (a.uptimePct > 0 || a.uses > 0));
-    if (aura) {
-      target[rule.field] = rule.value;
-      detected.push(aura.assumed ? `${rule.label} (party shaman, assumed)` : rule.label);
-    }
+    const matches = auras.filter((a) => (rule.ids?.includes(a.id) || rule.names.includes(a.name)) && a.uptimePct >= rule.minUptime && (a.uptimePct > 0 || a.uses > 0));
+    if (!matches.length) continue;
+    // The highest rank seen wins.
+    const values = matches.map((a) => rule.byId?.[a.id] ?? rule.value);
+    target[rule.field] = typeof rule.value === 'number' ? Math.max(...(values as number[])) : rule.value;
+    detected.push(rule.label + (typeof rule.value === 'number' && rule.byId ? ` (rank ${target[rule.field]})` : ''));
   }
-}
-
-/** When a boss debuff was up, as shares of the fight; WoWSims' Debuffs.uptimeWindows (our patch). */
-export interface DebuffWindow {
-  debuff: string;
-  start: number;
-  end: number;
-}
-
-// Debuffs the sim can switch on and off by window. ISB and Expose Weakness have their own uptime.
-const WINDOWED = new Set([...DEBUFFS.map((r) => r.field), 'shadowWeaving']);
-
-/**
- * A debuff's logged bands as merged windows. None when it was up (nearly) all fight, so the sim
- * keeps its own ramp-up (Sunder stacks, Expose Armor at 10 s) there.
- */
-function windowsOf(field: string, aura: AuraUptime, durationSec: number): DebuffWindow[] {
-  const share = (sec: number) => {
-    const s = Math.min(1, Math.max(0, sec / durationSec));
-    return s < 0.005 ? 0 : s > 0.995 ? 1 : Math.round(s * 10000) / 10000;
-  };
-  const out: DebuffWindow[] = [];
-  for (const [from, to] of [...(aura.bands ?? [])].sort((a, b) => a[0] - b[0])) {
-    const start = share(from);
-    const end = share(to);
-    if (end <= start) continue;
-    const last = out[out.length - 1];
-    // A gap under a second is a refresh, not a drop.
-    if (last && start <= last.end + 1 / durationSec) last.end = Math.max(last.end, end);
-    else out.push({ debuff: field, start, end });
-  }
-  return uptimeOfWindows(out) >= 0.98 ? [] : out;
-}
-
-const uptimeOfWindows = (windows: DebuffWindow[]) => windows.reduce((s, w) => s + w.end - w.start, 0);
-
-/**
- * Boss debuffs. With the log's bands (and the fight length), any debuff that was up at all goes in,
- * for the windows it was up; without them (older saved results), those up 40% of the fight or more
- * go in for all of it.
- */
-function applyDebuffs(auras: AuraUptime[], env: SimEnvironment, durationSec?: number) {
-  const windowed = (a: AuraUptime) => !!durationSec && a.bands !== undefined;
-  // Blood Frenzy has two rules (its debuff and Mortal Strike); the one up longest wins.
-  const best = new Map<string, { rule: Rule; aura: AuraUptime }>();
-  for (const rule of DEBUFFS) {
-    const aura = auras.find((a) => rule.names.includes(a.name) && a.uptimePct >= (windowed(a) ? 1 : rule.minUptime) && (a.uptimePct > 0 || a.uses > 0));
-    const prev = best.get(rule.field);
-    if (aura && (!prev || aura.uptimePct > prev.aura.uptimePct)) best.set(rule.field, { rule, aura });
-  }
-  for (const [field, { rule, aura }] of best) addDebuff(env, field, rule.value, rule.label, aura, durationSec);
-}
-
-function addDebuff(env: SimEnvironment, field: string, value: unknown, label: string, aura: AuraUptime, durationSec?: number) {
-  env.debuffs[field] = value;
-  const windows = durationSec && aura.bands ? windowsOf(field, aura, durationSec) : [];
-  if (windows.length) env.debuffs.uptimeWindows = [...((env.debuffs.uptimeWindows as DebuffWindow[] | undefined) ?? []), ...windows];
-  env.detected.push(windows.length ? `${label} (${Math.round(uptimeOfWindows(windows) * 100)}%)` : label);
 }
 
 /** Every aura name this module turns into a sim setting (for the audit script). */
 export const HANDLED_AURA_NAMES = new Set([
   ...[...RAID, ...PARTY, ...INDIVIDUAL, ...DEBUFFS].flatMap((r) => r.names),
-  'Windfury Attack',
-  'Shadow Vulnerability',
-  'Shadow Weaving',
-  ...Object.values(STAT_BUFFS).map((b) => b.name),
+  ...Object.values(WORLD_BUFFS).map((b) => b.name),
+  'Windfury Totem',
+  'Flametongue Totem',
   'Power Infusion',
-  'Expose Weakness',
   'Innervate',
   'Mana Tide',
 ]);
 
-// "Shadow Vulnerability" is the name of two debuffs: Shadow Weaving (priest) and Improved Shadow
-// Bolt (warlock, one ID per rank), so these go by spell ID.
-const SHADOW_WEAVING_ID = 15258;
+/** No warlock Improved Shadow Bolt rule in Forever's buff list yet; kept for the raid audit. */
 export const IMPROVED_SHADOW_BOLT_IDS = [17794, 17797, 17798, 17799, 17800];
 
-export function buildEnvironment(
-  buffs: AuraUptime[],
-  bossDebuffs: AuraUptime[],
-  drums?: string,
-  // consumableBuffs: whose consumable stat buffs (Power Core...) to use; defaults to `buffs`.
-  // isbHitPct: share of the player's shadow hits that had Improved Shadow Bolt, if measured.
-  // shadowPriestDps: a shadow priest in the party (Vampiric Touch mana).
-  // durationSec: the fight's length, to turn boss debuff bands into windows.
-  opts: { consumableBuffs?: AuraUptime[]; isbHitPct?: number; shadowPriestDps?: number; durationSec?: number } = {},
-): SimEnvironment {
-  const env: SimEnvironment = { raidBuffs: {}, partyBuffs: {}, individualBuffs: {}, debuffs: {}, bonusStats: {}, detected: [] };
+/** Windfury and Flametongue Totem hits the player did, and their melee swings (hits and misses). */
+export interface WeaponTotemHits {
+  windfury: number;
+  flametongue: number;
+  swings: number;
+}
+
+/**
+ * Whether a weapon totem was up: a few hits (a single one can come from a shaman's group briefly), and enough of
+ * them per swing for the totem to have been up at least 40% of the fight, the rule for other buffs. Windfury
+ * Totem procs on about one main-hand hit in five, Flametongue Totem on every one.
+ */
+export function weaponTotemUp(hits: number, swings: number, perSwing: number) {
+  return hits >= 3 && (!swings || hits / swings / perSwing >= 0.4);
+}
+export const WINDFURY_PER_SWING = 0.2;
+const FLAMETONGUE_PER_SWING = 1;
+
+export interface EnvironmentOptions {
+  /** Whose world buffs to use; defaults to `buffs`. */
+  consumableBuffs?: AuraUptime[];
+  /** The fight's length in seconds. */
+  durationSec?: number;
+  /** Weapon totems' hits the player did, and their melee swings: the totems have no buff in the log, only hits. */
+  weaponTotems?: WeaponTotemHits;
+  /** Strength and agility at the pull (combatant info), for percent world buffs. */
+  baseStats?: { strength: number; agility: number };
+  /** Mana a boss mechanic paid for (Power Overwhelming), as MP5 over the fight. */
+  freeMana?: { name: string; uptimePct: number; mp5: number; hastePct?: number };
+}
+
+export function buildEnvironment(buffs: AuraUptime[], bossDebuffs: AuraUptime[], opts: EnvironmentOptions = {}): SimEnvironment {
+  const env: SimEnvironment = { raidBuffs: {}, partyBuffs: {}, individualBuffs: {}, debuffs: {}, bonusStats: {}, detected: [], baseStats: opts.baseStats };
   apply(RAID, buffs, env.raidBuffs, env.detected);
   apply(PARTY, buffs, env.partyBuffs, env.detected);
-  // Windfury Totem has no buff of its own; its procs show as "Windfury Attack". A single proc can
-  // come from a shaman's group briefly, so require a few.
-  const wf = buffs.find((b) => b.name === 'Windfury Attack');
-  if (!env.partyBuffs.windfuryTotem && wf && wf.uses >= 3) {
-    env.partyBuffs.windfuryTotem = IMPROVED;
+  const totems = opts.weaponTotems;
+  if (totems && weaponTotemUp(totems.windfury, totems.swings, WINDFURY_PER_SWING)) {
+    env.raidBuffs.windfuryTotem = true;
     env.detected.push('Windfury Totem');
   }
+  if (totems && weaponTotemUp(totems.flametongue, totems.swings, FLAMETONGUE_PER_SWING)) {
+    env.raidBuffs.flametongueTotem = true;
+    env.detected.push('Flametongue Totem');
+  }
+  // Each world buff once, at its best uptime: one buff can show under two IDs (see WORLD_BUFFS).
+  const worldBuffs = new Map<string, { sb: StatBuff; uptimePct: number }>();
   for (const b of [...buffs, ...(opts.consumableBuffs ?? [])]) {
-    const sb = STAT_BUFFS[b.id];
+    const sb = WORLD_BUFFS[b.id];
     if (!sb || b.uptimePct <= 0) continue;
-    // Consumables follow the player; raid/zone buffs follow the raid.
     const fromConsumableList = opts.consumableBuffs?.includes(b) ?? false;
     if (opts.consumableBuffs && sb.consumable !== fromConsumableList) continue;
-    for (const [stat, value] of Object.entries(sb.stats)) {
-      const idx = STAT[stat as keyof typeof STAT];
-      env.bonusStats[idx] = (env.bonusStats[idx] ?? 0) + (value * b.uptimePct) / 100;
-    }
-    env.detected.push(`${sb.name} (${Math.round(b.uptimePct)}%)`);
+    if ((worldBuffs.get(sb.name)?.uptimePct ?? 0) < b.uptimePct) worldBuffs.set(sb.name, { sb, uptimePct: b.uptimePct });
   }
+  for (const { sb, uptimePct } of worldBuffs.values()) addStatBuff(env, sb, uptimePct);
   apply(INDIVIDUAL, buffs, env.individualBuffs, env.detected);
-  applyDebuffs(bossDebuffs, env, opts.durationSec);
-  // WoWSims puts the raid's Expose Armor up at 10 s; raids sunder until it lands (5 Sunders by
-  // ~6 s in the logs), and Sunder loses its uptime to it. Both in the sim: Sunder ramps up as in
-  // the game and Expose Armor, the stronger, replaces it at 10 s.
-  const sunder = bossDebuffs.find((a) => a.name === 'Sunder Armor');
-  if (env.debuffs.exposeArmor && !env.debuffs.sunderArmor && sunder && (sunder.uptimePct > 0 || sunder.uses > 0)) {
-    env.debuffs.sunderArmor = true;
-    env.detected.push('Sunder Armor (until Expose Armor)');
+  apply(DEBUFFS, bossDebuffs, env.debuffs, env.detected);
+  // A boss mechanic that made casts free: the sim has no such thing, so the mana it paid for comes as MP5.
+  if (opts.freeMana) {
+    const { name, uptimePct, mp5, hastePct = 0 } = opts.freeMana;
+    if (mp5 > 0) env.bonusStats[STAT.mp5] = (env.bonusStats[STAT.mp5] ?? 0) + mp5;
+    // Its stacking haste, as haste rating at the fight's average (melee, ranged and spells alike in WoW Forever).
+    if (hastePct > 0) env.bonusStats[STAT.hasteRating] = (env.bonusStats[STAT.hasteRating] ?? 0) + hastePct * RATING_PER_PCT.haste;
+    const parts = [mp5 > 0 ? `free casts, as ${Math.round(mp5)} MP5` : '', hastePct > 0 ? `${hastePct.toFixed(1)}% haste on average from its stacks` : ''].filter(Boolean);
+    env.detected.push(`${name} (up ${Math.round(uptimePct)}% of the kill: ${parts.join('; ')})`);
   }
-  if (drums) {
-    env.partyBuffs.drums = drums;
-    env.detected.push('Drums');
-  }
-  const weaving = bossDebuffs.find((a) => a.id === SHADOW_WEAVING_ID);
-  if (weaving && weaving.uptimePct >= (opts.durationSec && weaving.bands ? 1 : 40)) addDebuff(env, 'shadowWeaving', true, 'Shadow Weaving', weaving, opts.durationSec);
-  // ISB from all warlocks in the raid. In WoWSims the raid's fixed-uptime ISB and a player's own
-  // ISB procs are the same aura, so they merge (up if either is) like the real shared debuff.
-  // WoWSims applies the fixed uptime as a chance per hit, so the share of the player's own hits
-  // that had it is the better number when we have it.
-  const isb = bossDebuffs.find((a) => IMPROVED_SHADOW_BOLT_IDS.includes(a.id));
-  const isbPct = opts.isbHitPct ?? isb?.uptimePct;
-  if (isb && isbPct !== undefined && isbPct > 10) {
-    env.debuffs.isbUptime = Math.round(isbPct) / 100;
-    env.detected.push(`Improved Shadow Bolt (${Math.round(isbPct)}%${opts.isbHitPct !== undefined ? ' of your hits' : ''})`);
-  }
-  // Power Infusion from a priest.
-  const pi = buffs.find((b) => b.name === 'Power Infusion');
+  const pi = buffs.find((b) => b.id === 10060 || b.name === 'Power Infusion');
   if (pi && pi.uses > 0) {
     env.individualBuffs.powerInfusions = pi.uses;
     env.detected.push(`Power Infusion ×${pi.uses}`);
   }
-  // Mana from others: Innervate, a shaman's Mana Tide Totem, a party shadow priest's Vampiric Touch.
-  const innervate = buffs.find((b) => b.name === 'Innervate');
+  const innervate = buffs.find((b) => b.id === 29166 || b.name === 'Innervate');
   if (innervate && innervate.uses > 0) {
     env.individualBuffs.innervates = innervate.uses;
     env.detected.push(`Innervate ×${innervate.uses}`);
   }
-  const tide = buffs.find((b) => b.name === 'Mana Tide' || b.name === 'Mana Tide Totem');
+  const tide = buffs.find((b) => b.id === 1325257 || b.name === 'Mana Tide' || b.name === 'Mana Tide Totem');
   if (tide && tide.uses > 0) {
     env.partyBuffs.manaTideTotems = tide.uses;
     env.detected.push(`Mana Tide Totem ×${tide.uses}`);
-  }
-  if (opts.shadowPriestDps) {
-    env.individualBuffs.shadowPriestDps = Math.round(opts.shadowPriestDps);
-    env.detected.push(`Vampiric Touch (party shadow priest, ${Math.round(opts.shadowPriestDps)} DPS)`);
-  }
-  const ew = bossDebuffs.find((a) => a.name === 'Expose Weakness');
-  if (ew && ew.uptimePct > 10) {
-    // Agility of the hunter applying it isn't in the log; use WoWSims' phase 3 default.
-    env.debuffs.exposeWeaknessUptime = Math.round(ew.uptimePct) / 100;
-    env.debuffs.exposeWeaknessHunterAgility = 1210;
-    env.detected.push(`Expose Weakness (${Math.round(ew.uptimePct)}%)`);
   }
   return env;
 }
@@ -307,19 +284,15 @@ export function buildEnvironment(
 const LABELS: Record<string, string> = {
   ...Object.fromEntries([...RAID, ...PARTY, ...INDIVIDUAL, ...DEBUFFS].reverse().map((r) => [r.field, r.label])),
   windfuryTotem: 'Windfury Totem',
-  shadowWeaving: 'Shadow Weaving',
+  flametongueTotem: 'Flametongue Totem',
   powerInfusions: 'Power Infusion',
   innervates: 'Innervate',
   manaTideTotems: 'Mana Tide Totem',
-  shadowPriestDps: 'Vampiric Touch (party shadow priest)',
 };
-const UPTIME_FIELDS: Record<string, string> = { isbUptime: 'Improved Shadow Bolt', exposeWeaknessUptime: 'Expose Weakness' };
-const STAT_NAMES: Record<number, string> = { [STAT.spellDamage]: 'spell damage', [STAT.spellCritRating]: 'spell crit rating', [STAT.spirit]: 'spirit', [STAT.attackPower]: 'attack power' };
 
 /**
- * Your raid buffs and boss debuffs, topped up with what most of the top players had. Nothing you
- * had is taken away (logs miss buffs now and then, so a top player's log can look worse than
- * yours), and uptimes only go up. Returns what was added, for the UI.
+ * Your raid buffs and boss debuffs, topped up with what most of the top players had. Nothing you had is taken
+ * away (logs miss buffs now and then), and ranks and counts only go up. Returns what was added, for the UI.
  */
 export function withTopRaidBuffs(base: SimEnvironment, others: SimEnvironment[]): { env: SimEnvironment; added: string[] } {
   const env = structuredClone(base);
@@ -327,66 +300,28 @@ export function withTopRaidBuffs(base: SimEnvironment, others: SimEnvironment[])
   if (!others.length) return { env, added };
   const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
   for (const section of ['raidBuffs', 'partyBuffs', 'individualBuffs', 'debuffs'] as const) {
+    const target = env[section] as Record<string, unknown>;
     const keys = new Set(others.flatMap((o) => Object.keys(o[section])));
     for (const key of keys) {
-      // Drums are a consumable (see the consumes scenario); the hunter's agility goes with Expose Weakness.
-      if (key === 'drums' || key === 'exposeWeaknessHunterAgility') continue;
-      // Windowed debuffs go by uptime, below.
-      if (section === 'debuffs' && (key === 'uptimeWindows' || WINDOWED.has(key))) continue;
-      const values = others.map((o) => o[section][key]).filter((v) => v !== undefined);
-      if (UPTIME_FIELDS[key]) {
-        const theirs = median(others.map((o) => Number(o[section][key] ?? 0)));
-        const mine = Number(env[section][key] ?? 0);
-        if (theirs > mine + 0.02) {
-          env[section][key] = theirs;
-          if (key === 'exposeWeaknessUptime') env[section].exposeWeaknessHunterAgility ??= others.find((o) => o.debuffs.exposeWeaknessHunterAgility)?.debuffs.exposeWeaknessHunterAgility;
-          added.push(`${UPTIME_FIELDS[key]} ${Math.round(mine * 100)}% → ${Math.round(theirs * 100)}%`);
+      const values = others.map((o) => (o[section] as Record<string, unknown>)[key]).filter((v) => v !== undefined);
+      if (values.length < others.length / 2) continue;
+      if (values.every((v) => typeof v === 'number')) {
+        // Ranks and counts: the median of those who had it, if more than yours.
+        const theirs = median(values as number[]);
+        if (theirs > Number(target[key] ?? 0)) {
+          target[key] = theirs;
+          added.push(LABELS[key] ?? key);
         }
         continue;
       }
-      if (env[section][key] !== undefined || values.length < others.length / 2) continue;
-      // Counts and amounts (Innervates, a shadow priest's DPS...) take the median of those who had it.
-      if (values.every((v) => typeof v === 'number')) {
-        env[section][key] = median(values as number[]);
-        added.push(LABELS[key] ?? key);
-        continue;
-      }
+      if (target[key] !== undefined) continue;
       const counts = new Map<string, number>();
       for (const v of values) counts.set(JSON.stringify(v), (counts.get(JSON.stringify(v)) ?? 0) + 1);
-      env[section][key] = JSON.parse([...counts].sort((a, b) => b[1] - a[1])[0][0]);
+      target[key] = JSON.parse([...counts].sort((a, b) => b[1] - a[1])[0][0]);
       added.push(LABELS[key] ?? key);
     }
   }
-  // Boss debuffs: the median top player's uptime (0 without it, all fight without windows), with
-  // that player's windows, where it's more than yours.
-  const windowsIn = (e: SimEnvironment) => (e.debuffs.uptimeWindows as DebuffWindow[] | undefined) ?? [];
-  const uptimeIn = (e: SimEnvironment, key: string) => {
-    if (e.debuffs[key] === undefined) return 0;
-    const w = windowsIn(e).filter((x) => x.debuff === key);
-    return w.length ? uptimeOfWindows(w) : 1;
-  };
-  for (const key of WINDOWED) {
-    const ups = others.map((o) => uptimeIn(o, key));
-    const theirs = median(ups);
-    const mine = uptimeIn(env, key);
-    if (theirs <= mine + 0.02) continue;
-    const from = others[ups.indexOf(theirs)];
-    env.debuffs[key] ??= from.debuffs[key];
-    const windows = [...windowsIn(env).filter((w) => w.debuff !== key), ...windowsIn(from).filter((w) => w.debuff === key)];
-    if (windows.length) env.debuffs.uptimeWindows = windows;
-    else delete env.debuffs.uptimeWindows;
-    added.push(mine ? `${LABELS[key] ?? key} ${Math.round(mine * 100)}% → ${Math.round(theirs * 100)}%` : (LABELS[key] ?? key));
-  }
-  // Uptime-weighted zone/NPC buffs (Rallying Cry...).
-  const idxs = new Set(others.flatMap((o) => Object.keys(o.bonusStats).map(Number)));
-  for (const idx of idxs) {
-    const theirs = median(others.map((o) => o.bonusStats[idx] ?? 0));
-    const mine = env.bonusStats[idx] ?? 0;
-    if (theirs > mine + 1) {
-      env.bonusStats[idx] = theirs;
-      added.push(`+${Math.round(theirs - mine)} ${STAT_NAMES[idx] ?? `stat ${idx}`} from zone buffs`);
-    }
-  }
-  env.detected.push(...added.map((a) => `${a} (top 10)`));
+  // World buffs are in the consumes what-if (withConsumablesFrom), not here: bonus stats stay yours.
+  env.detected.push(...added.map((a) => `${a} (group)`));
   return { env, added };
 }

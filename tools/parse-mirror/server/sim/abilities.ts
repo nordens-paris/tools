@@ -29,13 +29,18 @@ export function abilityRows(raw: PlayerFightRaw, sim: SimPlayerMetrics, iteratio
     // Command count their real cast, spec.castIds); a spell only one side cast counts 0 on the other.
     // Melee, procs and pet attacks have no casts: compare hits and misses (swings) instead.
     const logCasts = casts.get(name);
-    const byHits = !r?.casts && !(logCasts && !r);
+    // A proc the log shows only as damage but the sim casts, like Deep Wound's bleed or Deadly Poison
+    // (applications without damage of their own, the damage in ticks): every damage event on both sides, the
+    // log's hits and ticks against the sim's ticks and its hits when they did direct damage.
+    const procInLog = !!o && !logCasts && !!r?.casts;
+    const byHits = procInLog || (!r?.casts && !logCasts);
+    const simDirect = !!r && r.unresistedDmg + r.resistedDmg > 0;
     rows.push({
       name,
       realDps,
       simDps,
-      casts: byHits ? (o ? o.landed + o.avoided : 0) : (logCasts ?? 0),
-      simCasts: (byHits ? (r ? r.landed + r.avoided : 0) : (r?.casts ?? 0)) / iterations,
+      casts: byHits ? (o ? o.landed + o.avoided + (procInLog ? (o.ticks ?? 0) : 0) : 0) : (logCasts ?? 0),
+      simCasts: (byHits ? (r ? (procInLog ? r.ticks + (simDirect ? r.landed + r.avoided : 0) : r.landed + r.avoided) : 0) : (r?.casts ?? 0)) / iterations,
       ...(byHits ? { byHits: true } : {}),
       luckDps: luckOf.get(name) ?? 0,
       ...(icons.get(name) ? { icon: icons.get(name) } : {}),

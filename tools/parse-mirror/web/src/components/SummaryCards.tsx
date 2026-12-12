@@ -14,6 +14,36 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
   const you = sim?.execution.find((e) => !e.rank);
   const pctOfTop = dps.median ? (dps.you / dps.median) * 100 : 0;
 
+  // Baseline: no group to take medians of. DPS is set against the sim of your own setup; the rest stand alone.
+  if (!analysis.top.length) {
+    return (
+      <section className="kpis">
+        <Kpi
+          label="DPS"
+          value={fmt(dps.you)}
+          delta={you ? dps.you - you.simDps : undefined}
+          good={you ? dps.you >= you.simDps : undefined}
+          sub={you ? `Sim of your setup ${fmt(you.simDps)}` : 'Simming…'}
+          bar={you?.simDps ? (dps.you / you.simDps) * 100 : undefined}
+        />
+        <Kpi label="Kill time" value={fmt(dur.you)} unit="s" sub="The sims use your kill time" />
+        <Kpi label="Item level" value={fmt(ilvl.you, 1)} sub="Average of your gear" />
+        <Kpi label={analysis.spec.activityLabel} value={fmt(active.you)} unit="%" sub={analysis.spec.caster ? 'Share of the fight spent casting' : 'Share of the fight on the global cooldown'} bar={active.you} />
+        <Kpi
+          label="Execution vs your sim"
+          hint="Your DPS as a share of what the sim says your own gear, talents, buffs and kill time can do. Raw, not scaled by a group: an overall sim bias shows up here too."
+          value={you ? fmt(you.executionPct) : '…'}
+          unit={you ? '%' : undefined}
+          delta={you ? you.executionPct - 100 : undefined}
+          deltaUnit=" pts"
+          good={you ? you.executionPct >= 98 : undefined}
+          sub={you ? `${fmt(you.luckAdjustedPct)}% with luck removed` : 'Simming…'}
+          bar={you?.executionPct}
+        />
+      </section>
+    );
+  }
+
   return (
     <section className="kpis">
       <Kpi label="DPS" value={fmt(dps.you)} delta={dps.you - dps.median} good={dps.you >= dps.median} sub={`${G.short} median ${fmt(dps.median)}${noPi && Math.round(noPi.median) !== Math.round(dps.median) ? ` · ${fmt(noPi.median)} without Power Infusion` : ''}`} bar={pctOfTop} />

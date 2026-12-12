@@ -1,0 +1,530 @@
+{
+  "type": "TypeAPL",
+  "prepullActions": [
+    {
+      "action": {
+        "castSpell": {
+          "spellId": {
+            "itemId": 13937
+          }
+        }
+      },
+      "doAtValue": {
+        "const": {
+          "val": "-1.5s"
+        }
+      }
+    }
+  ],
+  "priorityList": [
+    {
+      "action": {
+        "autocastOtherCooldowns": {}
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "not": {
+            "val": {
+              "warlockAssignedCurseIsActive": {}
+            }
+          }
+        },
+        "castWarlockAssignedCurse": {}
+      }
+    },
+    {
+      "hide": true,
+      "action": {
+        "condition": {
+          "or": {
+            "vals": [
+              {
+                "and": {
+                  "vals": [
+                    {
+                      "auraIsActive": {
+                        "sourceUnit": {
+                          "type": "CurrentTarget"
+                        },
+                        "auraId": {
+                          "spellId": 603
+                        },
+                        "includeReactionTime": true
+                      }
+                    },
+                    {
+                      "cmp": {
+                        "op": "OpLe",
+                        "lhs": {
+                          "auraRemainingTime": {
+                            "sourceUnit": {
+                              "type": "CurrentTarget"
+                            },
+                            "auraId": {
+                              "spellId": 603
+                            }
+                          }
+                        },
+                        "rhs": {
+                          "const": {
+                            "val": "2s"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "and": {
+                  "vals": [
+                    {
+                      "auraIsInactive": {
+                        "sourceUnit": {
+                          "type": "CurrentTarget"
+                        },
+                        "auraId": {
+                          "spellId": 603
+                        },
+                        "includeReactionTime": true
+                      }
+                    },
+                    {
+                      "not": {
+                        "val": {
+                          "spellIsReady": {
+                            "spellId": {
+                              "spellId": 603
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "cmp": {
+                        "op": "OpGt",
+                        "lhs": {
+                          "remainingTime": {}
+                        },
+                        "rhs": {
+                          "math": {
+                            "op": "OpAdd",
+                            "lhs": {
+                              "spellTimeToReady": {
+                                "spellId": {
+                                  "spellId": 603
+                                }
+                              }
+                            },
+                            "rhs": {
+                              "auraDuration": {
+                                "sourceUnit": {
+                                  "type": "CurrentTarget"
+                                },
+                                "auraId": {
+                                  "spellId": 603
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "cmp": {
+                  "op": "OpLe",
+                  "lhs": {
+                    "remainingTime": {}
+                  },
+                  "rhs": {
+                    "variableRef": {
+                      "name": "Doom tick"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "groupReference": {
+          "groupName": "Cooldowns"
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "cmp": {
+            "op": "OpGe",
+            "lhs": {
+              "remainingTime": {}
+            },
+            "rhs": {
+              "variableRef": {
+                "name": "Doom tick"
+              }
+            }
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "spellId": 603
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "auraIsActive": {
+            "auraId": {
+              "spellId": 17941
+            }
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "spellId": 11661
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "and": {
+            "vals": [
+              {
+                "variableRef": {
+                  "name": "Agony time"
+                }
+              },
+              {
+                "not": {
+                  "val": {
+                    "auraIsActive": {
+                      "auraId": {
+                        "spellId": 18288
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "spellId": 18288
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "variableRef": {
+            "name": "Agony time"
+          }
+        },
+        "strictMultidot": {
+          "spellId": {
+            "spellId": 11713
+          },
+          "maxDots": 10,
+          "maxOverlap": {
+            "spellCastTime": {
+              "spellId": {
+                "spellId": 11713
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "cmp": {
+            "op": "OpGt",
+            "lhs": {
+              "spellExpectedDpet": {
+                "spellId": {
+                  "spellId": 11672
+                }
+              }
+            },
+            "rhs": {
+              "variableRef": {
+                "name": "DPET Non DoT"
+              }
+            }
+          }
+        },
+        "strictMultidot": {
+          "spellId": {
+            "spellId": 11672
+          },
+          "maxDots": 10,
+          "maxOverlap": {
+            "spellCastTime": {
+              "spellId": {
+                "spellId": 11672
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "cmp": {
+            "op": "OpGt",
+            "lhs": {
+              "spellExpectedDpet": {
+                "spellId": {
+                  "spellId": 18881
+                }
+              }
+            },
+            "rhs": {
+              "variableRef": {
+                "name": "DPET Non DoT"
+              }
+            }
+          }
+        },
+        "strictMultidot": {
+          "spellId": {
+            "spellId": 18881
+          },
+          "maxDots": 10,
+          "maxOverlap": {
+            "spellCastTime": {
+              "spellId": {
+                "spellId": 18881
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "cmp": {
+            "op": "OpGt",
+            "lhs": {
+              "spellExpectedDpet": {
+                "spellId": {
+                  "spellId": 11668
+                }
+              }
+            },
+            "rhs": {
+              "variableRef": {
+                "name": "DPET Non DoT"
+              }
+            }
+          }
+        },
+        "strictMultidot": {
+          "spellId": {
+            "spellId": 11668
+          },
+          "maxDots": 10,
+          "maxOverlap": {
+            "spellCastTime": {
+              "spellId": {
+                "spellId": 11668
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "and": {
+            "vals": [
+              {
+                "cmp": {
+                  "op": "OpLt",
+                  "lhs": {
+                    "currentManaPercent": {}
+                  },
+                  "rhs": {
+                    "const": {
+                      "val": "30%"
+                    }
+                  }
+                }
+              },
+              {
+                "cmp": {
+                  "op": "OpGt",
+                  "lhs": {
+                    "remainingTime": {}
+                  },
+                  "rhs": {
+                    "const": {
+                      "val": "60s"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "spellId": 11689
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "castSpell": {
+          "spellId": {
+            "spellId": 11661
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "castSpell": {
+          "spellId": {
+            "spellId": 11689
+          }
+        }
+      }
+    }
+  ],
+  "valueVariables": [
+    {
+      "name": "Doom tick",
+      "value": {
+        "const": {
+          "val": "60s"
+        }
+      }
+    },
+    {
+      "name": "Agony time",
+      "value": {
+        "and": {
+          "vals": [
+            {
+              "not": {
+                "val": {
+                  "dotIsActive": {
+                    "spellId": {
+                      "spellId": 603
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "not": {
+                "val": {
+                  "dotIsActive": {
+                    "spellId": {
+                      "spellId": 11713
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "or": {
+                "vals": [
+                  {
+                    "cmp": {
+                      "op": "OpLt",
+                      "lhs": {
+                        "remainingTime": {}
+                      },
+                      "rhs": {
+                        "variableRef": {
+                          "name": "Doom tick"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "not": {
+                      "val": {
+                        "spellIsReady": {
+                          "spellId": {
+                            "spellId": 603
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "cmp": {
+                "op": "OpGt",
+                "lhs": {
+                  "spellExpectedDpet": {
+                    "spellId": {
+                      "spellId": 11713
+                    }
+                  }
+                },
+                "rhs": {
+                  "variableRef": {
+                    "name": "DPET Non DoT"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "DPET Non DoT",
+      "value": {
+        "max": {
+          "vals": [
+            {
+              "spellExpectedDpet": {
+                "spellId": {
+                  "spellId": 11661
+                }
+              }
+            },
+            {
+              "spellExpectedDpet": {
+                "spellId": {
+                  "spellId": 17923
+                }
+              }
+            },
+            {
+              "spellExpectedDpet": {
+                "spellId": {
+                  "spellId": 17926
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

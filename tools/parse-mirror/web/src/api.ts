@@ -1,5 +1,6 @@
 import type { AnalysisResult, GuildSummary, HealerAnalysis, HealerHistory, HealerKillScores, HealerRaidSummary, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankRaidSummary } from '../../shared/types.ts';
 import { getApiKey } from './apiKey.ts';
+import type { CompareMode } from './route.ts';
 
 // What was sent for tank sims, for this page load.
 const tankUploads = new Map<string, unknown>();
@@ -13,6 +14,7 @@ export interface Quota {
 
 export interface ReportInfo {
   title: string;
+  /** Boss fights. */
   fights: { id: number; name: string; kill: boolean; durationSec: number }[];
   players: { id: number; name: string; icon: string; supported: boolean; fights: number[] }[];
 }
@@ -66,8 +68,8 @@ export const getHealerHistory = (code: string, source: number) => request<Healer
 export const getHealerKill = (code: string, fight: number) => request<HealerKillScores>(`/api/healer/kill/${code}/${fight}`);
 export const getProgress = (code: string, source: number) => request<ProgressSummary>(`/api/progress/${code}/${source}`);
 /** A DPS analysis, or a healer or tank analysis when the player healed or tanked (kind: 'healer' / 'tank'). */
-export const analyze = (report: string, fight: number, source: number, mode: 'top' | 'peers' = 'top') =>
-  request<AnalysisResult | HealerAnalysis | TankAnalysis>('/api/analyze', { report, fight, source, mode });
+export const analyze = (report: string, fight: number, source: number, mode: CompareMode | 'auto' = 'auto', refs: string[] = []) =>
+  request<AnalysisResult | HealerAnalysis | TankAnalysis>('/api/analyze', { report, fight, source, mode, refs });
 export const runSim = <T = SimResult>(analysisId: string) => request<T>('/api/sim', { analysisId });
 
 /** Pulls report code, fight and source out of a Warcraft Logs URL. */

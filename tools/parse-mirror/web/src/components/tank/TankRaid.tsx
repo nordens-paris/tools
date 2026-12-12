@@ -23,7 +23,7 @@ export function TankRaidKpis({ raid }: { raid: RaidSummary }) {
       <div className="kpi">
         <span className="eyebrow">
           Effective health
-          <Hint text="Median over your kills: health ÷ (1 − armor reduction) against a level 73 boss." />
+          <Hint text="Median over your kills: health ÷ (1 − armor reduction) against a level 63 boss." />
         </span>
         <span className="kpi-value">{ehp !== undefined ? k(ehp) : '–'}</span>
         <span className="kpi-sub">Median over {rows.length} kills</span>

@@ -1,472 +1,497 @@
 # Parse Mirror
 
-**Se hvad de bedste gør anderledes, og hvad det er værd i DPS.**
+**See what the best players do differently, and what it's worth in DPS.**
 
-Parse Mirror tager et boss-kill fra Warcraft Logs og sammenligner det med de bedste parses i din
-spec på samme boss. WoWSims regner ud, hvor meget af forskellen der er gear, raid buffs,
-kill-tid, spil og held, og hvad du skal rette først.
+Parse Mirror takes a boss kill from Warcraft Logs and compares it with the best parses in your
+spec on the same boss. WoWSims works out how much of the difference is gear, raid buffs,
+kill time, play and luck, and what you should fix first.
 
-Lavet af Nordens Paris som proof of concept til **WoW Forever**. I dag kører det på TBC
-Anniversary (fresh.warcraftlogs.com), fordi det er der, logs og sim findes.
+Made by Nordens Paris for **WoW Forever** (forever.warcraftlogs.com), with WoWSims Forever as
+the sim: Hyjal Summit, Barrow Deeps and Onyxia. You're compared with the top 10 on the boss, or, for a boss nobody
+has killed yet, with other logs of it or the sim of your own setup ([docs/forever.md](docs/forever.md)). The pictures
+below are from the guild's Hyjal Summit raid of 10 December 2026.
 
-**Understøttede specs:** Fury og Arms Warrior, Destruction og Affliction Warlock, Arcane Mage,
-Shadow Priest, Elemental og Enhancement Shaman, Balance og Feral Druid, Retribution Paladin,
-Combat Rogue, Beast Mastery, Marksmanship og Survival Hunter.
-**Healere:** Holy og Discipline Priest, Holy Paladin, Restoration Shaman og Restoration Druid,
-sammenlignet med healere fra velspillede raids ([afsnit 9](#9-healere)).
-**Tanks:** Protection Warrior, Protection Paladin og bear, sammenlignet med tanks fra velspillede
-raids ([afsnit 10](#10-tanks)).
+**Supported specs:** Fury and Arms Warrior, Assassination, Combat and Subtlety Rogue, Enhancement
+Shaman, Retribution Paladin, Feral Druid (cat), Elemental Shaman, Arcane, Fire and Frost Mage, Affliction, Demonology and Destruction Warlock, Shadow Priest, Balance Druid and Beast Mastery, Marksmanship and Survival Hunter with full analysis and sim. Every DPS spec is now ported to Forever.
+**Healers:** Holy and Discipline Priest, Holy Paladin, Restoration Shaman and Restoration Druid,
+compared with healers from well-played raids ([section 9](#9-healers)).
+**Tanks:** Protection Warrior, Protection Paladin and bear, compared with tanks from well-played
+raids ([section 10](#10-tanks)).
 
-![Forsiden](docs/billeder/01-forside.png)
+![The landing page](docs/images/01-landing.png)
 
 ---
 
-## Brugervejledning
+## User guide
 
-### 1. Indsæt et loglink
+### 1. Paste a log link
 
-Åbn din log på Warcraft Logs, klik på din karakter, og kopiér adressen. Indsæt den på forsiden og
-tryk **Analyze**. Hvad du får, afhænger af linket:
+Open your log on Warcraft Logs, click your character, and copy the address. Paste it on the landing page and
+press **Analyze**. What you get depends on the link:
 
-| Link indeholder | Du får |
+| The link has | You get |
 |---|---|
-| `fight=` og `source=` | Ét kill sammenlignet med top 10 (det meste af denne vejledning), eller for en healer eller tank med spillere fra velspillede raids ([afsnit 9](#9-healere), [10](#10-tanks)) |
-| kun `source=` | Din raid: DPS og parse på hver boss ([afsnit 8](#8-hele-raidet)) |
-| kun rapporten | Alle spillere på alle bosses ([afsnit 8](#8-hele-raidet)) |
+| `fight=` and `source=` | One kill compared with the top 10 (most of this guide), or for a healer or tank with players from well-played raids ([section 9](#9-healers), [10](#10-tanks)) |
+| only `source=` | Your raid: DPS and parse on each boss ([section 8](#8-the-whole-raid)) |
+| only the report | Every player on every boss ([section 8](#8-the-whole-raid)) |
 
-Første analyse af et kill tager 10–30 sekunder at hente. Sims kører derefter i din egen browser
-og tager 10–40 sekunder afhængigt af computeren (første gang hentes simmen, 7 MB). Knapperne under feltet åbner eksempler fra guilden.
+The first analysis of a kill takes 10–30 seconds to fetch. Sims then run in your own browser
+and take 10–40 seconds depending on the computer (the first time the sim is downloaded, 7 MB). The buttons under the field open examples from the guild.
 
-### 2. Overblik: hvad skal jeg rette først?
+### 2. Overview: what should I fix first?
 
-![Overblik](docs/billeder/02-overblik.png)
+![Overview](docs/images/02-overview.png)
 
-Øverst står kampen og dine nøgletal mod top 10's median: DPS, kill-tid, item level, tid brugt på
-at caste (eller GCD-brug for melee) og **execution**, altså hvor godt du spillede dit eget setup
-(se [afsnit 5](#5-sim-hvad-er-forskellen-værd)).
+At the top are the fight and your key numbers against the top 10's median: DPS, kill time, item level, time spent
+casting (or GCD use for melee) and **execution**, that is how well you played your own setup
+(see [section 5](#5-sim-what-is-the-difference-worth)).
 
-Menuen **Boss** ved siden af skifter til en anden boss i samme raid for den samme spiller (kills
-først, derefter wipes), så du kan gå bosserne igennem uden at indsætte et nyt link.
+The **Boss** menu next to it switches to another boss in the same raid for the same player (kills
+first, then wipes), so you can go through the bosses without pasting a new link.
 
-**Fix first** er de tre ting, der mest sandsynligt hæver din DPS: top 10's consumables, hvis
-simmen måler en reel gevinst, og derefter de største fund. Knappen til højre åbner fanen med
-detaljerne.
+**Fix first** is the three things most likely to raise your DPS: the top 10's consumables, if
+the sim measures a real gain, and then the biggest findings. The button on the right opens the tab with
+the details.
 
-![Fund](docs/billeder/03-fund.png)
+![Findings](docs/images/03-findings.png)
 
-**What to look at** er alle fund rangeret efter betydning. "Big impact" og "Worth fixing" er ting
-du selv kan ændre; "Context" forklarer forskelle, der ikke handler om dit spil (længere kill,
-raid buffs du ikke havde, Power Infusion fra en præst). Filtrér på område med knapperne.
+**What to look at** is every finding ranked by importance. "Big impact" and "Worth fixing" are things
+you can change yourself; "Context" explains differences that aren't about your play (longer kill,
+raid buffs you didn't have, Power Infusion from a priest). Filter by area with the buttons.
 
 ### 3. Rotation
 
-![Huller mellem casts](docs/billeder/04-huller.png)
+![Gaps between casts](docs/images/04-gaps.png)
 
-**Gaps between casts** viser hele kampen for dig og top 10 på samme tidsakse: grønt er tid, hvor
-du castede, og hullerne er farvet efter, om gruppen også havde dem. Et gråt hul havde mindst
-halvdelen af gruppen samme sted (en mekanik eller bevægelse); et rødt havde de fleste ikke. Hold
-musen over et hul for "Shared: 8 of 10 had a gap here" eller "Only you". "Samme sted" er samme
-bosliv, fordi faser og de fleste mekanikker sker ved samme liv, ikke samme sekund; for mekanikker
-på et ur (Supremus' faseskift, Air Burst) samme tid. **Avoidable idle** er tiden i huller, kun du
-(eller få) havde, og for casters hvad den kostede i DPS. Dine længste huller står under grafen.
+**Gaps between casts** shows the whole fight for you and the top 10 on the same time axis: green is time where
+you were casting, and the gaps are colored by whether the group had them too. A grey gap was shared by at least
+half the group in the same place (a mechanic or movement); a red one most didn't have. Hover
+over a gap for "Shared: 8 of 10 had a gap here" or "Only you". "The same place" is the same
+boss health, because phases and most mechanics happen at the same health, not the same second; on a fight where
+the group's gaps line up better by time (mechanics on a clock), the same time. **Avoidable idle** is the time in gaps only you
+(or few) had, and for casters what it cost in DPS. Your longest gaps are listed under the chart.
 
-![Casts pr. minut](docs/billeder/05-casts.png)
+![Casts per minute](docs/images/05-casts.png)
 
-Tabellerne viser **cast efficiency** (casts af kerne-abilities mod det maksimalt mulige),
-**casts pr. minut** og **uptimes**. Den grå bjælke er top 10's spænd, stregen deres median, og
-prikken dig (grøn er godt, rød er værd at se på). Hold musen over en bjælke for hver spillers tal.
+The tables show **cast efficiency** (casts of core abilities against the most possible),
+**casts per minute** and **uptimes**. The grey bar is the top 10's range, the line their median, and
+the dot you (green is good, red is worth a look). Hover over a bar for each player's numbers.
 
-### 4. Cooldowns og consumables
+### 4. Cooldowns and consumables
 
-![Cooldowns](docs/billeder/13-cooldowns.png)
+![Cooldowns](docs/images/13-cooldowns.png)
 
-**Cooldown timing** viser hver spillers cooldowns som bjælker på deres egen kamp. Cooldowns
-brugt sammen deler en bjælke. Det røde bånd er Bloodlust, og kolonnen til højre viser, hvornår
-den kom. Brugte du dine cooldowns tidligere end top 10, eller uden at stable dem med Bloodlust,
-står det også som et fund.
+**Cooldown timing** shows each player's cooldowns as bars on their own fight. Cooldowns
+used together share a bar. If you used your cooldowns well before the top 10 (instead of stacking them, often with
+a potion and the execute phase) or well after them, that's also a finding.
 
-![Consumables](docs/billeder/14-consumables.png)
+![Consumables](docs/images/14-consumables.png)
 
-**Consumables** viser pr. kategori, hvad du brugte, hvad top 10 brugte, og hvor mange af dem der
-brugte noget. Forskellene står øverst. "Show every player's consumables" viser alle spillere side
-om side.
+**Consumables** shows per category what you used, what the top 10 used, and how many of them
+used anything. The differences are at the top. "Show every player's consumables" shows every player side
+by side.
 
-### 5. Sim: hvad er forskellen værd?
+### 5. Sim: what is the difference worth?
 
-Sim-fanen kører WoWSims på dit setup, i din egen browser. Den starter automatisk, viser hvor
-mange sims der er færdige, og prikken på fanen forsvinder, når den er klar.
+The Sim tab runs WoWSims on your setup, in your own browser. It starts automatically, shows how
+many sims are done, and the dot on the tab disappears when it's ready.
 
-![Var det held?](docs/billeder/06-held.png)
+![Was it luck?](docs/images/06-luck.png)
 
-**Was it luck?** sammenligner dine crits, miss, resists og proc-uptimes med det, simmen forventer
-for præcis dit gear og dine buffs, og omregner det til DPS. De bedste parses er næsten altid
-heldige: rankings viser hver spillers *bedste* kill ud af mange. **Chance alone** er, hvor meget
-crits og misses alene typisk flytter DPS på en kill som din: 95 % af kills ligger inden for.
+**Was it luck?** compares your crits, misses, resists and proc uptimes with what the sim expects
+for exactly your gear and buffs, and converts it to DPS. The best parses are almost always
+lucky: rankings show each player's *best* kill out of many. **Chance alone** is how much
+crits and misses alone typically move DPS on a kill like yours: 95 % of kills fall within it.
 
-![What-ifs](docs/billeder/07-whatif.png)
+![What-ifs](docs/images/07-whatif.png)
 
-**What would change your DPS?** simmer din karakter med én ting byttet ud ad gangen: top 10's
-consumables, deres raid buffs, rank 1's gear, og det hele samlet. "What changed" viser præcis hvad
-der blev byttet, så du ved hvad du skal skaffe. Consumables og raid buffs lægges kun til; der
-fjernes aldrig noget, du havde. Hver what-if har et ± (fx "+120 DPS · ±25"): 95 %-intervallet fra
-simmens egen tilfældighed. En what-if inden for sit ± er grå, for den kan lige så godt være 0.
+**What would change your DPS?** sims your character with one thing swapped at a time: the top 10's
+consumables, their raid buffs, rank 1's gear, and all of it together. "What changed" shows exactly what
+was swapped, so you know what to get. Consumables and raid buffs are only added; nothing you had is ever
+removed. Some specs get a what-if of their own: a hunter who weaved melee gets **Full melee weave** (with their
+melee DPS from the log), and a warlock whose Demonic Sacrifice was missing gets **With Demonic Sacrifice**. Each what-if has a ± (e.g. "+120 DPS · ±25"): the 95 % interval from
+the sim's own randomness. A what-if within its ± is grey, because it might as well be 0.
 
-![Hvor kommer forskellen fra](docs/billeder/08-forskel.png)
+![Where the difference comes from](docs/images/08-difference.png)
 
-**Where the DPS difference comes from** deler hver top-spillers forskel til dig i fire dele, der
-lægger sig præcist sammen:
+**Where the DPS difference comes from** splits each top player's difference to you into four parts that
+add up exactly:
 
-- **Gear & buffs** (blå): hvad deres gear, talenter, consumables og raid buffs er værd over dine,
-  på din kill-tid.
-- **Kill time** (gul): hvor meget deres kortere (eller længere) kill ændrer simmens tal. Korte kills
-  giver højere DPS, fordi cooldowns og Bloodlust dækker mere af kampen.
-- **Play** (grøn): hvor meget mere af deres setups simmede DPS de fik ud af det end dig, med held
-  fjernet. En grøn bjælke til venstre betyder, at du spillede dit setup bedre, end de spillede deres.
-- **Luck** (skraveret): deres held minus dit.
+- **Gear & buffs** (blue): what their gear, talents, consumables and raid buffs are worth over yours,
+  at your kill time.
+- **Kill time** (yellow): how much their shorter (or longer) kill changes the sim's number. Short kills
+  give higher DPS, because cooldowns cover more of the fight.
+- **Play** (green): how much more of their setup's simmed DPS they got out of it than you, with luck
+  removed. A green bar to the left means you played your setup better than they played theirs.
+- **Luck** (hatched): their luck minus yours.
 
-Simmens tal skaleres med, hvor meget af deres simmede DPS top-spillerne i medianen fik ud af det
-uden held, så en sim, der rammer lidt for højt eller lavt for alle, ikke tæller som play.
+The sim's numbers are scaled by how much of their simmed DPS the median top player got out of it
+without luck, so a sim that hits a bit high or low for everyone doesn't count as play.
 
-Bjælker til højre for "You" er grunde til, at de lavede mere; til venstre grunde til, at de lavede
-mindre. Den tynde lodrette streg er den rigtige forskel. Klik på en af de fire bokse for at
-fremhæve den del. Boksene har også et ±: hvor meget af tallet kan være simmens støj og usikkerhed
-i held-tallene. En boks inden for sit ± er grå.
+Bars to the right of "You" are reasons they did more; to the left reasons they did
+less. The thin vertical line is the real difference. Click one of the four boxes to
+highlight that part. The boxes also have a ±: how much of the number can be the sim's noise and the uncertainty
+in the luck numbers. A box within its ± is grey.
 
-![Play by ability](docs/billeder/34-play-ability.png)
+![Play by ability](docs/images/34-play-ability.png)
 
-**Play by ability** (fold ud under forskellene) deler Play-boksen op pr. ability. For hver ability
-to små plots: hvor mange casts du fik af den, og hvor hårdt hvert cast ramte, begge som andel af
-simmen af dit eget setup (100 % = som simmen, held trukket fra). Prikken er dig, ringen gruppens
-gennemsnit og båndet deres laveste til højeste, så du kan se, hvad der er normalt. Sidste kolonne
-er, hvad forskellen er værd i DPS (+ = gruppen fik mere ud af den), og rækkerne plus "Other"
-lægger sig sammen til Play-boksen. Koster én ability mindst 3 % af din DPS, står den også i
-**Fix first**, fx "Bloodthirst: 120 DPS behind the top 10".
+**Play by ability** (expand under the differences) splits the Play box per ability. For each ability
+two small plots: how many casts you got of it, and how hard each cast hit, both as a share of
+the sim of your own setup (100 % = like the sim, luck subtracted). The dot is you, the ring the group's
+average and the band their lowest to highest, so you can see what's normal. The last column
+is what the difference is worth in DPS (+ = the group got more out of it), and the rows plus "Other"
+add up to the Play box. If one ability costs at least 3 % of your DPS, it's also in
+**Fix first**, e.g. "Bloodthirst: 120 DPS behind the top 10".
 
-![Execution](docs/billeder/09-execution.png)
+![Execution](docs/images/09-execution.png)
 
-**Execution**-visningen viser, hvor meget af sit eget setups simmede DPS hver spiller fik ud af
-det. 100 % er medianen; 105 % betyder 5 % mere ud af samme setup. Ringen er det rigtige resultat,
-prikken er med held fjernet.
+The **Execution** view shows how much of their own setup's simmed DPS each player got out of
+it. 100 % is the median; 105 % means 5 % more out of the same setup. The ring is the real result,
+the dot is with luck removed.
 
-### 6. Gear og hit
+### 6. Gear and hit
 
-![Hit](docs/billeder/10-hit.png)
+![Hit](docs/images/10-hit.png)
 
-**Hit chance** er hit fra gear plus talenter og party-auras (Draenei, Totem of Wrath), mod hit-cap
-for en raid-boss. Under cap koster miss; langt over er rating, der kunne have været andre stats.
+**Hit chance** is hit from gear plus talents, against the hit cap
+for a raid boss. Under the cap costs misses; far over is rating that could have been other stats.
 
-![Gear](docs/billeder/11-gear.png)
+![Gear](docs/images/11-gear.png)
 
-**Gear** viser dit item i hver slot ved siden af det mest populære blandt top 10, med enchants og
-gems. Hold musen over et item for Wowhead-tooltip. Manglende enchants står også som fund.
+**Gear** shows your item in each slot next to the most popular among the top 10, with enchants.
+Hover over an item for the Wowhead tooltip. Missing enchants are also findings.
 
-### 7. Sammenlign med "Same gear, a step ahead"
+### 7. Compare with "Same gear, a step ahead"
 
-![Same gear, a step ahead](docs/billeder/15-peers.png)
+![Same gear, a step ahead](docs/images/15-peers.png)
 
-Top 10 har ofte langt bedre gear og meget held. Vælg **Same gear, a step ahead** for i stedet at
-se spillere med cirka dit item level (±4, eller ±8 hvis der er for få), hvis kill parsede lidt
-bedre end dit og slog din DPS. Alle faner skifter til den gruppe, og ordene skifter til "peers".
-Det er lettere at kopiere og mindre præget af held.
+The top 10 often have much better gear and a lot of luck. Choose **Same gear, a step ahead** to
+see players with about your item level instead (±1, wider only if there are too few), whose kill parses slightly
+better than yours today and beat your DPS. Every tab switches to that group, and the words switch to "peers".
+It's easier to copy and less shaped by luck.
 
-![Spillere](docs/billeder/12-spillere.png)
+![Players](docs/images/12-players.png)
 
-**Players** viser hvem du sammenlignes med: DPS (med Power Infusion markeret), hit, kill-tid,
-item level, talenter og et link til hver log.
+**Players** shows who you're compared with: DPS (with Power Infusion marked), hit, kill time,
+item level, talents and a link to each log.
 
-### 8. Hele raidet
+### 8. The whole raid
 
-![Din raid](docs/billeder/16-raid.png)
+![Your raid](docs/images/16-raid.png)
 
-Med et link med kun `source=` får du **din raid**:
+With a link with only `source=` you get **your raid**:
 
-- **Nøgletal:** median parse (og ændringen fra dine forrige kills af hver boss), DPS i procent af
-  top 10, din plads i raidet blandt DPS'erne, og hvor mange kills du var fuldt forberedt.
-- **Gear check** på én linje: manglende enchants, tomme sockets, grønne gems og hit under cap.
-- **Boss kills:** DPS mod top 10's median, din plads i raidet, parse med ▲/▼ mod dit forrige kill
-  af bossen (hold musen over for forrige kill og din bedste parse), og consumables som ikoner,
-  med rødt hvis noget manglede. **Analyze** åbner den fulde sammenligning for en boss.
-- **Next to your raid:** din DPS ved siden af raidets andre af samme klasse (eller raidets top tre
-  med samme slags skade, hvis du er den eneste), som forskel pr. boss.
-- **Your raid setup:** din party pr. kill (klasseikoner; svage ikoner er gættet), drums, og uptime
-  for de boss-debuffs, der hæver netop din skade. Huller her er raidets setup, ikke dit spil.
+- **Key numbers:** median parse (and the change from your previous kills of each boss), DPS as a percentage of
+  the top 10, your place in the raid among the DPS, and how many kills you were fully prepared for.
+- **Gear check** on one line: missing enchants and hit under the cap.
+- **Boss kills:** DPS against the top 10's median, your place in the raid, parse with ▲/▼ against your previous kill
+  of the boss (hover for the previous kill and your best parse), and consumables as icons,
+  red if something was missing. **Analyze** opens the full comparison for a boss.
+- **Next to your raid:** your DPS next to the raid's others of the same class (or the raid's top three
+  with the same kind of damage, if you're the only one), as a difference per boss.
+- **Your raid setup:** your own uptime of the raid buffs that raise your damage (Battle Shout, Trueshot
+  Aura, Leader of the Pack, blessings…) and of the boss debuffs that raise exactly your damage. In WoW
+  Forever buffs and totems reach the whole raid, so a gap is a missing class, a late rebuff or being out of an
+  aura's range: the raid's setup, not your play.
 
-![Progress](docs/billeder/17-progress.png)
+![Progress](docs/images/17-progress.png)
 
-**Progress over time** viser dine parses på hver boss i raid-tieret, kill for kill. Healere ser
-deres healing-parses.
+**Progress over time** shows your parses on each boss in the raid tier, kill by kill. Healers see
+their healing parses.
 
-![Alle i raidet](docs/billeder/18-guild.png)
+![Everyone in the raid](docs/images/18-guild.png)
 
-**Everyone in this raid** (eller et rent rapportlink) er en officer-rapport for hele raidet:
+**Everyone in this raid** (or a plain report link) is an officer report for the whole raid:
 
-- **Everyone, every boss:** parse pr. kill. En rød prik betyder manglende flask/elixirs, food eller
-  olie; en gul prik, at spilleren kun havde én elixir. Menuen skifter til consumables som ikoner:
-  alle på én gang, eller kun flask & elixirs, food, våbenolie/-sten, scrolls eller potions & runes.
-  Rødt felt er noget, der manglede (for potions: en DPS-spiller uden), gult kun én elixir.
-- **Debuffs on the boss:** uptime pr. kill for de debuffs raidet kan bringe (Sunder/Expose Armor,
-  Curse of the Elements, Misery, Improved Shadow Bolt …). De hæver alles skade, så huller her koster
-  hele raidet. Lav på alle debuffs for én boss betyder som regel, at bossen ikke kunne angribes en
-  del af kampen.
-- **Parties:** hvem der var i hvilken gruppe på hvert kill, med drums og noter, f.eks. melee uden en
-  shaman (ingen Windfury), casters uden Wrath of Air, eller en shadow priest, hvis mana ikke rammer
-  nogen. Grupperne findes ud fra drums, Vampiric Touch-mana og party-auras. Spillere, loggen ikke
-  kan placere, sættes ind på et gæt (i en gruppe med plads og samme rolle) og vises i kursiv med
-  "?"; noterne regner kun med de spillere, der er sikre.
-- **Gear check:** manglende enchants, tomme sockets, grønne gems og hit under cap (for de
-  understøttede specs) fra hver spillers seneste kill.
+- **Everyone, every boss:** parse per kill. A red dot means missing flask/elixirs, food or
+  oil; a yellow dot that the player had elixirs but no flask. The menu switches to consumables as icons:
+  everything at once, or only flask & elixirs, food, weapon oil/stone, scrolls or potions & runes.
+  A red cell is something that was missing (for potions: a DPS player without), yellow elixirs without a flask.
+- **Debuffs on the boss:** uptime per kill for the debuffs the raid can bring (Sunder/Expose Armor,
+  Curse of the Elements, Faerie Fire …). They raise everyone's damage, so gaps here cost
+  the whole raid. Low on every debuff for one boss usually means the boss couldn't be attacked for part
+  of the fight.
+- **Raid buffs:** coverage per kill for each raid buff someone in the raid can bring: the share of the
+  players it helps that had it, times the share of the kill (Battle Shout and Trueshot Aura count over physical
+  DPS and tanks, Arcane Intellect over mana users, Mark of the Wild over everyone). WoW Forever's log loses the
+  long class buffs, so Arcane Intellect, Fortitude, Mark of the Wild and the blessings are marked **assumed**: up
+  all fight when a mage, priest, druid or paladin was in the kill, one blessing per paladin (Kings, then Might or
+  Wisdom by role). Shaman totems aren't in the log, so they aren't listed.
+- **Potions:** drunk during the kill, or just before the pull: Warcraft Logs has no events before the pull, but a
+  potion's buff in the player's auras at the pull counts, marked "(pre-pull)".
+- **Gear check:** missing enchants and hit under the cap (for the
+  supported specs) from each player's latest kill.
 
-Det hele kan eksporteres som CSV, med semikolon og decimalkomma til dansk Excel.
+All of it can be exported as CSV, with semicolons and decimal commas for Danish Excel.
 
-![Debuffs og gear check](docs/billeder/19-debuffs-gear.png)
+![Debuffs and gear check](docs/images/19-debuffs-gear.png)
 
-![Parties](docs/billeder/20-parties.png)
+### 9. Healers
 
-### 9. Healere
+![Healer overview](docs/images/21-healer.png)
 
-![Healer-overblik](docs/billeder/21-healer.png)
+Warcraft Logs' healing parse only measures how much you healed. That depends mostly on the raid around
+you: with fewer healers or weak fellow healers there's more to heal. If you paste a kill where you
+healed, you get a comparison instead that only judges what you decide yourself.
 
-Warcraft Logs' healing-parse måler kun, hvor meget du healede. Det afhænger mest af raidet omkring
-dig: med færre healere eller svage med-healere er der mere at hele. Indsætter du et kill, hvor du
-healede, får du i stedet en sammenligning, der kun bedømmer det, du selv bestemmer.
+**Who you're compared with.** Five healers with the same spec and the same assignment (mostly tanks, mostly raid
+or both), found in *well-played* raids: Warcraft Logs' execution ranking (cleanest kill:
+little damage, few deaths) and speed ranking (fastest) for the boss. The raid must have the same number of
+healers as yours and about the same damage per healer, and the healer must parse at least middling over their
+kills in the tier (a great many healers parse low, so middling is already steady). The label at the top
+says how close the match is: **Close match**, **Looser match** (±1 healer or ±40 % damage) or
+**Closest assignment** (nobody with your assignment was found, so the nearest). When no ranked raid gives peers
+(Warcraft Logs hadn't opened rankings for WoW Forever at first), you're compared with the other healers of your
+spec in the same kill, marked **Your own kill**: the same raid and fight, but often only one or two healers.
 
-**Hvem du sammenlignes med.** Fem healere med samme spec og samme opgave (mest tanks, mest raid
-eller begge dele), fundet i *velspillede* raids: Warcraft Logs' execution-rangering (renest kill:
-lidt skade, få dødsfald) og speed-rangering (hurtigst) for bossen. Raidet skal have samme antal
-healere som dit og cirka samme skade pr. healer, og healeren skal parse mindst middel over sine
-kills i tieret (rigtig mange healere parser lavt, så middel er allerede stabilt). Mærket øverst
-siger, hvor tæt det passer: **Close match**, **Looser match** (±1 healer eller ±40 % skade) eller
-**Closest assignment** (ingen med din opgave fandtes, så de nærmeste).
+**What's rated, and what's only context.** Healing per mana (also per spell), overheal you
+chose yourself, potions, runes and cooldowns, time under 10 % mana, time lost to cancelled casts, time without
+casting while someone you heal was under 70 %, reaction time, saves and preheals on tanks are
+compared. Times are shares of the fight (and saves per minute), because the peers' kills are shorter or
+longer than yours. HPS, share of the raid's healing, total overheal and mana left are only context, because
+they depend on the raid. At the top are also the raid's number of healers and damage per healer next to
+yours.
 
-**Hvad der bedømmes, og hvad der kun er kontekst.** Healing per mana (også pr. spell), overheal du
-selv valgte, potions, runes og cooldowns, tid under 10 % mana, tid tabt på afbrudte casts, tid uden
-at caste mens nogen, du healer, var under 70 %, reaktionstid, saves og præ-heals på tanks bliver
-sammenlignet. Tider er andele af kampen (og saves pr. minut), fordi peers' kills er kortere eller
-længere end dit. HPS, andel af raidets healing, samlet overheal og mana tilbage er kun kontekst, fordi
-de afhænger af raidet. Øverst står også raidets antal healere og skade pr. healer ved siden af
-dit.
+**Healer score.** *Off in WoW Forever for now:* its reference pool is from TBC kills, whose spells, mana and
+damage taken don't compare with level 60 healing, so it comes back once it's fit on Forever raid kills
+(`scripts/healer-score-ref.ts`). The uneven-split and held-back checks below use the same pool and are off with it.
+At the top of Overview: how you heal compared with healers of the same spec in other
+raids, after subtracting what the raid decides for you (damage per healer, number of healers,
+kill time and share on tanks). 50 is the middle. The score is the average of four habits (healing per mana,
+overheal by own choice, idle while someone is low, reaction time) and HPS for your situation, each
+as a percentile among the pool's healer kills (2,400 on every boss of TBC's Hyjal and Black Temple before) and corrected for
+the boss (Council is easy to look good on, Reliquary hard). One kill is a rough picture, so the score
+is also shown over **the last four weeks** up to the raid: your ranked
+healing kills are found with one call, and **Score N more kills** fetches the ones you haven't seen before (about
+10 calls per kill on your key). The browser stores them, so each kill is fetched once, and a kill fetched
+for one healer counts for every healer in it. The score measures how you heal, not who saved
+the raid; why is in [healer-score.md](docs/healer-score.md).
 
-**Healer score.** Øverst på Overview: hvordan du healer i forhold til healere med samme spec i andre
-raids, efter at det er trukket fra, som raidet afgør for dig (skade pr. healer, antal healere,
-kill-tid og andel på tanks). 50 er midten. Scoren er gennemsnittet af fire vaner (healing per mana,
-overheal efter eget valg, tomgang mens nogen er lav, reaktionstid) og HPS for din situation, hver
-som percentil blandt cirka 2.400 healer-kills på alle bosser i Hyjal og Black Temple og rettet for
-bossen (Council er let at se godt ud på, Reliquary svær). Ét kill er et groft billede, så scoren
-vises også over **de sidste fire uger** frem til raidet: dine rangerede
-healing-kills findes med ét kald, og **Score N more kills** henter dem, du ikke har set før (cirka
-10 kald pr. kill på din nøgle). Browseren gemmer dem, så hvert kill hentes én gang, og et kill hentet
-for én healer gælder alle healere i det. Scoren måler, hvordan du healer, ikke hvem der reddede
-raidet; hvorfor står i [healer-score.md](docs/healer-score.md).
+**Uneven healing distribution.** If the healers take turns holding back so one gets a high healing parse,
+the distribution is far more skewed than in other raids. A kill where the best healer's share (relative to
+what the spec usually gets) is more times the lowest than in 95 % of the pool's kills on the same boss gets a
+warning and doesn't count in any of the healers' four-week score. On the raid page **Healing
+split** under **Show healers** shows each healer's share per boss and marks the skewed kills. If one
+healer holds back (far less than their usual share that night, or much more idle than the other
+healers, and a low score), the healer is marked on the healer page and under **Show healers**, also on
+wipes, and the kill doesn't count in the score.
 
-**Ujævn healing-fordeling.** Skiftes healerne til at holde igen, så én får en høj healing-parse, er
-fordelingen langt skævere end i andre raids. Et kill, hvor den bedste healers andel (i forhold til
-hvad specen plejer) er større gange den laveste end i 95 % af puljens kills på samme boss, får en
-advarsel og tæller ikke med i nogen af healernes fire-ugers-score. På raid-siden viser **Healing
-split** under **Show healers** hver healers andel pr. boss og markerer de skæve kills. Holder én
-healer igen (langt mindre end sin sædvanlige andel den aften, eller meget mere idle end de andre
-healere, og en lav score), markeres healeren på healer-siden og under **Show healers**, også på
-wipes, og killet tæller ikke med i scoren.
+**The tabs:**
 
-**Fanerne:**
+- **Overview:** healer score, Fix first, findings, who you're compared with, and every number against peers.
+- **Mana:** the mana curve against peers (stretched to the same length), when you used cooldowns and potions
+  and with how much mana, and where the mana came from.
+- **Spells:** share of your healing, healing per mana and overheal per spell, against peers.
+- **Overheal:** overheal split into five causes. Only **your choice** is yours: the heal was already bigger
+  than the missing health when you started casting (or when an instant landed). Other healers who
+  got there first, Chain Heal bounces, HoT ticks on full health and procs (Prayer of Mending, Earth Shield)
+  are counted separately.
+- **Response:** reaction, saves, idle and cancelled casts. A cancelled cast where the player was already
+  topped up is marked as probably deliberate (it saves mana).
+- **Deaths:** each death with HP over the last seconds, the damage and what each healer cast. **Burst**
+  (from 60 %+ in one hit) and **fast** (under 2 seconds below 50 %) nobody could reach; only **time to
+  save** says something about the healing. Abilities on a timer are marked.
+- **Peers:** the five healers, their raid (placement, healers, damage per healer, deaths) and links
+  to their logs.
 
-- **Overview:** healer score, Fix first, fund, hvem du sammenlignes med, og alle tal mod peers.
-- **Mana:** mana-kurven mod peers (strakt til samme længde), hvornår du brugte cooldowns og potions
-  og med hvor meget mana, og hvor manaen kom fra.
-- **Spells:** andel af din healing, healing per mana og overheal pr. spell, mod peers.
-- **Overheal:** overheal delt i fem årsager. Kun **your choice** er din: healet var allerede større
-  end det manglende liv, da du begyndte at caste (eller da en instant landede). Andre healere, der
-  nåede først, Chain Heal-hop, HoT-ticks på fuldt liv og procs (Prayer of Mending, Earth Shield)
-  tælles for sig.
-- **Response:** reaktion, saves, tomgang og afbrudte casts. Et afbrudt cast, hvor spilleren allerede
-  var fyldt op, er markeret som sandsynligt bevidst (det sparer mana).
-- **Deaths:** hvert dødsfald med HP de sidste sekunder, skaden og hvad hver healer castede. **Burst**
-  (fra 60 %+ i ét hit) og **fast** (under 2 sekunder under 50 %) kunne ingen nå; kun **time to
-  save** siger noget om healingen. Evner på en timer markeres.
-- **Peers:** de fem healere, deres raid (placering, healere, skade pr. healer, dødsfald) og links
-  til deres logs.
+![Mana](docs/images/22-healer-mana.png)
 
-![Mana](docs/billeder/22-healer-mana.png)
+![Overheal](docs/images/23-healer-overheal.png)
 
-![Overheal](docs/billeder/23-healer-overheal.png)
+![Deaths](docs/images/24-healer-deaths.png)
 
-![Dødsfald](docs/billeder/24-healer-deaths.png)
+**The raid pages:** a healer's own raid shows healing per mana, overheal, mana left, potions and
+idle per boss. On **Everyone in this raid**, **Show healers** fetches every healer on every boss
+(it takes a little while the first time).
 
-**Raid-siderne:** en healers egen raid viser healing per mana, overheal, mana tilbage, potions og
-tomgang pr. boss. På **Everyone in this raid** henter **Show healers** alle healere på alle bosses
-(det tager lidt tid første gang).
+![Healers in the raid](docs/images/25-healers.png)
 
-![Healere i raidet](docs/billeder/25-healers.png)
-
-**Godt at vide om healere:** HP står i procent i loggene, så maksimalt liv regnes ud fra store hits
-(eller stamina, ±7 %). Et påbegyndt cast har intet mål i loggen, så et afbrudt cast kan ikke
-bedømmes sikkert. WoWSims kan ikke simme healere, så der er ingen what-ifs. Første healer-analyse
-af et kill henter omkring 50–60 kald fra Warcraft Logs; derefter deles det meste gennem cachen. Derfor
-kræver healer- og tank-siderne på den hostede side din egen Warcraft Logs-nøgle (**API key** øverst
-til højre); den bliver i din browser. Med nøglen henter og regner din browser selv healer- og
-tank-siderne direkte fra Warcraft Logs, hvilket er meget hurtigere end den hostede sides lille
-server; DPS-siderne regnes stadig på serveren.
+**Good to know about healers:** Forever logs health as points with the max, so max health is read
+from the log (older logs had percentages, and max health was worked out from big hits or stamina, ±7 %). A cast in progress has no target in the log, so a cancelled cast can't be
+judged with certainty. WoWSims can't sim healers, so there are no what-ifs. The first healer analysis
+of a kill fetches about 50–60 calls from Warcraft Logs; after that most is shared through the cache. That's why
+the healer and tank pages on the hosted site need your own Warcraft Logs key (**API key** at the top
+right); it stays in your browser. With the key your browser fetches and computes the healer and
+tank pages itself directly from Warcraft Logs, which is much faster than the hosted site's small
+server; the DPS pages are still computed on the server.
 
 ### 10. Tanks
 
-![Tank-overblik](docs/billeder/26-tank.png)
+![Tank overview](docs/images/26-tank.png)
 
-Tank-parses på Warcraft Logs måler kun DPS, og det belønner tanks i DPS-gear og forkert stance.
-Indsætter du et kill, hvor du tankede, sammenlignes du i stedet med tanks af samme klasse og rolle
-(main tank eller off-tank, ud fra din andel af bossens slag) fra velspillede raids med lige så
-mange tanks og en kill-tid tæt på din, som ikke døde. Tank-parses bruges ikke til at vælge dem.
+Tank parses on Warcraft Logs only measure DPS, and that rewards tanks in DPS gear and the wrong stance.
+If you paste a kill where you tanked, you're compared instead with tanks of the same class and role
+(main tank or off-tank, from your share of the boss's hits) from well-played raids with as
+many tanks and a kill time close to yours, who didn't die. Tank parses aren't used to pick them.
 
-**Hvad der bedømmes:**
+**What's rated:**
 
-- **Overlevelse og gear:** effektivt liv (liv ÷ (1 − armor-reduktion) mod en level 73-boss), armor,
-  liv (målt ud fra store hits, raid buffs og form med), undgåede slag, og om du er crit immun
-  (defense, talenter og resilience mod bossens 5,6 %). Gear-fanen viser, hvor stor en del af dit
-  gears stats der går til overlevelse frem for threat.
-- **Bossens slag:** hvordan hvert slag landede: crit, crushing blow, hit, block, parry, dodge, miss.
-  Crushing blows slår for 150 %. En warrior eller paladin med Shield Block eller Holy Shield oppe
-  kan ikke få dem; bears får altid nogle (nogle bosser crusher slet ikke).
-- **Aktiv mitigation:** ikke kun Holy Shield/Shield Block-uptime, men andelen af slag, der landede,
-  mens den var oppe, og hvor mange crushing blows der kom, mens den var nede. Desuden stance/form,
-  tid i Cat Form, og debuffs på bossen (Demoralizing Shout/Roar, Thunder Clap, Lacerate).
-- **Threat:** threat pr. sekund og i de første 5, 10 og 20 sekunder, regnet med WoWSims' threat-værdier
-  (stance, form, talenter og Righteous Fury med; healing og rage tæller ikke, som i WoWSims).
-- **Opener:** threat i de første 10 sekunder fra pull'et er det, DPS'erne kan åbne på. Siden viser
-  også, hvornår dit første angreb landede, og hvornår bossen første gang slog dig, ved siden af
-  peers: startede de tidligere (f.eks. med raidet stablet på bossen, eller Faerie Fire (Feral),
-  Charge eller Avenger's Shield fra afstand), siges det. Resten måles over 10 sekunder fra dit
-  første angreb, handling for handling. Uheld er angreb misset, dodget eller parryet ud over din
-  egen rate resten af kampen (din hit og expertise) og færre crits end din egen crit-rate, hver
-  regnet til den threat, evnen plejer at give; held tæller den anden vej. Er din opener svag, deles
-  forskellen til peers i en senere start, uheld (ved siden af peers' held) og resten, rotation og
-  gear (global cooldowns brugt, evner de fleste peers åbnede med). Off-tanks bedømmes ikke her
-  (deres opener afhænger af, hvornår bossen kom til dem).
-- **Cooldowns:** forsvars-cooldowns og potions med dit liv på tidspunktet, og threat du selv smed
-  (Divine Shield eller Blessing of Protection på dig selv).
+- **Survival and gear:** effective health (health ÷ (1 − armor reduction) against a level 63 boss), armor,
+  health (from the log, raid buffs and form included), avoided hits, and whether you're crit immune
+  (defense and Anticipation against the boss's 5.6 %: 440 defense). A warrior is crit immune with Shield Block up,
+  so for warriors crits while Shield Block was down count, not defense from gear. The Gear tab shows how much of your
+  gear's stats goes to survival rather than threat.
+- **The boss's hits:** how each hit landed: crit, crushing blow, hit, block, parry, dodge, miss.
+  Crushing blows hit for 150 %. A warrior or paladin with Shield Block or Holy Shield up
+  can't get them; bears always get some (some bosses don't crush at all).
+- **Active mitigation:** not just Holy Shield/Shield Block uptime, but the share of hits that landed
+  while it was up, and how many crushing blows came while it was down. Also stance/form,
+  time in Cat Form, and debuffs on the boss (Demoralizing Shout/Roar, Thunder Clap, Lacerate).
+- **Threat:** threat per second and in the first 5, 10 and 20 seconds, computed with WoWSims' threat values
+  (stance, form, talents and Righteous Fury included; rage, mana and your own heals count, as in WoWSims Forever).
+  All three tank specs use WoWSims Forever's values.
+- **Opener:** threat in the first 10 seconds from the pull is what the DPS can open on. The page also shows
+  when your first attack landed, and when the boss first hit you, next to
+  the peers: if they started earlier (e.g. with the raid stacked on the boss, or Feral Charge,
+  Charge or a Judgement from range), it says so. The rest is measured over 10 seconds from your
+  first attack, action by action. Bad luck is attacks missed, dodged or parried beyond your
+  own rate for the rest of the fight (your hit and expertise) and fewer crits than your own crit rate, each
+  counted at the threat the ability usually gives; good luck counts the other way. If your opener is weak, the
+  difference to the peers is split into a later start, bad luck (next to the peers' luck) and the rest, rotation and
+  gear (global cooldowns used, abilities most peers opened with). Off-tanks aren't judged here
+  (their opener depends on when the boss came to them).
+- **Cooldowns:** defensive cooldowns and potions with your health at the time, and threat you dropped yourself
+  (Divine Shield or Blessing of Protection on yourself).
 
-Skade taget pr. sekund og hvor hårdt bossen slår er kontekst: det afgør bossen, healerne og din rolle.
+Damage taken per second and how hard the boss hits are context: the boss, the healers and your role decide that.
 
-**Fanerne:** Overview, Survivability, Swings, Mitigation, Threat, Cooldowns, Sim og Peers.
+A bear off-tanking adds often has the cat's "Druid-Feral" icon in the log; if it took a fifth of the raid's melee
+and was in bear form longer than in Cat Form, it counts as a tank on the raid and tank pages.
 
-![Bossens slag](docs/billeder/27-tank-swings.png)
+**The tabs:** Overview, Survivability, Swings, Mitigation, Threat, Cooldowns, Sim and Peers.
 
-![Threat](docs/billeder/28-tank-threat.png)
+![The boss's hits](docs/images/27-tank-swings.png)
 
-![Opener](docs/billeder/30-tank-opener.png)
+![Threat](docs/images/28-tank-threat.png)
 
-**Tank-sims (fanen Sim):** du og dine peers simmes hver med eget gear, talenter og raid buffs, mens
-I tanker bossen med WoWSims' tank-rotation. Bossen slår som i dit raid: tiden mellem dens slag på
-raidets main tank (medianen, så parry haste ikke tæller dobbelt; to våben findes automatisk) og dens
-gennemsnitlige slag før armor, regnet tilbage til WoWSims' tal. Fanen viser:
+![Opener](docs/images/30-tank-opener.png)
 
-- **Threat mod hvad dit gear kan:** din threat på bossen ÷ simmens, og det sammenholdt med peers'
-  median (100 % = som peers). Simmen er en perfekt spiller, så alle ligger under 100 %; sammenligningen
-  med peers fjerner det, simmen tager fejl af for alle. Det samme for opener'en.
-- **Skade taget fra bossens melee:** pr. sekund mens du tankede den, ved siden af simmen, der holder
-  aktiv mitigation og debuffs oppe hele tiden og ingen healing har. Tager du klart mere end simmen,
-  peger det på mitigation, der var nede, crushing blows eller manglende debuffs på bossen.
-- **Dit setup med en peers gear:** threat og skade taget med gearet fra den peer med mest effektivt
-  liv og den med mest threat, så du kan se, hvad der byttes.
+**Tank sims (the Sim tab):** you and your peers are each simmed with their own
+gear, talents and raid buffs, while tanking the boss with WoWSims' tank rotation. Retaliation, Recklessness, Death
+Wish, Shield Wall, Last Stand, Templar's Bulwark, Barkskin and Frenzied Regeneration are used when you used them,
+otherwise never; a paladin who kept
+Seal of Righteousness instead of Seal of Fury is simmed with it. The boss hits as in your raid: the time between its hits on
+the raid's main tank (the median, so parry haste doesn't count twice; two weapons are found automatically) and its
+average hit before armor, worked back to WoWSims' numbers. The tab shows:
 
-![Tank-sim](docs/billeder/31-tank-sim.png)
+- **Threat against what your gear can do:** your threat on the boss ÷ the sim's, and that held up against the peers'
+  median (100 % = like the peers). The sim is a perfect player, so everyone is under 100 %; the comparison
+  with the peers removes what the sim gets wrong for everyone. The same for the opener.
+- **Damage taken from the boss's melee:** per second while you tanked it, next to the sim, which keeps
+  active mitigation and debuffs up all the time and is healed as you were in the log. If you clearly take more than the sim,
+  it points to mitigation that was down, crushing blows or missing debuffs on the boss.
+- **Your setup with a peer's gear:** threat and damage taken with the gear from the peer with the most effective
+  health and the one with the most threat, so you can see what's being traded.
 
-**Raid-siderne:** en tanks egen raid viser effektivt liv, undgåede slag, crushing blows, threat og
-åbnings-threat pr. boss. På **Everyone in this raid** henter **Show tanks** alle tanks på alle bosses.
+![Tank sim](docs/images/31-tank-sim.png)
 
-![Tanks i raidet](docs/billeder/29-tanks.png)
+**The raid pages:** a tank's own raid shows effective health, avoided hits, crushing blows, threat and
+opening threat per boss. On **Everyone in this raid**, **Show tanks** fetches every tank on every boss.
 
-**Godt at vide om tanks:** Warcraft Logs' API har ingen threat-tal, så threat regnes selv ud fra din
-skade og dine evner. Combatant info har armor fra pull'et (før en bear skifter form), så armor tages
-fra slagene i kampen. Hvem bossen slår mod andre end tanks tæller mekanikker med (f.eks. Fel Rage).
-Første tank-analyse af et kill henter omkring 30–100 kald, og fanen Sim omkring 10 mere pr. tank
-(gear og buffs til simmen) første gang. Tank-sims simmer kun bossens melee, ikke dens andre evner,
-og items, WoWSims ikke kender (nyere Anniversary-items), udelades og nævnes under fanen.
+![Tanks in the raid](docs/images/29-tanks.png)
 
-### 11. Del og gem
+**Good to know about tanks:** Warcraft Logs' API has no threat numbers, so threat is computed from your
+damage and your abilities. Combatant info has armor from the pull (before a bear shifts form), so armor is taken
+from the hits during the fight. Who the boss hits other than tanks includes mechanics (a boss that fixates or throws a player).
+The first tank analysis of a kill fetches about 30–100 calls, and the Sim tab about 10 more per tank
+(gear and buffs for the sim) the first time. Tank sims only sim the boss's melee, not its other abilities,
+and items WoWSims doesn't know are left out and named under the tab.
 
-- Hver visning har sin egen adresse, så du kan dele et link på Discord, og tilbage-knappen virker.
-  `&vs=peers` vælger "Same gear, a step ahead", `&tab=Sim` åbner en bestemt fane.
-- Forsiden tilbyder at fortsætte, hvor du slap.
-- **API key** øverst til højre viser forbruget af Warcraft Logs-kvoten, og lader dig bruge din egen
-  nøgle, hvis serverens er brugt op. Din nøgle gemmes kun i din browser og sendes kun med dine egne
-  forespørgsler; serveren gemmer eller logger den aldrig.
-- Solen/månen skifter mellem lyst og mørkt tema.
+### 11. Share and save
 
-### 12. Hvad hver klasse tjekkes for
+- Every view has its own address, so you can share a link on Discord, and the back button works.
+  `&vs=peers` picks "Same gear, a step ahead", `&tab=Sim` opens a specific tab.
+- The landing page offers to continue where you left off.
+- **API key** at the top right shows the usage of the Warcraft Logs quota, and lets you use your own
+  key if the server's is used up. Your key is only stored in your browser and only sent with your own
+  requests; the server never stores or logs it.
+- The sun/moon switches between light and dark theme.
 
-Alle DPS-specs får det samme: casts pr. minut, cast-effektivitet på kerne-abilities, cooldowns og
-deres timing, buffs og egne debuffs på bossen, consumables, gear og hit, held og sims. Det, der er
-særligt for hver klasse, og hvad simmen antager:
+### 12. What each class is checked for
 
-| Klasse | Specs | Særligt |
+Every DPS spec gets the same: casts per minute, cast efficiency on core abilities, cooldowns and
+their timing, buffs and own debuffs on the boss, consumables, gear and hit, luck and sims. Below is what's
+particular to each class, and what the sim assumes. Every DPS spec is ported to Forever:
+
+| Class | Specs | Particular |
 |---|---|---|
-| Warrior | Fury, Arms | Rage fra skade taget (at stå i boss-AoE er en strategi). Recklessness simmes, når du brugte den. Arms simmes som top-spillerne: to sværd og Heroic Strike, eller tohånds-våben og Slam, efter dine våben. Expertise vises (Weapon Mastery og race-våbenfærdighed tæller med). |
-| Warlock | Destruction, Affliction | Curse og dæmon fra loggen; Fel Armor antages, Demonic Sacrifice er oppe, når den er talentet. Affliction-simmen bruger kun de DoTs, du brugte (top-spillerne kører Shadow Bolt med Corruption). Improved Shadow Bolt måles på dine egne hits. Infernal-skade tælles ikke med. |
-| Mage | Arcane | Mana fra andre (Innervate, Mana Tide, en shadow priest i partyet) går ind i simmen. |
-| Priest | Shadow | Shadowfiend simmes, hvis du brugte den. Din Vampiric Touch-mana gives videre til partyets casters' sims. |
-| Shaman | Elemental, Enhancement | Dine egne totems sætter simmen selv, så andre shamans' totems af samme slags tæller ikke oven i. Fire Elemental og Bloodlust bruges, når du brugte dem. Enhancement twister Windfury og Grace of Air; imbues kommer fra dine våben. |
-| Druid | Balance, Feral | Balance: Faerie Fire, Insect Swarm, Force of Nature og Innervate på dig selv simmes kun, hvis du brugte dem. Feral: simmen powershifter og bruger kun Mangle og Faerie Fire, når bossen ikke har dem fra andre. En bjørn med kun "Druid" i loggen får tank-siden. |
-| Paladin | Retribution | Seal-twisting (Seal of Command ind i Seal of Blood eller Seal of the Martyr) som top-spillerne. Exorcism og Consecration simmes kun, hvis du brugte dem. Expertise vises. |
-| Rogue | Combat | Gifte kommer fra dine våben (med Windfury Totem på main hand er der ingen gift der). Din egen Expose Armor simmes kun, hvis du brugte den. Adrenaline Rush og Blade Flurry bruges, når du brugte dem. |
-| Hunter | Beast Mastery, Marksmanship, Survival | Pettens familie kommer fra dens abilities, og hvor længe den slog, går ind i simmen. Melee-weaving, Multi-Shot og Arcane Shot simmes kun, hvis du brugte dem. Pile og quiver står ikke i loggen: Mysterious Arrow og 15 % quiver antages. |
+| Warrior | Fury, Arms | Rage from damage taken (standing in boss AoE is a strategy). Recklessness, Death Wish and Retaliation are simmed at your own times, or not at all if you didn't use them. Fury: APL by weapon (two one-handers or a two-hander). Arms: Mortal Strike, Slam, Overpower, Rend and Spearing Strike in Battle Stance. Sunder Armor, Hamstring and stance dance are only simmed if you did them. Weapon skill is shown (race and gear count). The sim starts with the rage you had at the pull (from the log's rage graph; 0 if you had waited). If you took at least a third of the boss's melee damage, the page says you tanked, and doesn't judge your rotation. |
+| Warlock | Affliction, Demonology, Destruction | The sim's build is picked from your talents: Affliction with Wrack (or SM/Ruin without), Demonology with Searing Pain (Fire Brand) or Shadow Bolt (Shadow Brand), or Destruction (Incinerate, Conflagrate, Shadowburn). Your demon, Demon Armor and your curse (Elements, Recklessness or Weakness) come from the log. The log almost never shows Demonic Sacrifice, so with the talent you're simmed with the build's sacrifice (Imp for Affliction and Shadow Brand, Succubus for Fire Brand), unless your DoTs ticked about 13 % smaller than on your other boss fights in the log with the same consumables: then it's a finding and a what-if; Banes are cast by the rotation, Bane of Doom only when the fight is long enough for it to tick. An Imp that did no damage (phase shift for Blood Pact) isn't counted as out. Suppression gives 1 % hit per rank. |
+| Mage | Arcane, Fire, Frost | The sim's rotation is picked from your talents: Arcane (Arcane Wrath, Missile Barrage, Arcane Blast), Arcane with Fire fill (Pyroblast on Heating Up), Fire (Scorch to five stacks, Fire Blast, Fireball), Frostfire Bolt if you cast it from a Fire or Arcane build, or Frost (Frostbolt, Cone of Cold on Winter's Chill, Ice Lance, Ice Barrier for Frigid Power) when Frost is your deepest tree, Frostfire Bolt or not. Your armor comes from the log; Arcane Power and Combustion are used when you used them. Arcane Missiles is logged as one cast per missile and counted as one cast per channel. The hit cap is 17 % against a raid boss; Precision gives 2 % per rank. |
+| Priest | Shadow | The sim's rotation: Shadow Word: Pain and Devouring Plague kept up, Mind Blast and Shadow Word: Death on cooldown, Starshards when it beats Mind Flay, Inner Focus with Mind Flay, Mind Flay clipped after the third tick. The sim doesn't cast Vampiric Embrace (it heals the party). Your race's own spells (Elune's Light, Eureka!, Shadowguard) are used when you have them. Shadow Focus gives 1 % Shadow hit per rank. |
+| Shaman | Enhancement, Elemental | Enhancement: the sim's rotation: Stormstrike, Flame Shock, Earth Shock, Lightning Bolt at five Maelstrom Weapon stacks and Fire Nova. The sim drops Windfury, Strength of Earth, Mana Spring and Magma Totem itself, so other shamans' totems of those kinds don't count on top, and it keeps Water Shield up. Your imbue is found from your damage (Windfury Weapon when the log doesn't show one). Rage of the Farseer is used when you used it. Elemental: the sim's rotation with Flame Shock kept up, Lightning Mastery (Forever's Elemental Mastery) at your own time, Chain Lightning outside Lightning Mastery, otherwise Lightning Bolt, and Searing Totem kept down; Mana Tide under half mana when you have the talent. Both specs drop Strength of Earth, Windfury and Mana Spring Totem themselves, so other shamans' totems of those kinds don't count on top. Tidal Focus gives 1 % hit per rank. |
+| Druid | Feral, Balance | Feral: the sim's adaptive cat rotation: Shred (or Claw), Rake, Rip, Ferocious Bite with Predatory Discipline and Shifting Power, opening from Prowl. Faerie Fire is only kept up if you cast it, and Innervate only if you cast it on yourself. A cat's weapon skill follows level, so weapon skill from gear doesn't count in the hit check; Nature's Reach gives 2 % hit per rank. Bears have the same "Druid-Feral" icon in the log: if you were in bear form longer than in Cat Form, you get the tank page. Balance: the sim's rotation with Moonfire and Insect Swarm kept up, Starfire while Eclipse has charges and otherwise Wrath. Innervate goes where yours went in the log: on yourself, or on someone else, so you only get Dreamstate's share. The hit cap is 17 %; Nature's Reach gives 2 % per rank. |
+| Paladin | Retribution | The sim's rotation is picked from your talents: Unsealed Wrath, twisting Seal of Command and Seal of Righteousness on Echo stacks; Holy Shock with that talent; Seal of Fury in the twist if you cast it. The judgement you kept on the boss for the raid, and your aura, come from the log. Which seal and which judgement you kept up isn't compared with others' (it follows build and raid assignment). |
+| Rogue | Assassination, Combat, Subtlety | One APL from WoWSims Forever, which picks Mutilate, Hemorrhage or Sinister Strike from your talents. Poisons are found from your damage (Instant Poison VI, Deadly Poison IV) and sit next to stones and oils; the log doesn't say which hand, so with two, Instant goes on the main hand and Deadly on the off hand. Backstab, your own Expose Armor, an opener from stealth, Ambush and Vanish are only simmed if you used them; Adrenaline Rush and Blade Flurry when you used them. Weapon Expertise counts in the boss's dodge. |
+| Hunter | Beast Mastery, Marksmanship, Survival | The sim's turret at range (with Summon Hawk first if you called hawks), or its melee rotation with Raptor Strike, Mongoose Bite and Strider Kick if you stayed in melee. Weaving is simmed as the turret, because the sim's weave swings between every Auto Shot, more than most bosses allow; if your melee did 3 % or more of your damage, the **Full melee weave** what-if shows what the full weave would give, with your melee DPS from the log. Aimed Shot, Arcane Shot, Multi-Shot, Sniper Shot and Summon Hawk are only simmed if you used them; Rapid Fire and Bestial Wrath when you used them. The pet's family comes from its abilities, and how long it attacked goes into the sim. Arrows and quiver aren't in the log: Thorium Headed Arrow and Ancient Sinew Wrapped Lamina are assumed. The hit cap is 8 %; Surefooted gives 1 % per rank. |
 
-![En hunter med pet](docs/billeder/32-hunter.png)
+![A hunter with a pet](docs/images/32-hunter.png)
 
-Pettens evner har deres egen linje i held-tabellen ("Pet: Kill Command"); trinket-væsner og Snake
-Trap tælles med i din skade, men sammenlignes ikke med simmen.
+The pet's abilities have their own line in the luck table ("Pet: Kill Command"); trinket creatures and Snake
+Trap count in your damage, but aren't compared with the sim.
 
-![Held med pet](docs/billeder/33-hunter-luck.png)
+![Luck with a pet](docs/images/33-hunter-luck.png)
 
-Står der kun klassen ved spilleren i loggen ("Shaman", "Druid"), afgør talenterne spec'en. Hit
-over cap'en kaldes kun spild for dual wield (Fury, Combat, Enhancement) over 27 %, fordi de hvide
-slag bruger det.
+If the log only has the class next to the player ("Shaman", "Druid"), the talents decide the spec. Hit
+over the cap (8 %) is called waste; with dual wield only over about 27 %, because the white swings miss
+19 % more.
 
-Simmen rammer ikke alle specs lige præcist; se [sim-noejagtighed.md](docs/sim-noejagtighed.md).
-Retribution og Enhancement simmes 6–8 % for lavt for alle (top-paladins twister oftere end
-WoWSims, og Enhancement har lidt mere attack power i loggen, ikke forklaret endnu), så deres
-execution-procent er for høj, mens sammenligningen med top 10 holder. Marksmanship-hunteres top 10 er almindelige spillere, fordi specen er sjælden.
+The sim doesn't hit every spec equally precisely; see [sim-accuracy.md](docs/sim-accuracy.md) and the known gaps in
+[forever.md](docs/forever.md#known-gaps). On WoW Forever's raids the top 10 of most specs do about 80–100 % of their sim on a
+single-target boss; hunters lose Auto Shots to moving that the turret sim doesn't, and WoWSims' mages regain less mana
+while casting than the log shows. Execution is always read against the top 10's median, so an offset that hits
+everyone alike doesn't count against you.
 
-### Godt at vide
+### Good to know
 
-- Sammenligningen er mest retvisende på single-target-bosses. Bosser med adds eller pauser
-  (Council, Illidan, Reliquary, Akama) kan ikke simmes rimeligt.
-- Totems og selv-buffs (Fel Armor, Shadowform, Mage Armor) står ikke i loggene og antages derfor.
-  Hvad simmen fik, står under "How the sim was set up" nederst på Sim-fanen.
-- Brugerfladen er på engelsk, fordi spil- og stavenavne er engelske i loggene.
+- The comparison is fairest on single-target bosses. Bosses with adds or pauses
+  can't be simmed fairly.
+- Totems and self-buffs (Demon Armor, Shadowform, Mage Armor) aren't in the logs and are therefore assumed, and so
+  are the long class buffs and Demonic Sacrifice, which WoW Forever's log loses. What the sim got is under "How the
+  sim was set up" at the bottom of the Sim tab.
+- Warcraft Logs ranks adds' damage on some bosses, and so does Parse Mirror; the sim has one target, so a boss with
+  adds to DoT or cleave (the Bandalar council) reads high against the sim for everyone.
+- The interface is in English, because game and spell names are English in the logs.
 
 ---
 
-## Kør det selv
+## Run it yourself
 
-Sims kører i den besøgendes browser (WoWSims som WebAssembly), så serveren er lille og kan ligge
-gratis. Detaljer, og hvordan siden hostes gratis på Render, står i [docs/drift.md](docs/drift.md).
+Sims run in the visitor's browser (WoWSims as WebAssembly), so the server is small and can be hosted
+for free. Details, and how to host the site for free on Render, are in [docs/operations.md](docs/operations.md).
 
 1. Node.js 22.9+. `npm install`
-2. Kopiér `.env.example` til `.env` og indsæt en Warcraft Logs **v1**-nøgle.
-3. Mangler `web/public/sim/wowsim.wasm.gz` (fx i guildets repo), så hent den fra
-   [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true) eller
-   byg den ([docs/drift.md](docs/drift.md#simmen)).
-4. `npm run dev` og åbn http://localhost:5173
+2. Copy `.env.example` to `.env` and fill in a Warcraft Logs **v1** key, and a **v2** client (`WCL_CLIENT_ID`,
+   `WCL_CLIENT_SECRET`, from forever.warcraftlogs.com/api/clients) for rankings and parses: WoW Forever only has
+   them in v2. The Windows package asks for both.
+3. If `web/public/sim/wowsim.wasm.gz` is missing (e.g. in the guild's repo), download it from
+   [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true) or
+   build it ([docs/operations.md](docs/operations.md#the-sim)).
+4. `npm run dev` and open http://localhost:5173
 
-Serveren kan kun nås fra din egen pc, så længe `API_PORT` står i `.env`. `npm test` kører testene.
+The server can only be reached from your own pc as long as `API_PORT` is in `.env`. `npm test` runs the tests.
 
-**Netværk:** serveren henter logs fra Warcraft Logs og talenter fra Classic Armory, og browseren
-henter ikoner fra Warcraft Logs og Wowhead. Intet klikker eller automatiserer noget i spillet, og intet sendes
-andre steder hen. Vedligeholdes af Darkfade.
+**Network:** the server fetches logs from Warcraft Logs and, when the log doesn't show the race, the player's race from
+Blizzard's official WoW Forever armory, and the browser
+fetches icons from Warcraft Logs and Wowhead. Nothing clicks or automates anything in the game, and nothing is sent
+anywhere else. Maintained by Darkfade.
 
-## Dokumentation
+## Documentation
 
-| Dokument | Indhold |
+| Document | Contents |
 |---|---|
-| [docs/drift.md](docs/drift.md) | Installation, opsætning og gratis hosting (Render trin for trin) |
-| [CHANGELOG.md](CHANGELOG.md) | Alt, hvad der er ændret, version for version |
-| [docs/arkitektur.md](docs/arkitektur.md) | Hvordan det hænger sammen: Warcraft Logs-klient, analyse, sim, web |
-| [docs/sim-noejagtighed.md](docs/sim-noejagtighed.md) | Hvor godt simmen passer, hvad der er rettet, kendte begrænsninger |
-| [docs/ny-spec.md](docs/ny-spec.md) | Sådan tilføjes en ny spec |
-| [docs/forever.md](docs/forever.md) | Plan og tjekliste for WoW Forever |
-| [docs/udviklerværktøjer.md](docs/udviklerværktøjer.md) | Dev-scripts, inkl. dem der tager skærmbillederne her |
+| [docs/operations.md](docs/operations.md) | Installation, setup and free hosting (Render step by step) |
+| [CHANGELOG.md](CHANGELOG.md) | Everything that changed, version by version |
+| [docs/architecture.md](docs/architecture.md) | How it fits together: Warcraft Logs client, analysis, sim, web |
+| [docs/sim-accuracy.md](docs/sim-accuracy.md) | How well the sim fits, what's been fixed, known limits |
+| [docs/new-spec.md](docs/new-spec.md) | How to add a new spec |
+| [docs/forever.md](docs/forever.md) | WoW Forever: what's particular, what's ported, and the raid checklist |
+| [docs/healer-score.md](docs/healer-score.md) | How the healer score was built and tested |
+| [docs/developer-tools.md](docs/developer-tools.md) | Dev scripts, incl. the ones that take the screenshots here |
 
-## Kilder og licens
+## Sources and license
 
-Data fra [Warcraft Logs](https://www.warcraftlogs.com). Talenter fra
-[Classic Armory](https://classic-armory.org). Sims, itemdata og rotationer fra
-[WoWSims tbc-new](https://github.com/wowsims/tbc-new) (MIT). Tooltips fra Wowhead. Skærmbillederne
-bruger offentlige logs fra guildens egne raids.
+Data from [Warcraft Logs](https://www.warcraftlogs.com). Race from Blizzard's
+[WoW Forever armory](https://worldofwarcraft.blizzard.com/en-us/forever/us/armory/). Sims, item data and rotations from
+[WoWSims Forever](https://github.com/wowsims/forever) (MIT). Tooltips from Wowhead. The screenshots
+use public logs from the guild's own raids.

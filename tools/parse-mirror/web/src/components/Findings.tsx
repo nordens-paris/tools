@@ -7,8 +7,8 @@ const LABEL: Record<Severity, string> = { high: 'Big impact', medium: 'Worth fix
 const ICON: Record<Severity, string> = { high: '!!', medium: '!', low: '·', info: 'i' };
 const PILL: Record<Severity, string> = { high: 'bad', medium: 'warn', low: '', info: 'acc' };
 
-/** `area` groups the findings (DPS areas, or healer tabs). */
-export function Findings({ findings, warnings }: { findings: (Omit<Finding, 'area'> & { area: string })[]; warnings: string[] }) {
+/** `area` groups the findings (DPS areas, or healer tabs). `alone`: there was nobody to compare with. */
+export function Findings({ findings, warnings, alone }: { findings: (Omit<Finding, 'area'> & { area: string })[]; warnings: string[]; alone?: boolean }) {
   const [area, setArea] = useState<string>();
   const G = useGroup();
   const areas = [...new Set(findings.map((f) => f.area))];
@@ -21,7 +21,11 @@ export function Findings({ findings, warnings }: { findings: (Omit<Finding, 'are
         <div>
           <h2>What to look at</h2>
           <p className="sub">
-            {actionable ? `${actionable} thing${actionable === 1 ? '' : 's'} to improve, ranked by impact.` : `Nothing stands out against ${G.noun}.`}{' '}
+            {actionable
+              ? `${actionable} thing${actionable === 1 ? '' : 's'} to improve, ranked by impact.`
+              : alone
+                ? 'Nobody to compare with on this kill, so nothing is ranked.'
+                : `Nothing stands out against ${G.noun}.`}{' '}
             Context items explain differences that aren't about your play.
           </p>
         </div>

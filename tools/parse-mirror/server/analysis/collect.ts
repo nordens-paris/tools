@@ -1,14 +1,20 @@
 // Gathers everything we need about one player in one fight from Warcraft Logs.
 import type { AbilityCasts, AuraUptime, CooldownUse, GearItem, PetSummary, PlayerFight } from '../../shared/types.ts';
 import { PET_SCROLL_IDS, detectConsumes, tempEnchantName, type DetectedConsumes } from '../data/consumes.ts';
-import { armoryTalents } from '../armory/talents.ts';
-import { enchantInfo, enchantable, gemInfo, itemInfo, spellName } from '../data/db.ts';
+import { enchantInfo, enchantLabel, enchantable, gemInfo, itemInfo, spellName } from '../data/db.ts';
 import { talentRank } from '../data/talents.ts';
+import { GEAR_SLOT, bonusSkill, bossDodgePct, dualWields, gearHitRating, specialMissPct, spellMissPct } from './weaponSkill.ts';
+import { bossInfo } from '../game.ts';
 import { closestTalentPreset } from '../sim/request.ts';
 import { bossHpTimeline, type BossHpPoint } from './gaps.ts';
 import { castLabel, type SpecConfig } from '../specs/types.ts';
+import { WINDFURY_PER_SWING, weaponTotemUp, type WeaponTotemHits } from '../sim/environment.ts';
+import { armoryRace } from '../armory/race.ts';
 import type { WclClient } from '../wcl/client.ts';
-import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclFightsResponse, WclTableEntry } from '../wcl/types.ts';
+import { wclV2 } from '../wcl/v2.ts';
+import { FREE_MANA_DEBUFFS, freeManaOf, isBossEnemy, normalizeCombatantInfo } from '../wcl/forever.ts';
+import { assumedClassBuffs, longBuffEvents, longBuffUptimes, withAssumedBuffs, withLongBuffs } from './longBuffs.ts';
+import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclFightsResponse, WclTableAuras, WclTableEntry } from '../wcl/types.ts';
 
 // Warcraft Logs gear array index -> slot name. Shirt (3) and tabard (18) are skipped.
 export const WCL_SLOTS: Record<number, string> = {
@@ -33,7 +39,13 @@ export const WCL_SLOTS: Record<number, string> = {
 /** WoWSims equipment order, as WCL gear indexes. */
 export const SIM_SLOT_ORDER = [0, 1, 2, 14, 4, 8, 9, 5, 6, 7, 10, 11, 12, 13, 15, 16, 17];
 
-const RACIALS: Record<string, string> = {
+/** Weapon totems show as damage rows of the player's, not buffs: Windfury Totem's extra attack (any rank), Flametongue Totem's hit. */
+const WINDFURY_TOTEM = 'Windfury Totem';
+const FLAMETONGUE_TOTEM_HIT = 16368;
+/** rageConversion(63) in the sim: damage per 2.5 rage from a level 63 attacker. */
+const RAGE_CONVERSION_63 = 243.6;
+
+export const RACIALS: Record<string, string> = {
   'Blood Fury': 'RaceOrc',
   Berserking: 'RaceTroll',
   Stoneform: 'RaceDwarf',
@@ -41,10 +53,14 @@ const RACIALS: Record<string, string> = {
   'War Stomp': 'RaceTauren',
   'Escape Artist': 'RaceGnome',
   Shadowmeld: 'RaceNightElf',
-  'Gift of the Naaru': 'RaceDraenei',
   'Arcane Torrent': 'RaceBloodElf',
-  'Mana Tap': 'RaceBloodElf',
+  "Elune's Light": 'RaceNightElf',
+  'Eureka!': 'RaceGnome',
+  'Read Leyline': 'RaceHighOrderSkyborne',
+  Skysight: 'RaceWindshaperSkyborne',
 };
+/** Passive racials that show only as damage: Forever's Undead Touch of the Grave (1260198). */
+const DAMAGE_RACIALS: Record<string, string> = { 'Touch of the Grave': 'RaceUndead' };
 
 /** Server-side data kept for building sims; not sent to the browser. */
 export interface PlayerFightRaw {
@@ -67,10 +83,16 @@ export interface PlayerFightRaw {
   outcomes: AbilityOutcome[];
   encounterId: number;
   encounterName: string;
+  /** Weapon totems' hits the player did, and their melee swings: the totems have no buff in the log. */
+  weaponTotems?: WeaponTotemHits;
   /** Every idle gap; `fight.gaps` keeps only the 25 longest. */
   allGaps: { start: number; duration: number }[];
   /** The boss's health from the player's own hits, one point per second. */
   bossHp: BossHpPoint[];
+  /** The player's spec.resourceAtPull resource at the pull (rage), when the spec reads it. */
+  resourceAtPull?: number;
+  /** Mana a boss mechanic paid for (FREE_MANA_DEBUFFS): the sim gets it as MP5. */
+  freeMana?: { name: string; uptimePct: number; mana: number; mp5: number; hastePct: number };
 }
 
 export interface AbilityOutcome {
@@ -84,6 +106,12 @@ export interface AbilityOutcome {
   crits: number;
   /** Misses, dodges, parries and resists. */
   avoided: number;
+  /** DoT ticks: a poison or bleed the log shows only as ticks (Deadly Poison). */
+  ticks?: number;
+  /** DoT ticks on the boss that landed, and how many of them crit (Forever's DoTs crit), with the average normal and crit tick. */
+  tickRolls?: TickRolls;
+  /** A DoT without direct hits: its casts on the boss, which its misses (logged as damage events) count against. */
+  applications?: number;
   normalAvg: number;
   critAvg: number;
   /** The log's icon for it ("ability_meleedamage.jpg"). */
@@ -92,13 +120,23 @@ export interface AbilityOutcome {
   resists?: { resisted: number; potential: number };
 }
 
+export interface TickRolls {
+  landed: number;
+  crits: number;
+  normalAvg: number;
+  critAvg: number;
+}
+
 interface WclHitDetail {
   type: string;
   count: number;
   total: number;
 }
 
-type WclDamageEntry = WclTableEntry & { hitdetails?: WclHitDetail[]; missdetails?: WclHitDetail[]; critHitCount?: number };
+type WclDamageEntry = WclTableEntry & { hitdetails?: WclHitDetail[]; missdetails?: WclHitDetail[]; critHitCount?: number; tickCount?: number };
+
+/** Hits and misses of these damage rows: swings, for melee and weapon totems. */
+const swingsOf = (entries: WclDamageEntry[]) => entries.reduce((s, e) => s + (e.hitCount ?? 0) + (e.missCount ?? 0), 0);
 
 function outcomeOf(name: string, e: WclDamageEntry): AbilityOutcome {
   const detail = (type: string) => e.hitdetails?.find((h) => h.type === type);
@@ -116,6 +154,7 @@ function outcomeOf(name: string, e: WclDamageEntry): AbilityOutcome {
       (e.hitCount && e.uses ? Math.max(0, e.uses - e.hitCount) : 0),
     normalAvg: normal?.count ? normal.total / normal.count : 0,
     critAvg: crit?.count ? crit.total / crit.count : 0,
+    ...(e.tickCount ? { ticks: e.tickCount } : {}),
     ...(e.abilityIcon ? { icon: e.abilityIcon } : {}),
   };
 }
@@ -148,18 +187,25 @@ const hitTypeOf = (e: WclEvent) => (typeof e.hitType === 'number' ? e.hitType : 
  * ability (or without targets), the table's outcome is kept.
  */
 export function outcomeOn(o: AbilityOutcome, events: WclEvent[], targets: Set<number>): AbilityOutcome {
-  const direct = events.filter((e) => e.type === 'damage' && !e.tick);
-  if (!targets.size || !direct.length) return o;
-  const on = direct.filter((e) => targets.has(e.targetID!));
+  if (!targets.size) return o;
   const landed = (xs: WclEvent[]) => xs.filter((e) => LANDED_HIT.has(hitTypeOf(e)));
   const avoided = (xs: WclEvent[]) => xs.filter((e) => AVOIDED_HIT.has(hitTypeOf(e))).length;
   const dmg = (e: WclEvent) => Number(e.amount ?? 0) + Number(e.absorbed ?? 0);
   const avg = (xs: WclEvent[]) => (xs.length ? xs.reduce((s, e) => s + dmg(e), 0) / xs.length : 0);
+  const ticks = landed(events.filter((e) => e.type === 'damage' && e.tick && targets.has(e.targetID!)));
+  const tickCrits = ticks.filter((e) => CRIT_HIT.has(hitTypeOf(e)));
+  const withTicks = (x: AbilityOutcome): AbilityOutcome =>
+    ticks.length
+      ? { ...x, tickRolls: { landed: ticks.length, crits: tickCrits.length, normalAvg: avg(ticks.filter((e) => !CRIT_HIT.has(hitTypeOf(e)))), critAvg: avg(tickCrits) } }
+      : x;
+  const direct = events.filter((e) => e.type === 'damage' && !e.tick);
+  if (!direct.length) return withTicks(o);
+  const on = direct.filter((e) => targets.has(e.targetID!));
   const landedAll = landed(direct).length;
   const hits = landed(on);
   const resisted = on.reduce((s, e) => s + resistLoss(e), 0);
   const potential = hits.reduce((s, e) => s + Number(e.amount ?? 0), 0) + resisted;
-  return {
+  return withTicks({
     ...o,
     // DoT ticks on the targets count towards the ability's damage, as in the table.
     total: events.filter((e) => e.type === 'damage' && targets.has(e.targetID!)).reduce((s, e) => s + dmg(e), 0),
@@ -169,132 +215,54 @@ export function outcomeOn(o: AbilityOutcome, events: WclEvent[], targets: Set<nu
     normalAvg: avg(hits.filter((e) => NORMAL_HIT.has(hitTypeOf(e)))),
     critAvg: avg(hits.filter((e) => CRIT_HIT.has(hitTypeOf(e)))),
     ...(o.resists ? { resists: potential ? { resisted, potential } : undefined } : {}),
-  };
+  });
 }
 
-// Totem buffs aren't logged on Anniversary, and Bloodlust is raid-wide there, so it doesn't show
-// parties either. What does: Drums and Vampiric Touch mana (they only reach the user's party), and
-// party-only auras with their caster (Moonkin Aura, Battle Shout, paladin auras...). Casts before
-// the pull often aren't in the log, so a shaman in the party is assumed to keep the usual totems
-// for the player's role up all fight, plus any other totem they cast. spec.totems says how strict
-// to be (see SpecConfig).
-export const PARTY_AURAS = [
-  'Battle Shout',
-  'Commanding Shout',
-  'Moonkin Aura',
-  'Leader of the Pack',
-  'Trueshot Aura',
-  'Unleashed Rage',
-  'Ferocious Inspiration',
-  'Sanctity Aura',
-  'Devotion Aura',
-  'Retribution Aura',
-  'Concentration Aura',
-  'Blood Pact',
-  'Inspiring Presence',
-  'Heroic Presence',
-];
+// WoW Forever's buffs and totems reach the whole raid, not a party (only a shadow priest's Dark Inspiration and Tremor
+// Totem stay in the party, and neither matters to the sims). Totem buffs aren't in the log's buff table, and casts before
+// the pull often aren't logged, so every shaman in the raid is assumed to keep the usual totems up all fight: one per
+// element, for everyone. Windfury Totem is left out of them: its hits show in the log (10610), so it's found from those.
 const TOTEM_BUFFS: Record<string, string> = {
-  'Totem of Wrath': 'Totem of Wrath',
-  'Wrath of Air Totem': 'Wrath of Air Totem',
   'Mana Spring Totem': 'Mana Spring',
   'Strength of Earth Totem': 'Strength of Earth',
   'Grace of Air Totem': 'Grace of Air',
 };
-// The totems a party shaman normally keeps up for a melee or caster party. Totem of Wrath needs an
-// Elemental shaman. Windfury Totem is left out: its procs show in the log, so it's found from those.
-const USUAL_TOTEMS: { name: string; id: number; icon: string; caster: boolean; elemental?: boolean }[] = [
-  { name: 'Strength of Earth', id: 25528, icon: 'spell_nature_earthbindtotem', caster: false },
-  { name: 'Wrath of Air Totem', id: 3738, icon: 'spell_nature_slowingtotem', caster: true },
-  { name: 'Mana Spring', id: 25570, icon: 'spell_nature_manaregentotem', caster: true },
-  { name: 'Totem of Wrath', id: 30706, icon: 'spell_fire_totemofwrath', caster: true, elemental: true },
+// Grace of Air shares the air slot with Windfury: with Windfury's hits and one shaman, it isn't assumed.
+// for: who it does anything for (the sim ignores the rest, and the buff list stays clean).
+const USUAL_TOTEMS: { name: string; id: number; icon: string; air?: boolean; for: 'physical' | 'mana' }[] = [
+  { name: 'Strength of Earth', id: 25362, icon: 'spell_nature_earthbindtotem', for: 'physical' },
+  { name: 'Grace of Air', id: 25360, icon: 'spell_nature_invisibilitytotem', air: true, for: 'physical' },
+  { name: 'Mana Spring', id: 10494, icon: 'spell_nature_manaregentotem', for: 'mana' },
 ];
 
-// Vampiric Touch's mana (34919) and the drums: Battle, War, Greater Drums of Battle, Speed and
-// Restoration. Each reaches only the drummer's party.
-export const VAMPIRIC_TOUCH_MANA = 34919;
-export const DRUM_IDS = [35476, 35475, 351355, 35477, 35478];
-const PARTY_EVENT_SPELLS = new Set([VAMPIRIC_TOUCH_MANA, ...DRUM_IDS]);
-
-async function partyMembers(
-  client: WclClient,
-  report: string,
-  start: number,
-  end: number,
-  source: number,
-  auras: WclAura[],
-  infos: (WclCombatantInfo & { sourceID: number })[],
-  events: WclEvent[],
-): Promise<Set<number>> {
-  const members = new Set<number>([source]);
-  // Drums and Vampiric Touch mana only reach the user's party, so who got the same drum (at the
-  // same moment) or mana from the same shadow priest shares the player's party.
-  const groups: Set<number>[] = [];
-  const vtGroups = new Map<number, Set<number>>();
-  // Each drum use reaches its party within a few milliseconds; a gap starts the next use.
-  const lastDrum = new Map<number, { at: number; group: Set<number> }>();
-  for (const e of [...events].sort((a, b) => a.timestamp - b.timestamp)) {
-    if (e.type !== 'applybuff' && e.type !== 'resourcechange') continue;
-    if (e.timestamp < start || e.sourceID === undefined || e.targetID === undefined || !e.ability || !PARTY_EVENT_SPELLS.has(e.ability.guid)) continue;
-    let group: Set<number>;
-    if (e.ability.guid === VAMPIRIC_TOUCH_MANA) {
-      group = vtGroups.get(e.sourceID) ?? new Set([e.sourceID]);
-      vtGroups.set(e.sourceID, group);
-    } else {
-      const last = lastDrum.get(e.sourceID);
-      group = last && e.timestamp - last.at < 1000 ? last.group : new Set([e.sourceID]);
-      lastDrum.set(e.sourceID, { at: e.timestamp, group });
-    }
-    group.add(e.targetID);
-    if (!groups.includes(group)) groups.push(group);
-  }
-  for (const g of groups) if (g.has(source)) for (const id of g) members.add(id);
-  // Auras up at the pull (Moonkin Aura, paladin auras...) are in everyone's combatant info, with
-  // who cast them.
-  const partyAuras = (info?: WclCombatantInfo) =>
-    (info?.auras ?? []).filter((x) => PARTY_AURAS.includes(spellName(x.ability, x.name ?? ''))).map((x) => `${x.ability}:${x.source}`);
-  const mine = new Set(partyAuras(infos.find((i) => i.sourceID === source)));
-  for (const info of infos) if (partyAuras(info).some((k) => mine.has(k))) members.add(info.sourceID);
-  if (members.size > 1) return members;
-  // Otherwise buffs refreshed during the fight (Battle Shout) show who got them from the same caster.
-  for (const aura of auras.filter((x) => PARTY_AURAS.includes(spellName(x.guid, x.name))).slice(0, 2)) {
-    const events = await client.events('buffs', report, start, end, { abilityid: aura.guid });
-    const givers = new Set(events.filter((e) => e.type === 'applybuff' && e.targetID === source).map((e) => e.sourceID));
-    for (const e of events) if (e.type === 'applybuff' && givers.has(e.sourceID)) members.add(e.targetID!);
-  }
-  return members;
-}
-
-function partyTotems(
+/**
+ * The totems the raid's shamans (not the player) gave: the usual ones, assumed up all fight, plus any of those the
+ * log shows them casting; only those that do something for the player (`wants`). `windfury`: Windfury Totem's hits
+ * on the player.
+ */
+export function raidTotems(
   fights: WclFightsResponse,
   fight: WclFight,
-  caster: boolean,
-  party: Set<number>,
   source: number,
-  rule: SpecConfig['totems'],
   events: WclEvent[],
+  windfury: boolean,
+  wants: { physical: boolean; mana: boolean },
 ): AuraUptime[] {
-  // A shaman's own totems are part of their own rotation (the sim drops them), not a party buff.
-  const inRaid = fights.friendlies.filter((a) => a.id !== source && a.icon.startsWith('Shaman') && a.fights.some((f) => f.id === fight.id));
-  // With no party-wide aura to go by, the party can't be worked out; any shaman in the raid could be
-  // in it, so assume the usual totems (but not other totems their casts show, which may be elsewhere).
-  const unknownParty = party.size === 1;
-  if (unknownParty && rule === 'party') return [];
-  const shamans = rule === 'raid' || unknownParty ? inRaid : inRaid.filter((a) => party.has(a.id));
+  // A shaman's own totems are part of their own rotation (the sim drops them), not a raid buff.
+  const shamans = fights.friendlies.filter((a) => a.id !== source && a.icon.startsWith('Shaman') && a.fights.some((f) => f.id === fight.id));
   const totems = new Map<string, AuraUptime>();
-  for (const shaman of shamans) {
-    for (const t of USUAL_TOTEMS) {
-      if (t.caster !== caster || (t.elemental && shaman.icon !== 'Shaman-Elemental')) continue;
-      totems.set(t.name, { id: t.id, name: t.name, icon: t.icon, uptimePct: 100, uses: 0, fromPartyShaman: true, assumed: true });
-    }
-    if (unknownParty || !party.has(shaman.id)) continue;
-    for (const e of events) {
-      const name = e.ability && e.type === 'cast' && e.sourceID === shaman.id ? TOTEM_BUFFS[spellName(e.ability.guid, e.ability.name)] : undefined;
-      if (!name) continue;
-      const t = totems.get(name);
-      if (t && !t.assumed) t.uses++;
-      else totems.set(name, { id: e.ability!.guid, name, icon: e.ability!.abilityIcon, uptimePct: 100, uses: 1, fromPartyShaman: true });
-    }
+  const wanted = (name: string) => USUAL_TOTEMS.some((t) => t.name === name && wants[t.for]);
+  for (const t of USUAL_TOTEMS) {
+    if (!shamans.length || !wanted(t.name) || (t.air && windfury && shamans.length === 1)) continue;
+    totems.set(t.name, { id: t.id, name: t.name, icon: t.icon, uptimePct: 100, uses: 0, fromShaman: true, assumed: true });
+  }
+  const ids = new Set(shamans.map((a) => a.id));
+  for (const e of events) {
+    const name = e.ability && e.type === 'cast' && e.sourceID !== undefined && ids.has(e.sourceID) ? TOTEM_BUFFS[spellName(e.ability.guid, e.ability.name)] : undefined;
+    if (!name || !wanted(name)) continue;
+    const t = totems.get(name);
+    if (t) t.uses++;
+    else totems.set(name, { id: e.ability!.guid, name, icon: e.ability!.abilityIcon, uptimePct: 100, uses: 1, fromShaman: true });
   }
   return [...totems.values()];
 }
@@ -329,62 +297,82 @@ function isbShareOfHits(events: WclEvent[], source: number): number | undefined 
   return total >= 10 ? (withIsb / total) * 100 : undefined;
 }
 
-/** Hit chance from the combatant info's rating plus talents and party auras that add hit. */
-function hitChance(spec: SpecConfig, combatant: WclCombatantInfo | undefined, talents: string, buffs: AuraUptime[]): PlayerFight['hit'] {
-  const rating = combatant?.[spec.hit.stat];
+/** WoWSims stat index of expertise rating; 10 rating takes 1% off the boss's dodge (base_stats_auto_gen.go). */
+const EXPERTISE_RATING_STAT = 21;
+const EXPERTISE_RATING_PER_PCT = 10;
+const enchantStats = (id: number) => enchantInfo(id)?.st;
+
+/**
+ * Hit chance against the cap. The rating is the combatant info's (TBC) or the gear's (Forever: none in the log);
+ * with spec.hit.weaponSkill the cap is the main hand's special-attack miss chance for its weapon skill, and dual
+ * wielders' white cap is 19% above it. With the gear's rating (Forever) the cap follows the boss's level: a dungeon
+ * boss (62) takes 6% for spells and specials, a raid boss (63) 17% and 8%; spec.hit.capPct is the raid boss's.
+ */
+export function hitChance(spec: SpecConfig, combatant: WclCombatantInfo | undefined, talents: string, race: string, levelDiff = 3): PlayerFight['hit'] {
+  const gear = combatant?.gear ?? [];
+  const rating = spec.hit.stat === 'gear' ? (gear.length ? gearHitRating(gear, enchantStats) : undefined) : combatant?.[spec.hit.stat];
   if (typeof rating !== 'number') return undefined;
   const fromRating = rating / spec.hit.perPct;
   const extras: string[] = [];
   let pct = fromRating;
+  const mainHand = itemInfo(gear[GEAR_SLOT.mainHand]?.id ?? 0);
   for (const t of spec.hit.talents) {
     const points = talentRank(spec.className, talents, t.name);
-    if (points) {
-      pct += points * t.pctPerPoint;
-      extras.push(`${t.name} +${points * t.pctPerPoint}%`);
+    if (!points || (t.offHandOnly && !dualWields(gear))) continue;
+    const add = t.pctByRank ? (t.pctByRank[points - 1] ?? 0) : points * (t.pctPerPoint ?? 0);
+    // An off-hand talent doesn't help specials or the main hand, which the cap here is for.
+    if (t.offHandOnly) {
+      extras.push(`${t.name} +${add}% off hand only`);
+      continue;
     }
+    pct += add;
+    extras.push(`${t.name} +${add}%`);
   }
-  const has = (name: string) => buffs.some((b) => b.name === name && b.uptimePct >= 50);
-  // Draenei: Heroic Presence adds 1% to everything, Inspiring Presence 1% to spells.
-  if (has('Heroic Presence') || (spec.caster && has('Inspiring Presence'))) {
+  // Dwarves: Artisan's Precision, 1% hit (sim/core/racials.go).
+  if (race === 'RaceDwarf' && !spec.caster) {
     pct += 1;
-    extras.push('Draenei aura +1%');
+    extras.push('Dwarf +1%');
   }
-  if (spec.caster && has('Totem of Wrath') && !spec.hit.talents.some((t) => t.name === 'Totem of Wrath')) {
-    pct += 3;
-    extras.push('Totem of Wrath +3%');
+  const bonus = spec.hit.weaponSkill && mainHand ? bonusSkill(gear, GEAR_SLOT.mainHand) : 0;
+  const capAt = (diff: number) =>
+    spec.hit.stat !== 'gear' ? spec.hit.capPct : spec.caster ? spellMissPct(diff) : specialMissPct(spec.hit.weaponSkill && mainHand ? bonus : 0, diff);
+  const capPct = capAt(levelDiff);
+  let whiteCapPct = spec.hit.whiteCapPct;
+  if (spec.hit.weaponSkill && mainHand) {
+    if (bonus) extras.push(`weapon skill +${bonus}`);
+    if (dualWields(gear)) whiteCapPct = capPct + 19;
   }
-  return { pct, capPct: spec.hit.capPct, fromRating, extras };
+  const raidCapPct = levelDiff < 3 ? capAt(3) : undefined;
+  return { pct, capPct, fromRating, extras, ...(whiteCapPct ? { whiteCapPct } : {}), ...(raidCapPct !== undefined && raidCapPct !== capPct ? { raidCapPct } : {}) };
 }
 
-// Expertise rating per point at level 70; each point takes 0.25% off the boss's 6.5% dodge chance.
-const EXPERTISE_RATING = 3.9423;
-const DODGE_CAP_POINTS = 26;
-// Racial weapon skill: +5 expertise with these weapon types (WoWSims WeaponType numbers in items.json).
-const RACIAL_EXPERTISE: Record<string, { types: number[]; label: string }> = {
-  RaceHuman: { types: [4, 9], label: 'Human maces/swords' },
-  RaceOrc: { types: [1], label: 'Orc axes' },
-};
-
-/** Expertise from the combatant info's rating plus talents and racial weapon skill (main hand). */
-function expertiseOf(spec: SpecConfig, combatant: WclCombatantInfo | undefined, talents: string, race: string): PlayerFight['expertise'] {
-  if (!spec.expertise || typeof combatant?.expertise !== 'number') return undefined;
-  const fromRating = combatant.expertise / EXPERTISE_RATING;
-  let points = Math.floor(fromRating);
-  const extras: string[] = [];
-  for (const t of spec.expertise.talents) {
-    const rank = talentRank(spec.className, talents, t.name);
-    if (rank) {
-      points += rank * t.perPoint;
-      extras.push(`${t.name} +${rank * t.perPoint}`);
-    }
+/**
+ * Melee: how much of the boss's dodge is gone. Forever has expertise rating (10 per 1%) and weapon skill (0.1% per
+ * point); the boss dodges 5% plus 0.1% per point of skill gap (6.5% at no bonus skill, sim/core/target.go). Points
+ * and the cap are in tenths of a percent.
+ */
+function expertiseOf(spec: SpecConfig, combatant: WclCombatantInfo | undefined, talents: string, levelDiff = 3): PlayerFight['expertise'] {
+  const gear = combatant?.gear ?? [];
+  if (spec.caster || !spec.hit.weaponSkill || !gear.length) return undefined;
+  let rating = 0;
+  for (const g of gear) {
+    if (!g?.id) continue;
+    rating += itemInfo(g.id)?.st?.[EXPERTISE_RATING_STAT] ?? 0;
+    if (g.permanentEnchant) rating += enchantStats(g.permanentEnchant)?.[EXPERTISE_RATING_STAT] ?? 0;
   }
-  const racial = RACIAL_EXPERTISE[race];
-  const weapon = combatant.gear[15]?.id ? itemInfo(combatant.gear[15].id)?.w : undefined;
-  if (racial && weapon !== undefined && racial.types.includes(weapon)) {
-    points += 5;
-    extras.push(`${racial.label} +5`);
+  const fromRating = rating / EXPERTISE_RATING_PER_PCT;
+  const skill = bonusSkill(gear, GEAR_SLOT.mainHand);
+  const extras = skill ? [`weapon skill +${skill} (${(skill * 0.1).toFixed(1)}%)`] : [];
+  let fromTalents = 0;
+  for (const t of spec.expertise?.talents ?? []) {
+    const points = talentRank(spec.className, talents, t.name);
+    if (!points) continue;
+    fromTalents += points * t.perPoint;
+    extras.push(`${t.name} ${(points * t.perPoint).toFixed(1)}%`);
   }
-  return { points, capPoints: DODGE_CAP_POINTS, fromRating, extras };
+  // The boss's dodge at no bonus skill; bonus skill counts on the points side.
+  const dodgePct = bossDodgePct(levelDiff);
+  return { points: Math.round((fromRating + skill * 0.1 + fromTalents) * 10), capPoints: Math.round(dodgePct * 10), fromRating, extras };
 }
 
 /**
@@ -408,29 +396,44 @@ function powerInfusionGain(auras: WclAura[], events: WclEvent[], source: number,
 // Summon spells of permanent pets: a hunter's pet is "Call Pet" in the damage table, a warlock's
 // demon its summon. Anything else with an owner is a guardian (Fire Elemental, trinket summons) or a totem.
 const PET_SUMMONS = new Set([883, 688, 712, 691, 697, 30146, 31687]);
-// Guardians WoWSims summons too. Others (trinket summons, Snake Trap snakes) keep their own name in
-// the luck analysis ("Netherwing Ally: Melee"), so they aren't compared with the player's pet.
-const SIMMED_GUARDIANS = new Set(['Shadowfiend', 'Fire Elemental Totem', 'Earth Elemental Totem', 'Force of Nature']);
+// WoW Forever's sim summons every item guardian from the game files (Battle Chicken, Arcanite Dragonling:
+// sim/common/shared/item_guardians.go) and the class ones, merged as "Pet: <ability>". Guardians it doesn't
+// summon keep their own name ("<summon>: Melee"), so they aren't compared with the sim's pets.
+const UNSIMMED_GUARDIANS = new Set<string>([]);
 
 /**
- * A hunter pet's family (WoWSims' PetType name) from the abilities it used: each family's pair of
- * abilities in WoWSims. Cats and raptors (same damage there) both come out as Cat.
+ * A hunter pet's family (WoWSims Forever's PetType name) from the abilities it used: most families have one ability of
+ * their own (sim/hunter/pet_families_auto_gen.go). Bite and Claw alone (Cat, Raptor, Bear, Carrion Bird) come out as
+ * Cat, Claw alone as Bird of Prey, Bite alone as Wolf.
  */
 export function petFamily(abilities: string[]): string | undefined {
   const has = (n: string) => abilities.includes(n);
-  if (has('Gore')) return 'Ravager';
-  if (has('Lightning Breath')) return 'WindSerpent';
-  if (has('Fire Breath')) return 'Dragonhawk';
-  if (has('Screech')) return has('Claw') ? 'Owl' : 'Bat';
-  if (has('Claw')) return has('Bite') ? 'Cat' : 'Crab';
-  if (has('Bite')) return 'Cat';
+  const own: [string, string][] = [
+    ['Lightning Breath', 'WindSerpent'],
+    ['Scorpid Poison', 'Scorpid'],
+    ['Lava Breath', 'CoreHound'],
+    ['Savage Rend', 'Raptor'],
+    ['Dismember', 'Crocilisk'],
+    ['Pinch', 'Crab'],
+    ['Thunderstomp', 'Gorilla'],
+    ['Tendon Rip', 'Hyena'],
+    ["Trickster's Dance", 'Fox'],
+    ['Demoralizing Screech', 'CarrionBird'],
+    ['Swipe', 'Bear'],
+    ['Furious Howl', 'Wolf'],
+  ];
+  const found = own.find(([ability]) => has(ability));
+  if (found) return found[1];
+  if (has('Claw')) return has('Bite') ? 'Cat' : 'BirdOfPrey';
+  if (has('Bite')) return 'Wolf';
   return undefined;
 }
 
 /**
  * Pets, guardians and totems in a player's damage table: composite entries whose subentries are
- * the pet's abilities. Pet and guardian abilities also go into the luck analysis as "Pet: <name>"
- * (totems are left out: the sim casts those as the player's own spells).
+ * the pet's abilities. Pet and guardian abilities also go into the luck analysis as "Pet: <name>". A totem's hits
+ * (Searing Totem's "Attack") go in under the totem's name instead: the sim reports them as the player's own spell,
+ * the totem's summon (Searing Totem 10438).
  */
 function petsOf(
   entries: (WclDamageEntry & { composite?: boolean; subentries?: (WclDamageEntry & { actorName?: string; actor?: number })[] })[],
@@ -460,9 +463,13 @@ function petsOf(
       sharePct: total ? (e.total / total) * 100 : 0,
       abilities,
     });
+    if (kind === 'totem') {
+      e.subentries.forEach((s) => outcomes.push(onBoss(outcomeOf(summon, s), s.actor, s.guid)));
+      continue;
+    }
     // Guardians the sim can't summon (an Infernal) are left out of real DPS anyway.
-    if (kind === 'totem' || unmodeled.includes(spellName(e.guid, e.name))) continue;
-    const prefix = kind === 'pet' || SIMMED_GUARDIANS.has(summon) ? 'Pet' : summon;
+    if (unmodeled.includes(spellName(e.guid, e.name))) continue;
+    const prefix = kind === 'pet' || !UNSIMMED_GUARDIANS.has(summon) ? 'Pet' : summon;
     e.subentries.forEach((s, i) => outcomes.push(onBoss({ ...outcomeOf(`${prefix}: ${abilities[i]}`, s), pet: true }, s.actor, s.guid)));
   }
   return { pets: pets.sort((a, b) => b.damage - a.damage), outcomes };
@@ -478,19 +485,74 @@ const SCROLL_MS = 30 * 60_000;
 const TOTEM_LEAD_MS = 120_000;
 
 /**
- * One request for what would take several: everyone's combatant info, the player's casts, the raid's
- * shaman totems and the drum and Vampiric Touch events that show the party. Filtered by name, as
- * source.id doesn't work in a filter. Damage isn't in here: this view lacks some hits.
+ * How far before the pull a resource reading still counts. Warcraft Logs graphs a resource only when
+ * it changes, and rage decays out of combat without being logged: a reading 20 s old is stale.
  */
-function fightEventsFilter(name: string, givers: WclActor[]) {
+export const RESOURCE_LOOKBACK_MS = 5000;
+
+/** A player's resource (Warcraft Logs type, 101 rage) at a moment: the last reading shortly before it, else 0. */
+export async function resourceAt(client: Pick<WclClient, 'table'>, report: string, at: number, source: number, type: number) {
+  const t = await client.table<{ series?: { data?: [number, number][] }[] }>('resources', report, {
+    start: Math.max(0, at - RESOURCE_LOOKBACK_MS),
+    end: at,
+    sourceid: source,
+    abilityid: type,
+  });
+  const before = (t.series?.[0]?.data ?? []).filter(([ts]) => ts <= at);
+  return before.at(-1)?.[1] ?? 0;
+}
+
+/**
+ * One request for what would take several: everyone's combatant info, the player's casts and the raid's shaman
+ * totems. Filtered by name, as source.id doesn't work in a filter. Damage isn't in here: this view lacks some hits.
+ */
+function fightEventsFilter(name: string, shamans: WclActor[]) {
   const quoted = (n: string) => `"${n.replace(/"/g, '\\"')}"`;
-  const shamans = givers.filter((a) => a.icon.startsWith('Shaman')).map((a) => quoted(a.name));
   return [
     'type="combatantinfo"',
     `(source.name=${quoted(name)} and type in ("cast", "begincast"))`,
-    ...(shamans.length ? [`(source.name in (${shamans.join(', ')}) and type="cast")`] : []),
-    ...(givers.length ? [`(type in ("applybuff", "resourcechange") and ability.id in (${[...PARTY_EVENT_SPELLS].join(', ')}))`] : []),
+    `(target.name=${quoted(name)} and type="death")`,
+    `(target.name=${quoted(name)} and type in ("applydebuff", "applydebuffstack", "removedebuff") and ability.id in (${Object.keys(FREE_MANA_DEBUFFS).join(', ')}))`,
+    `(target.name=${quoted(name)} and type="resourcechange" and ability.id in (${[...WISDOM_IDS, MANA_TIDE].join(', ')}))`,
+    ...(shamans.length ? [`(source.name in (${shamans.map((a) => quoted(a.name)).join(', ')}) and type="cast")`] : []),
   ].join(' or ');
+}
+
+// Blessing of Wisdom's ranks, Greater included, weakest first as the sim values them (rank 5, Greater rank 1, rank 6,
+// Greater rank 2: see the greaterBlessingOfWisdom rule in sim/environment.ts), and Mana Tide Totem's mana.
+const WISDOM_IDS = [19854, 25894, 25290, 25918];
+const MANA_TIDE = 1325257;
+const WISDOM_TICK_MS = 5000;
+// Mana Tide ticks four times, 3 s apart: ticks further apart than this are another totem.
+const MANA_TIDE_GAP_MS = 10_000;
+const MANA_TIDE_MS = 12_000;
+
+/**
+ * Raid mana that WoW Forever logs only as mana gains on the player, never as a buff: Blessing of Wisdom (a tick
+ * every 5 s) and Mana Tide Totem (four ticks per totem). Made into buffs, so the sim's environment finds them.
+ */
+export function manaTicksAsBuffs(events: WclEvent[], source: number, start: number, end: number): AuraUptime[] {
+  const ticks = events.filter((e) => e.type === 'resourcechange' && e.targetID === source && e.timestamp >= start && e.timestamp <= end && e.ability);
+  const out: AuraUptime[] = [];
+  const wisdom = ticks.filter((e) => WISDOM_IDS.includes(e.ability!.guid));
+  if (wisdom.length) {
+    // The highest rank seen (several paladins: the one the sim's rule values most).
+    const best = wisdom.reduce((a, e) => (WISDOM_IDS.indexOf(e.ability!.guid) > WISDOM_IDS.indexOf(a.ability!.guid) ? e : a));
+    out.push({
+      id: best.ability!.guid,
+      name: best.ability!.name,
+      icon: best.ability!.abilityIcon,
+      uptimePct: Math.min(100, ((new Set(wisdom.map((e) => Math.round(e.timestamp / WISDOM_TICK_MS))).size * WISDOM_TICK_MS) / (end - start)) * 100),
+      uses: 0,
+    });
+  }
+  const tide = ticks.filter((e) => e.ability!.guid === MANA_TIDE).map((e) => e.timestamp).sort((a, b) => a - b);
+  if (tide.length) {
+    const uses = tide.filter((t, i) => i === 0 || t - tide[i - 1] > MANA_TIDE_GAP_MS).length;
+    const first = ticks.find((e) => e.ability!.guid === MANA_TIDE)!;
+    out.push({ id: MANA_TIDE, name: 'Mana Tide', icon: first.ability!.abilityIcon, uptimePct: Math.min(100, ((uses * MANA_TIDE_MS) / (end - start)) * 100), uses });
+  }
+  return out;
 }
 
 /**
@@ -528,6 +590,37 @@ function petUptimePct(damageEvents: WclEvent[], start: number, end: number, pet:
   return Math.min(100, (active / (end - start)) * 100);
 }
 
+/**
+ * Folds each run of a ticked channel's casts (spec.tickedChannels: one cast event per tick, none for the channel) into
+ * a begincast a tick before the first and a cast at the last, in place. A run ends at a gap of more than 1.2 s (a
+ * tick is at most 1 s) or at the channel's tick count.
+ */
+export function foldTickedChannels(events: WclEvent[], maxTicks: Record<string, number>) {
+  const out: WclEvent[] = [];
+  let run: WclEvent[] = [];
+  const flush = () => {
+    if (!run.length) return;
+    const first = run[0];
+    const last = run[run.length - 1];
+    const tick = run.length > 1 ? (last.timestamp - first.timestamp) / (run.length - 1) : 1000;
+    out.push({ ...first, type: 'begincast', timestamp: first.timestamp - tick }, last);
+    run = [];
+  };
+  for (const e of events) {
+    const max = e.type === 'cast' && e.ability ? maxTicks[e.ability.name] : undefined;
+    if (!max) {
+      out.push(e);
+      continue;
+    }
+    const prev = run.at(-1);
+    if (prev && (prev.ability!.guid !== e.ability!.guid || e.timestamp - prev.timestamp > 1200 || run.length >= max)) flush();
+    run.push(e);
+  }
+  flush();
+  out.sort((a, b) => a.timestamp - b.timestamp);
+  events.splice(0, events.length, ...out);
+}
+
 export function findFight(fights: WclFightsResponse, fightId: number): WclFight {
   const fight = fights.fights.find((f) => f.id === fightId);
   if (!fight) throw new Error(`Fight ${fightId} not found in report`);
@@ -542,6 +635,20 @@ export async function collectPlayerFight(
   source: number,
   extra: { rank?: number; server?: string; region?: string; assumePetScrolls?: boolean } = {},
 ): Promise<PlayerFightRaw> {
+  const raw = await collectFight(client, spec, report, fightId, source, extra);
+  if (!spec.fightExtras) return raw;
+  const more = await spec.fightExtras({ client, report, fights: await client.fights(report), fightId, actorName: raw.fight.name, fight: raw.fight });
+  return { ...raw, fight: { ...raw.fight, ...more } };
+}
+
+async function collectFight(
+  client: WclClient,
+  spec: SpecConfig,
+  report: string,
+  fightId: number,
+  source: number,
+  extra: { rank?: number; server?: string; region?: string; assumePetScrolls?: boolean },
+): Promise<PlayerFightRaw> {
   const fights = await client.fights(report);
   const fight = findFight(fights, fightId);
   const actor = fights.friendlies.find((a) => a.id === source);
@@ -553,13 +660,10 @@ export async function collectPlayerFight(
   const durationSec = durationMs / 1000;
   const minutes = durationSec / 60;
 
-  // The player's party matters for totems and a shadow priest's Vampiric Touch mana; only worth
-  // working out when the raid has someone who gives those.
-  const givers = fights.friendlies.filter(
-    (a) => a.id !== source && (a.icon.startsWith('Shaman') || a.icon === 'Priest-Shadow') && a.fights.some((f) => f.id === fightId),
-  );
-  const [logEvents, damage, buffsTable, bossDebuffsTable, ownDebuffsTable, damageEvents, taken] = await Promise.all([
-    client.events('summary', report, Math.max(0, start - TOTEM_LEAD_MS), end, { filter: fightEventsFilter(actor.name, givers) }),
+  // The raid's shamans, for the totems they cast.
+  const shamans = fights.friendlies.filter((a) => a.id !== source && a.icon.startsWith('Shaman') && a.fights.some((f) => f.id === fightId));
+  const [logEvents, damage, buffsTable, bossDebuffsTable, ownDebuffsTable, damageEvents, taken, selfDebuffsTable, resourceAtPull, longEvents] = await Promise.all([
+    client.events('summary', report, Math.max(0, start - TOTEM_LEAD_MS), end, { filter: fightEventsFilter(actor.name, shamans) }),
     client.table('damage-done', report, { start, end, sourceid: source }),
     client.buffs(report, start, end, source),
     client.bossDebuffs(report, start, end),
@@ -568,8 +672,19 @@ export async function collectPlayerFight(
     // and damage on the boss are all read from these.
     client.events('damage-done', report, start, end, { sourceid: source }),
     spec.rageFromDamageTaken ? client.table('damage-taken', report, { start, end, sourceid: source }) : Promise.resolve(undefined),
+    // Debuffs on the player (sourceid is the actor whose auras the table shows), for spec.selfDebuffs.
+    spec.selfDebuffs ? client.table<WclTableAuras>('debuffs', report, { start, end, sourceid: source }) : Promise.resolve(undefined),
+    spec.resourceAtPull ? resourceAt(client, report, start, source, spec.resourceAtPull) : Promise.resolve(undefined),
+    // Long class buffs over the whole log: see longBuffs.ts.
+    longBuffEvents(client, report, fights, actor.name),
   ]);
-  const infos = logEvents.filter((e) => e.type === 'combatantinfo' && e.timestamp >= start && e.timestamp <= start + 1000) as unknown as (WclCombatantInfo & { sourceID: number })[];
+  // When the player died, if they did (the first death; a battle resurrection can bring them back).
+  const death = logEvents.find((e) => e.type === 'death' && e.targetID === source && e.timestamp >= start && e.timestamp <= end);
+  const freeMana = freeManaOf(logEvents as Parameters<typeof freeManaOf>[0], source, start, end);
+  const diedAtSec = death ? Math.round((death.timestamp - start) / 100) / 10 : undefined;
+  const infos = (logEvents.filter((e) => e.type === 'combatantinfo' && e.timestamp >= start && e.timestamp <= start + 1000) as unknown as (WclCombatantInfo & { sourceID: number })[]).map(
+    normalizeCombatantInfo,
+  );
   // The combined request also has melee swings, which the casts view leaves out.
   const castEvents = logEvents.filter((e) => e.sourceID === source && (e.type === 'cast' || e.type === 'begincast') && e.timestamp >= start && e.ability?.guid !== 1);
   const executeHits = spec.executeSpellId ? damageEvents.filter((e) => e.ability?.guid === spec.executeSpellId) : [];
@@ -598,19 +713,21 @@ export async function collectPlayerFight(
   const firstExecute = executeHits.find((e) => e.type === 'damage')?.timestamp;
   const executeProportion = firstExecute ? Math.min(0.5, Math.max(0.05, (end - firstExecute) / durationMs)) : undefined;
 
-  // Use TBC spell names everywhere so logs in any language compare by the same names.
+  // Use the sim's spell names everywhere, so logs in any language compare by the same names.
   for (const e of damage.entries) e.name = spellName(e.guid, e.name);
-  for (const a of [...buffsTable.auras, ...bossDebuffsTable.auras, ...(ownDebuffsTable?.auras ?? [])]) a.name = spellName(a.guid, a.name);
+  for (const a of [...buffsTable.auras, ...bossDebuffsTable.auras, ...(ownDebuffsTable?.auras ?? []), ...(selfDebuffsTable?.auras ?? [])]) a.name = spellName(a.guid, a.name);
+  // Self-debuffs that act as buffs join the buffs (same fight window, so the same total time).
+  for (const a of selfDebuffsTable?.auras ?? []) if (spec.selfDebuffs?.includes(a.name) && !buffsTable.auras.some((b) => b.name === a.name)) buffsTable.auras.push(a);
   for (const e of castEvents) if (e.ability) e.ability.name = spellName(e.ability.guid, e.ability.name);
   // Only the real cast of abilities that log more (Stormstrike's two weapon hits, Seal of Command's procs).
   if (spec.castIds) {
     const real = castEvents.filter((e) => !e.ability || spec.castIds![e.ability.name] === undefined || spec.castIds![e.ability.name] === e.ability.guid);
     castEvents.splice(0, castEvents.length, ...real);
   }
+  if (spec.tickedChannels) foldTickedChannels(castEvents, spec.tickedChannels);
 
   const totalDamage = damage.entries.reduce((sum, e) => sum + e.total, 0);
-  // The sim has one target; damage on adds doesn't count when comparing with it.
-  const bossActors = (fights.enemies ?? []).filter((a) => a.type === 'Boss');
+  const bossActors = (fights.enemies ?? []).filter((a) => isBossEnemy(a, fight.boss));
   const bosses = new Set(bossActors.map((a) => a.id));
   // By NPC ID, so fights in different reports (other actor IDs) and languages (localized names) line up.
   const bossHp = bossHpTimeline(damageEvents, new Map(bossActors.map((a) => [a.id, a.guid ? `npc:${a.guid}` : a.name])), start);
@@ -622,13 +739,21 @@ export async function collectPlayerFight(
     const key = abilityKey(e.sourceID, e.ability.guid);
     (eventsBy.get(key) ?? eventsBy.set(key, []).get(key)!).push(e);
   }
-  const onBoss = (o: AbilityOutcome, actor: number | undefined, guid: number) => (actor === undefined ? o : outcomeOn(o, eventsBy.get(abilityKey(actor, guid)) ?? [], bosses));
+  // Casts on the boss per spell: a DoT's applications, for its misses in the luck.
+  const castsOnBoss = new Map<number, number>();
+  for (const e of castEvents) if (e.type === 'cast' && e.ability && bosses.has(e.targetID!)) castsOnBoss.set(e.ability.guid, (castsOnBoss.get(e.ability.guid) ?? 0) + 1);
+  const onBoss = (o: AbilityOutcome, actor: number | undefined, guid: number) => {
+    if (actor === undefined) return o;
+    const out = outcomeOn(o, eventsBy.get(abilityKey(actor, guid)) ?? [], bosses);
+    const applications = actor === source && out.tickRolls && !out.landed ? castsOnBoss.get(guid) : undefined;
+    return applications ? { ...out, applications } : out;
+  };
   const pets = petsOf(damage.entries, totalDamage, spec.className, spec.sim.unmodeledDamage, onBoss);
   const mainPet = pets.pets.find((p) => p.kind === 'pet');
   if (spec.petUptime && mainPet?.actor !== undefined) mainPet.uptimePct = petUptimePct(damageEvents, start, end, mainPet.actor);
   const unmodeled = damage.entries.filter((e) => spec.sim.unmodeledDamage?.includes(e.name)).reduce((sum, e) => sum + e.total, 0);
-  const bossDamage = damageEvents.filter((e) => bosses.has(e.targetID!)).reduce((sum, e) => sum + Number(e.amount ?? 0) + Number(e.absorbed ?? 0), 0) || totalDamage;
-  // Rage from damage taken at level 70: 2.5 rage per 274.7 damage.
+  const bossDamage = damageEvents.filter((e) => e.type === 'damage' && bosses.has(e.targetID!)).reduce((sum, e) => sum + Number(e.amount ?? 0) + Number(e.absorbed ?? 0), 0);
+  // Rage from damage taken from a level 63 boss: 2.5 rage per 243.6 damage (sim/core/rage.go, rageConversion).
   const takenTotal = taken?.entries.reduce((sum, e) => sum + e.total, 0) ?? 0;
   const mainTaken = taken?.entries.slice().sort((a, b) => b.total - a.total)[0];
 
@@ -646,7 +771,7 @@ export async function collectPlayerFight(
       itemLevel: g.itemLevel ?? 0,
       ...(enchantable(slot, g.id) ? { canEnchant: true } : {}),
       enchantId: g.permanentEnchant || undefined,
-      enchantName: g.permanentEnchant ? (enchantInfo(g.permanentEnchant)?.n ?? `Enchant ${g.permanentEnchant}`) : undefined,
+      enchantName: g.permanentEnchant ? (enchantLabel(g.permanentEnchant, slot) ?? `Enchant ${g.permanentEnchant}`) : undefined,
       tempEnchantId: g.temporaryEnchant || undefined,
       tempEnchantName: g.temporaryEnchant ? (tempEnchantName(g.temporaryEnchant) ?? `Enchant ${g.temporaryEnchant}`) : undefined,
       gems: (g.gems ?? []).map((gem) => ({
@@ -668,14 +793,15 @@ export async function collectPlayerFight(
     uses: a.totalUses,
     starts: a.bands?.map((b) => Math.max(0, (b.startTime - start) / 1000)),
   });
-  const party = givers.length ? await partyMembers(client, report, start, end, source, buffsTable.auras, infos, logEvents) : new Set([source]);
-  // Vampiric Touch gives the party mana from the priest's shadow damage; WoWSims wants their DPS.
-  let partyShadowPriestDps: number | undefined;
-  for (const priest of givers.filter((a) => a.icon === 'Priest-Shadow' && party.has(a.id))) {
-    const t = await client.table<{ entries: { total: number }[] }>('damage-done', report, { start, end, sourceid: priest.id });
-    partyShadowPriestDps = Math.max(partyShadowPriestDps ?? 0, t.entries.reduce((sum, e) => sum + e.total, 0) / durationSec);
-  }
-  const buffs = [...buffsTable.auras.map((a) => toUptime(a, buffsTable.totalTime)), ...partyTotems(fights, fight, spec.caster, party, source, spec.totems, logEvents)]
+  const windfuryHits = !actor.icon.startsWith('Shaman') && weaponTotemUp(swingsOf(damage.entries.filter((e) => e.name === WINDFURY_TOTEM)), swingsOf(damage.entries.filter((e) => e.guid === 1)), WINDFURY_PER_SWING);
+  const longBuffs = longBuffUptimes(longEvents, source, start, end).map((a) => ({ ...a, name: spellName(a.id, a.name) }));
+  // Class buffs from a mage, priest, druid or paladin in the kill count as up all fight: the log loses them.
+  const raidIcons = fights.friendlies.filter((a) => a.fights.some((f) => f.id === fightId)).map((a) => a.icon);
+  const assumed = assumedClassBuffs(raidIcons, actor.icon, !spec.caster).map((a) => ({ ...a, name: spellName(a.id, a.name) }));
+  const tableBuffs = withAssumedBuffs(withLongBuffs(buffsTable.auras.map((a) => toUptime(a, buffsTable.totalTime)), longBuffs), assumed);
+  // Ticks of a blessing or totem the buff table already has (older logs, other servers) aren't added twice.
+  const fromTicks = manaTicksAsBuffs(logEvents, source, start, end).filter((t) => !tableBuffs.some((b) => b.name === t.name || (t.id === MANA_TIDE ? b.name.startsWith('Mana Tide') : WISDOM_IDS.includes(b.id))));
+  const buffs = [...tableBuffs, ...fromTicks, ...raidTotems(fights, fight, source, logEvents, windfuryHits, { physical: !spec.caster, mana: !/^(Warrior|Rogue)/.test(actor.icon) })]
     .sort((a, b) => b.uptimePct - a.uptimePct);
   // Boss debuffs keep when they were up, for the sim's debuff windows.
   const bossDebuffs = bossDebuffsTable.auras
@@ -691,11 +817,12 @@ export async function collectPlayerFight(
     else castsByName.set(e.ability.name, { id: e.ability.guid, name: e.ability.name, icon: e.ability.abilityIcon, casts: 1, perMinute: 0 });
   }
   // Some abilities (e.g. Execute on fresh) are missing from the casts table but show up as
-  // damage; fill those in from the damage table for abilities the spec cares about.
+  // damage; fill those in from the damage table for abilities the spec cares about. Not totems: their
+  // damage is the totem's own attacks (Windfury Totem's extra swings, Searing Totem's bolts), not casts.
   const watched = new Set([...spec.trackedCasts.map((t) => t.name), ...spec.gcdAbilities]);
   const fromDamage = new Map<string, number>();
   for (const e of damage.entries) {
-    if (!watched.has(e.name) || castsByName.has(e.name)) continue;
+    if (!watched.has(e.name) || castsByName.has(e.name) || / Totem$/.test(e.name)) continue;
     const count = e.uses ?? (e.hitCount ?? 0) + (e.missCount ?? 0);
     if (!count) continue;
     castsByName.set(e.name, { id: e.guid, name: e.name, icon: e.abilityIcon, casts: count, perMinute: 0 });
@@ -775,30 +902,32 @@ export async function collectPlayerFight(
     petScrolls: spec.className === 'Hunter' && hasPet ? await petScrollsOn(client, report, fights, source, start, !!extra.assumePetScrolls) : [],
     mhTempEnchant: mh?.temporaryEnchant,
     ohTempEnchant: oh?.temporaryEnchant,
+    damage: damage.entries.map((e) => e.name),
   });
 
   const racialCast = casts.find((c) => RACIALS[c.name]);
+  const racialDamage = damage.entries.find((e) => DAMAGE_RACIALS[e.name]);
   const isHorde = combatant?.faction === 0;
+  // No racial in the log: the official armory, in the report's region (a ranked player's own region).
+  const armory =
+    racialCast || racialDamage ? undefined : await armoryRace(actor.name, extra.region ?? (await wclV2().reportRegion(report)), spec.className);
   const raceProto = racialCast
     ? RACIALS[racialCast.name]
-    : isHorde
-      ? spec.sim.defaultRace.horde
-      : spec.sim.defaultRace.alliance;
+    : racialDamage
+      ? DAMAGE_RACIALS[racialDamage.name]
+      : (armory ?? (isHorde ? spec.sim.defaultRace.horde : spec.sim.defaultRace.alliance));
 
   const logTalents = combatant?.talents ?? [];
   const talentSplit: [number, number, number] = [logTalents[0]?.id ?? 0, logTalents[1]?.id ?? 0, logTalents[2]?.id ?? 0];
-  // Real talents from the armory when its spec matches the log's split; otherwise a preset.
-  const armory = await armoryTalents(
-    spec.className,
-    actor.name,
-    extra.server ?? actor.server,
-    extra.region ? [extra.region] : ['eu', 'us'],
-    talentSplit,
-  );
-  const talents = armory?.talents ?? closestTalentPreset(spec, talentSplit);
+  // Forever logs carry the full talent tree (talentTree, read into talentsString in wcl/forever.ts); a preset
+  // with the same split only when it's missing.
+  const fullTalents = combatant?.talentsString;
+  const talents = fullTalents ?? closestTalentPreset(spec, talentSplit);
 
-  const hit = hitChance(spec, combatant, talents, buffs);
-  const expertise = expertiseOf(spec, combatant, talents, raceProto);
+  // The boss's level (a dungeon boss pull's is 62): the hit cap and the boss's dodge follow it.
+  const levelDiff = bossInfo(fight.boss).level - 60;
+  const hit = hitChance(spec, combatant, talents, raceProto, levelDiff);
+  const expertise = expertiseOf(spec, combatant, talents, levelDiff);
   // Casts vs the most the cooldown allows, with talents that shorten it (Improved Whirlwind...).
   const abilityEfficiency = spec.efficiency.map(({ name, cooldownSec, delaySec = 0, talents: cdTalents = [] }) => {
     const cooldown = Math.max(1, cooldownSec - cdTalents.reduce((s, t) => s + talentRank(spec.className, talents, t.name) * t.secPerPoint, 0));
@@ -830,6 +959,7 @@ export async function collectPlayerFight(
     consumes,
     raceProto,
     executeProportion,
+    ...(resourceAtPull !== undefined ? { resourceAtPull } : {}),
     hasPet,
     petIcons: ownPets.map((p) => p.icon.replace(/^.*\//, '').replace(/\.jpg$/, '')),
     ownAuras: [...new Set(ownAuras.filter(Boolean))],
@@ -839,13 +969,13 @@ export async function collectPlayerFight(
         .filter((e) => !(e as { composite?: boolean }).composite)
         .flatMap((e) => {
           const name = e.guid === 1 ? 'Melee' : (spec.outcomeAliases?.[e.name] ?? e.name);
-          // An ability the player shares with pets (a hunter's and their Snake Trap snakes' Melee) is
-          // one entry split by actor: the player's part is theirs, the rest are pet hits.
+          // An ability the player shares with pets or guardians (a Battle Chicken's Melee) is one entry split
+          // by actor: the player's part is theirs, the rest are pet hits ("Pet: Melee", as the sim merges them).
           const parts = (e as { subentries?: (WclDamageEntry & { actor?: number; actorName?: string })[] }).subentries;
           if (!parts?.length) return [onBoss({ ...outcomeOf(name, e), ...(spec.caster ? { resists: resistsOf(e) } : {}) }, source, e.guid)];
           return parts.map((p) =>
             onBoss(
-              p.actor === source ? { ...outcomeOf(name, p), ...(spec.caster ? { resists: resistsOf(p) } : {}) } : { ...outcomeOf(`${p.actorName ?? 'Pet'}: ${name}`, p), pet: true },
+              p.actor === source ? { ...outcomeOf(name, p), ...(spec.caster ? { resists: resistsOf(p) } : {}) } : { ...outcomeOf(`${p.actorName && UNSIMMED_GUARDIANS.has(p.actorName) ? p.actorName : 'Pet'}: ${name}`, p), pet: true },
               p.actor,
               p.guid ?? e.guid,
             ),
@@ -856,8 +986,14 @@ export async function collectPlayerFight(
     ].filter((o) => o.landed + o.avoided > 0 || o.total > 0),
     encounterId: fight.boss,
     encounterName: fight.name,
+    weaponTotems: {
+      windfury: swingsOf(damage.entries.filter((e) => e.name === WINDFURY_TOTEM)),
+      flametongue: swingsOf(damage.entries.filter((e) => e.guid === FLAMETONGUE_TOTEM_HIT)),
+      swings: swingsOf(damage.entries.filter((e) => e.guid === 1)),
+    },
     allGaps: gaps,
     bossHp,
+    ...(freeMana ? { freeMana } : {}),
     fight: {
       name: actor.name,
       server: extra.server ?? actor.server,
@@ -867,17 +1003,19 @@ export async function collectPlayerFight(
       rank: extra.rank,
       className: spec.className,
       specName: spec.specName,
-      race: raceProto.replace(/^Race/, '').replace(/([a-z])([A-Z])/g, '$1 $2') + (racialCast ? '' : ' (guess)'),
+      race: raceProto.replace(/^Race/, '').replace(/([a-z])([A-Z])/g, '$1 $2') + (racialCast || racialDamage || armory ? '' : ' (guess)'),
       durationSec,
       kill: fight.kill ?? false,
+      ...(diedAtSec !== undefined ? { diedAtSec } : {}),
       totalDamage,
       dps: durationSec ? totalDamage / durationSec : 0,
-      // Boss damage, less the share from things the sim can't model (e.g. an Infernal).
-      simComparableDps: durationSec && totalDamage ? (bossDamage * (1 - unmodeled / totalDamage)) / durationSec : 0,
+      // All damage, adds included, as Warcraft Logs ranks it, less what the sim can't model (e.g. an Infernal).
+      simComparableDps: durationSec && totalDamage ? (totalDamage - unmodeled) / durationSec : 0,
+      ...(durationSec && bossDamage ? { bossDps: bossDamage / durationSec } : {}),
       avgItemLevel,
       talentSplit,
       talents,
-      talentSource: armory ? 'armory' : 'preset',
+      talentSource: fullTalents ? 'log' : 'preset',
       gear,
       buffs,
       casts,
@@ -890,9 +1028,8 @@ export async function collectPlayerFight(
       ...(hit ? { hit } : {}),
       ...(expertise ? { expertise } : {}),
       ...(pets.pets.length ? { pets: pets.pets.map(({ actor: _actor, ...p }) => p) } : {}),
-      ...(partyShadowPriestDps ? { partyShadowPriestDps } : {}),
       ...(powerInfusion ? { powerInfusion } : {}),
-      ...(taken && minutes ? { rageFromDamageTaken: { perMinute: ((takenTotal * 2.5) / 274.7) / minutes, mainSource: mainTaken && spellName(mainTaken.guid, mainTaken.name) } } : {}),
+      ...(taken && minutes ? { rageFromDamageTaken: { perMinute: ((takenTotal * 2.5) / RAGE_CONVERSION_63) / minutes, mainSource: mainTaken && spellName(mainTaken.guid, mainTaken.name) } } : {}),
       abilityEfficiency,
       bossDebuffs,
       ownDebuffs,

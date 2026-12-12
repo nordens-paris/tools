@@ -11,8 +11,6 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      - key: GAME
-        value: tbc-anniversary
       - key: SIM_MODE
         value: browser
       # Healer and tank analyses fetch several raids' logs: only on visitors' own keys here.
@@ -20,4 +18,9 @@ services:
         value: "true"
       # Set in the Render dashboard (never in git).
       - key: WCL_API_KEY
+        sync: false
+      # Warcraft Logs v2 client for rankings (WoW Forever); also only in the dashboard.
+      - key: WCL_CLIENT_ID
+        sync: false
+      - key: WCL_CLIENT_SECRET
         sync: false

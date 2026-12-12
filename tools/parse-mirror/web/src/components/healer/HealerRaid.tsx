@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { healingSplit } from '../../../../shared/healerScore.ts';
+import { healingSplit, scoreReady } from '../../../../shared/healerScore.ts';
 import type { HeldBack } from '../../../../shared/healerScore.ts';
 import type { HealerRaidBoss, HealerRaidRow, HealerRaidSummary, RaidSummary } from '../../../../shared/types.ts';
 import { KEY_CHANGED, getApiKey, openKeyForm } from '../../apiKey.ts';
@@ -213,7 +213,8 @@ export function HealerRaidPanel({ report, onFight }: { report: string; onFight: 
         </div>
         {data && (
           <div className="segmented" role="group" aria-label="Healer view">
-            {VIEWS.map((v) => (
+            {/* The split needs each spec's usual share from the score's pool, which is off until it's fit on WoW Forever kills. */}
+            {VIEWS.filter((v) => v.key !== 'split' || scoreReady(scoreRef)).map((v) => (
               <button key={v.key} aria-pressed={view === v.key} onClick={() => setView(v.key)}>
                 {v.label}
               </button>

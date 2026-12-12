@@ -1,22 +1,23 @@
+import { specNameFor } from './trees.ts';
+import type { SpecConfig } from './types.ts';
+import { rogueAssassination, rogueCombat, rogueSubtlety } from './rogue.ts';
 import { druidBalance } from './druid-balance.ts';
 import { druidFeral } from './druid-feral.ts';
 import { hunterBeastMastery, hunterMarksmanship, hunterSurvival } from './hunter.ts';
+import { mageArcane, mageFire, mageFrost } from './mage.ts';
+import { warlockAffliction, warlockDemonology, warlockDestruction } from './warlock.ts';
+import { priestShadow } from './priest-shadow.ts';
 import { paladinRetribution } from './paladin-retribution.ts';
-import { rogueCombat } from './rogue-combat.ts';
 import { shamanElemental } from './shaman-elemental.ts';
 import { shamanEnhancement } from './shaman-enhancement.ts';
-import { specNameFor } from './trees.ts';
-import type { SpecConfig } from './types.ts';
-import { mageArcane } from './mage-arcane.ts';
-import { priestShadow } from './priest-shadow.ts';
-import { warlockAffliction } from './warlock-affliction.ts';
-import { warlockDestruction } from './warlock-destruction.ts';
 import { warriorArms } from './warrior-arms.ts';
 import { warriorFury } from './warrior-fury.ts';
 
 export { specNameFor };
 
-export const specs: SpecConfig[] = [warriorFury, warriorArms, warlockDestruction, warlockAffliction, mageArcane, priestShadow, shamanElemental, druidBalance, paladinRetribution, shamanEnhancement, rogueCombat, druidFeral, hunterBeastMastery, hunterMarksmanship, hunterSurvival];
+// WoW Forever specs with a full analysis and sim: every DPS spec. A spec without a module (docs/new-spec.md) gets the
+// log-only pages and a "not ported yet" answer.
+export const specs: SpecConfig[] = [warriorFury, warriorArms, rogueAssassination, rogueCombat, rogueSubtlety, shamanEnhancement, paladinRetribution, druidFeral, mageArcane, mageFire, mageFrost, warlockAffliction, warlockDemonology, warlockDestruction, priestShadow, druidBalance, shamanElemental, hunterBeastMastery, hunterMarksmanship, hunterSurvival];
 
 /**
  * Finds the spec module for a Warcraft Logs actor icon like "Warrior-Fury". Logs often only have

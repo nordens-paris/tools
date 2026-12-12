@@ -1,0 +1,15 @@
+diff --git a/sim/wasm/main.go b/sim/wasm/main.go
+index a84db17..c4a63a2 100644
+--- a/sim/wasm/main.go
++++ b/sim/wasm/main.go
+@@ -271,7 +271,9 @@ func raidSimJson(this js.Value, args []js.Value) any {
+ 	rsr := &proto.RaidSimRequest{}
+ 	if err := protojson.Unmarshal(getArgsJson(args[0]), rsr); err != nil {
+ 		log.Printf("Failed to parse request: %s", err)
+-		return nil
++		// Parse Mirror: say why the request was refused instead of returning null.
++		failed, _ := protojson.Marshal(&proto.RaidSimResult{Error: &proto.ErrorOutcome{Message: "could not read the request: " + err.Error()}})
++		return js.ValueOf(string(failed))
+ 	}
+ 	result := core.RunRaidSim(rsr)
+ 

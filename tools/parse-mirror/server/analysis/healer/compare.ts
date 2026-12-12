@@ -50,7 +50,7 @@ export async function analyzeHealer(
   }
 
   log(`Finding ${spec.label}s in well-run raids like yours`);
-  const group = await findHealerPeers(
+  let group = await findHealerPeers(
     client,
     { encounterId: model.data.fight.boss, spec, tankShareIcon: you.tankShareIcon, healers: model.healers.size, dtpsPerHealer: model.raidDtps / model.healers.size, report },
     log,
@@ -62,6 +62,21 @@ export async function analyzeHealer(
     if (r.status === 'fulfilled' && r.value) peers.push(r.value);
     else warnings.push(`Skipped ${group.peers[i].name}: ${r.status === 'rejected' ? (r.reason as Error).message : 'not found as a healer in their log'}`);
   });
+  // No peers from ranked raids (WoW Forever's rankings weren't open at first): the other healers of your spec in this
+  // kill. Same raid and fight, so the context is the same; it costs no requests.
+  if (!peers.length) {
+    const own = sameKillPeers(model, source, spec.icon);
+    if (own.length) {
+      peers.push(...own);
+      const why = group.raidsChecked ? `No consistent ${spec.label}s were found in clean raids like yours on this boss` : 'Warcraft Logs has no raid rankings for this boss yet';
+      group = {
+        ...group,
+        match: 'raid',
+        description: `${why}, so you're compared with the other ${spec.label}${own.length > 1 ? 's' : ''} in this kill: the same raid and fight, but ${own.length} healer${own.length > 1 ? 's' : ''} is a small group.`,
+        peers: own.map((p) => p.peer),
+      };
+    }
+  }
 
   const judged = judgedRows(you, peers);
   const context = contextRows(you, peers);
@@ -94,6 +109,18 @@ export async function analyzeHealer(
       ...(model.healers.has(id) ? {} : { minor: true }),
     })),
   };
+}
+
+/** The other healers of a spec in your own kill, as peers. */
+function sameKillPeers(model: FightModel, source: number, icon: string): PeerMetrics[] {
+  const raid = { healers: model.healers.size, dtpsPerHealer: model.raidDtps / Math.max(1, model.healers.size), deaths: model.data.deaths.length, durationSec: model.durationSec };
+  return [...model.healers]
+    .filter(([id, s]) => id !== source && s.icon === icon)
+    .map(([id]) => {
+      const m = healerMetrics(model, id);
+      const actor = model.players.get(id);
+      return { ...m, peer: { name: m.name, server: actor?.server, report: model.data.report, fight: model.data.fight.id, raid, tankShareIcon: m.tankShareIcon }, durationSec: model.durationSec };
+    });
 }
 
 async function peerMetrics(client: WclReader, p: HealerPeer): Promise<PeerMetrics | undefined> {

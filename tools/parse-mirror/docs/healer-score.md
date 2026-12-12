@@ -1,240 +1,248 @@
-# Healer-score: prototype og resultater
+# Healer score: prototype and results
 
-Kan en samlet score måle healeres præstation bedre end healing parses, uden at bygge på nogens
-vurdering? Undersøgt i oktober 2026 med `scripts/healer-score.ts`, `scripts/healer-outcomes.ts`,
-`scripts/healer-crossval.ts` og `scripts/healer-weeks.ts`.
+> **WoW Forever:** the score is off until it's fit on Forever raid kills. The pool below is from TBC kills
+> (`shared/healerScoreRef.json`, marked `"game": "tbc"`); level 60 healing has other spells, mana and damage taken, so
+> it would rank Forever healers on the wrong scale. Collect Forever kills with the scripts below, then run
+> `scripts/healer-score-ref.ts`, which marks the new pool `"forever"` and turns the score, the healing split and the
+> held-back check back on. The method and the TBC findings below still stand.
+
+Can one combined score measure healers' performance better than healing parses, without resting on anyone's
+judgment? Investigated in October 2026 with `scripts/healer-score.ts`, `scripts/healer-outcomes.ts`,
+`scripts/healer-crossval.ts` and `scripts/healer-weeks.ts`.
 
 ## Data
 
-| Sæt | Kills | Healer-kills | Healere |
+| Set | Kills | Healer kills | Healers |
 |---|---|---|---|
-| Hyjal (Rage Winterchill–Azgalor), 8 raids fra toppen og 8 fra bunden af Kaz'rogals execution-ranking | 64 | 279 | 75 |
-| Black Temple (Gurtogg, Reliquary, Mother Shahraz, Council), samme opdeling på Gurtogg | 63 | 296 | 78 |
-| Black Temple over uger: 8 EU/US-guilds (4 fra toppen, 4 fra bunden), 4 raid-aftener hver | 123 | 590 | 104 |
+| Hyjal (Rage Winterchill–Azgalor), 8 raids from the top and 8 from the bottom of Kaz'rogal's execution ranking | 64 | 279 | 75 |
+| Black Temple (Gurtogg, Reliquary, Mother Shahraz, Council), the same split on Gurtogg | 63 | 296 | 78 |
+| Black Temple over weeks: 8 EU/US guilds (4 from the top, 4 from the bottom), 4 raid nights each | 123 | 590 | 104 |
 
-Hvert mål blev regnet om til en percentil inden for specen. Med `--adjust` trækkes først det fra,
-raid-situationen forudsiger (damage taken pr. healer, antal healere, kill-tid og andel healing på
-tanks), så man sammenlignes med healere, der havde samme situation.
+Each measure was turned into a percentile within the spec. With `--adjust`, what the raid situation predicts
+(damage taken per healer, number of healers, kill time and share of healing on
+tanks) is subtracted first, so you're compared with healers who had the same situation.
 
-## Hvad et godt mål skal kunne
+## What a good measure must do
 
-1. **Være et træk ved spilleren:** samme healer skal score nogenlunde ens fra aften til aften.
-2. **Være fair:** det må ikke følge raidets damage taken eller antal healere.
-3. **Hænge sammen med noget, der betyder noget.**
+1. **Be a trait of the player:** the same healer should score about the same from night to night.
+2. **Be fair:** it must not follow the raid's damage taken or number of healers.
+3. **Go with something that matters.**
 
-## Resultater
+## Results
 
-**Healing parses (HPS) er stabile, men måler raidet.** Rå HPS er 0,92 stabil fra uge til uge,
-men korrelerer 0,72 med damage taken pr. healer og −0,58 med antal healere. Det er raidet, man
-healer i, ikke healeren.
+**Healing parses (HPS) are stable, but measure the raid.** Raw HPS is 0.92 stable from week to week,
+but correlates 0.72 with damage taken per healer and −0.58 with the number of healers. That's the raid you
+heal in, not the healer.
 
-**Udfald er ikke et træk ved healeren.** `healer-outcomes.ts` tager hver heal ud af HP-forløbet,
-lader senere overheal (fra alle) fylde hullet og ser, om målet så var faldet under 10 % (kritisk)
-eller hvor langt under 50 % (sikkerhed). Det er et objektivt mål for, hvad healingen forhindrede.
-Men det er ikke stabilt: 0,08 fra uge til uge og 0,14–0,15 inden for en aften, også på de tunge
-BT-bosser. Kun 3 % af healingen er kritisk. I raids, der clearer, afgør situationen (hvem der
-falder, hvem der står nærmest), hvis heals redder nogen, ikke hvem healeren er. Et udfaldsbaseret
-mål kan derfor ikke bruges som score eller som facit.
+**Outcomes aren't a trait of the healer.** `healer-outcomes.ts` takes each heal out of the HP timeline,
+lets later overheal (from anyone) fill the hole and checks whether the target would then have dropped below 10 % (critical)
+or how far below 50 % (safety). It's an objective measure of what the healing prevented.
+But it isn't stable: 0.08 from week to week and 0.14–0.15 within a night, even on the heavy
+BT bosses. Only 3 % of the healing is critical. In raids that clear, the situation (who
+drops, who stands nearest) decides whose heals save someone, not who the healer is. An outcome-based
+measure therefore can't be used as a score or as ground truth.
 
-**Vaner er et træk ved healeren og fair efter justering** (uge til uge, 8 kills mod 8):
+**Habits are a trait of the healer and fair after adjustment** (week to week, 8 kills vs 8):
 
-| Mål | Uge til uge | Følger damage/healer |
+| Measure | Week to week | Follows damage/healer |
 |---|---|---|
-| Tid tabt på afbrudte casts | 0,87 | −0,04 |
-| Overheal efter eget valg | 0,54 | −0,02 |
-| Healing per mana | 0,51 | −0,01 |
-| HPS for situationen (justeret) | 0,46 | −0,03 |
-| Idle, mens nogen du healer, er lav | 0,34 | −0,09 |
-| Mana ved slutningen | 0,32 | −0,01 |
-| Reaktionstid ved fald under 50 % | 0,31 | 0,01 |
-| Først til at heale efter et fald | −0,37 | 0,03 |
-| Saves pr. fald | 0,24 | −0,09 |
-| Tank-preheals | 0,00 | −0,02 |
+| Time lost to cancelled casts | 0.87 | −0.04 |
+| Overheal by own choice | 0.54 | −0.02 |
+| Healing per mana | 0.51 | −0.01 |
+| HPS for the situation (adjusted) | 0.46 | −0.03 |
+| Idle while someone you heal is low | 0.34 | −0.09 |
+| Mana at the end | 0.32 | −0.01 |
+| Reaction time on drops below 50 % | 0.31 | 0.01 |
+| First to heal after a drop | −0.37 | 0.03 |
+| Saves per drop | 0.24 | −0.09 |
+| Tank preheals | 0.00 | −0.02 |
 
-Reaktionstid, "først til at heale", saves og preheals hænger sammen med udfaldene på samme kill,
-men er ikke stabile: de måler situationen lige så meget som spilleren.
+Reaction time, "first to heal", saves and preheals go with the outcomes on the same kill,
+but aren't stable: they measure the situation as much as the player.
 
-**Den bedste kandidat:** gennemsnittet af vaner (healing per mana, overheal efter eget valg, idle
-mens nogen er lav, reaktionstid, mana ved slutningen) og HPS for situationen. Den er 0,49 stabil
-fra uge til uge (0,41–0,47 inden for en aften i de to andre sæt) og følger ikke raidet (−0,04 og
-0,03). Afbrudte casts er udeladt: meget stabile, men at afbryde for at undgå overheal er en
-teknik, så mindre er ikke bare bedre.
+**The best candidate:** the average of habits (healing per mana, overheal by own choice, idle
+while someone is low, reaction time, mana at the end) and HPS for the situation. It's 0.49 stable
+from week to week (0.41–0.47 within a night in the two other sets) and doesn't follow the raid (−0.04 and
+0.03). Cancelled casts are left out: very stable, but cancelling to avoid overheal is a
+technique, so less isn't simply better.
 
-Ingen af målene skiller healere fra raids i toppen og bunden af execution-rankingen ad, når
-situationen er trukket fra: forskellen på de raids er situationen (færre healere, mindre skade),
-ikke bedre healere. Ranking-placering kan derfor ikke bruges som facit.
+None of the measures separates healers from raids at the top and bottom of the execution ranking once
+the situation is subtracted: the difference between those raids is the situation (fewer healers, less damage),
+not better healers. Ranking placement therefore can't be used as ground truth.
 
-Krydsvalidering (`healer-crossval.ts`, vægte tilpasset på Hyjal og testet på BT og omvendt)
-forudsagde udfaldet på nye raids med 0,25–0,29, men da udfaldet ikke er stabilt, siger det mest,
-at målene og udfaldet regnes på de samme heals.
+Cross-validation (`healer-crossval.ts`, weights fit on Hyjal and tested on BT and the other way round)
+predicted the outcome on new raids with 0.25–0.29, but since the outcome isn't stable, that mostly says
+that the measures and the outcome are computed from the same heals.
 
-## Hvad det betyder
+## What it means
 
-En healer-score kan bygges, men den skal sige, hvad den er: **hvordan du healer i forhold til
-healere af din spec i samme situation** (effektivitet, opmærksomhed og throughput), ikke hvem der
-reddede raidet. Én aften er for lidt (0,45–0,49); over fire uger (~32 kills) giver Spearman-Brown
-cirka 0,8, så scoren bør vises som et rullende gennemsnit med usikkerhed. Den kræver en
-referencepulje pr. spec (her ~100 healere fra BT), gemt og opdateret, så percentilerne ikke skal
-hentes for hver side.
+A healer score can be built, but it must say what it is: **how you heal compared with
+healers of your spec in the same situation** (efficiency, attention and throughput), not who
+saved the raid. One night is too little (0.45–0.49); over four weeks (~32 kills) Spearman-Brown gives
+about 0.8, so the score should be shown as a rolling average with uncertainty. It needs a
+reference pool per spec (here ~100 healers from BT), stored and updated, so the percentiles don't have to be
+fetched for every page.
 
-Begrænsninger: 75–104 healere pr. sæt (usikkerhed omkring ±0,1 på hver korrelation); Discipline-
-priests' absorbs er ikke med i udfaldene; vinduet (6 s) og grænserne (10 % og 50 %) er valgt, ikke
-tilpasset.
+Limits: 75–104 healers per set (uncertainty of about ±0.1 on each correlation); Discipline
+priests' absorbs aren't in the outcomes; the window (6 s) and the bounds (10 % and 50 %) are chosen, not
+fit.
 
-## I appen
+## In the app
 
-Scoren er bygget som beskrevet ovenfor (`shared/healerScore.ts`), men uden mana ved slutningen:
-gennemsnittet af fire vaner (healing per mana, overheal efter eget valg, idle mens nogen er lav,
-reaktionstid; mindst to målt) og den justerede HPS, hver som percentil blandt healere af samme
-spec. Mana ved slutningen blev taget ud, fordi den intet lagde til: scoren er lige stabil fra uge
-til uge med og uden (0,62 og 0,63 for 20 healere), den hænger kun 0,13 sammen med HPS-delen på
-samme kill, og efterladt mana betyder kun noget, hvis der var healing at gøre, hvilket HPS for
-situationen og idle måler direkte. At straffe den belønner at brænde mana af på heals, ingen
-havde brug for. Idle og reaktion kræver, at nogen falder lavt, så et roligt kill for en
-tank-healer kan mangle begge; derfor er to vaner nok. Puljen er
-de tre sæt samlet plus de øvrige bosser fra de samme rapporter (`healer-pool-bosses.ts`): 2.521
-healer-kills, 271 healere, alle 14 bosser i Hyjal og Black Temple, minus 25 kills med ujævn
-healing-fordeling (se nedenfor), så 2.403 healer-kills. Discipline Priest har kun 20 healere og 145
-kills, så den er mindst sikker. Tilpasningen, percentilerne og boss-korrektionen
-gemmes i `shared/healerScoreRef.json`, så siden ikke henter puljen.
+The score is built as described above (`shared/healerScore.ts`), but without mana at the end:
+the average of four habits (healing per mana, overheal by own choice, idle while someone is low,
+reaction time; at least two measured) and the adjusted HPS, each as a percentile among healers of the same
+spec. Mana at the end was taken out because it added nothing: the score is just as stable from week
+to week with and without it (0.62 and 0.63 for 20 healers), it only goes 0.13 with the HPS part on
+the same kill, and mana left over only matters if there was healing to do, which HPS for
+the situation and idle measure directly. Punishing it rewards burning mana on heals nobody
+needed. Idle and reaction need someone to drop low, so a quiet kill for a
+tank healer can lack both; that's why two habits are enough. The pool is
+the three sets together plus the other bosses from the same reports (`healer-pool-bosses.ts`): 2,521
+healer kills, 271 healers, all 14 bosses in Hyjal and Black Temple, minus 25 kills with uneven
+healing distribution (see below), so 2,403 healer kills. Discipline Priest has only 20 healers and 145
+kills, so it's the least certain. The fit, the percentiles and the boss correction
+are stored in `shared/healerScoreRef.json`, so the page doesn't fetch the pool.
 
-Over fire uger vises gennemsnittet af healerens kills. Ud fra 0,49 mellem to ugers 8 kills giver
-Spearman-Brown cirka 0,66 ved 16 kills og 0,8 ved 32; siden kalder under 8 kills "few kills",
-8–23 "settling" og 24+ "steady".
+Over four weeks the average of the healer's kills is shown. From 0.49 between two weeks' 8 kills,
+Spearman-Brown gives about 0.66 at 16 kills and 0.8 at 32; the page calls under 8 kills "few kills",
+8–23 "settling" and 24+ "steady".
 
-### Boss-korrektion
+The pool and the numbers here are from TBC Anniversary. In WoW Forever the score still uses that pool and
+says so, until it's fit again on Forever kills with `healer-score-ref.ts`.
 
-Konteksten (skade pr. healer, antal healere, kill-tid, andel på tanks) tager ikke det ud, der er
-særligt for en kamp. Målt på de samme healere (scoren på bossen minus healerens eget gennemsnit)
-lå bosserne fra −9,7 (Reliquary) og −7,8 (Archimonde) til +11,9 (Council) og +5,9 (Gurtogg), også
-de bosser, der var i den første pulje. Den første pulje havde kun otte af de 14 bosser, og et
-tidligere tjek på en guild-raid kunne ikke se forskel på bosser i og uden for puljen, men med cirka
-14 kills pr. boss var usikkerheden ±5 point, så forskydningerne var der også dér.
+### Boss correction
 
-Nu har puljen alle 14 bosser, og hver del flyttes pr. boss med det, puljens percentiler der ligger
-fra 50 (på tværs af specs, 67–242 healer-kills pr. boss, trukket mod 0 som med 20 kills mere ved
-50). Delene viser kampene: idle er sværest på Azgalor (−21) og Archimonde (−17), hvor man løber fra
-Rain of Fire og Doomfire, og overheal efter eget valg sværest på Reliquary (−25) og lettest på
-Council (+21). Efter korrektionen ligger alle bosser inden for ±1,3 af healernes eget gennemsnit i
-puljen. På guild-raidets 193 healer-kills, som ikke er i puljen, faldt spredningen mellem bosserne
-fra 4,8 til 2,7 point (største forskydning fra +12,0 til −6,8), hvilket er cirka det, støjen ved 14
-kills pr. boss giver.
+The context (damage per healer, number of healers, kill time, share on tanks) doesn't remove what's
+particular to a fight. Measured on the same healers (the score on the boss minus the healer's own average)
+the bosses ranged from −9.7 (Reliquary) and −7.8 (Archimonde) to +11.9 (Council) and +5.9 (Gurtogg), including
+the bosses that were in the first pool. The first pool had only eight of the 14 bosses, and an
+earlier check on a guild raid couldn't see a difference between bosses in and out of the pool, but with about
+14 kills per boss the uncertainty was ±5 points, so the shifts were there too.
 
-Fire-ugers-scoren blev ikke mere stabil (0,74 og 0,73 fra uge til uge for 20 healere): de raider
-hele ugens bosser, så forskydningerne udligner sig. Korrektionen betyder noget for det enkelte
-kill, og for den, der kun var med på en del af bosserne. Hyjals første fire bosser har færrest kills
-i puljen (67–72, kun fra Hyjal-raidene); resten har 200+.
+Now the pool has all 14 bosses, and each part is moved per boss by how far the pool's percentiles are
+from 50 (across specs, 67–242 healer kills per boss, pulled towards 0 as if by 20 more kills at
+50). The parts show the fights: idle is hardest on Azgalor (−21) and Archimonde (−17), where you run from
+Rain of Fire and Doomfire, and overheal by own choice hardest on Reliquary (−25) and easiest on
+Council (+21). After the correction every boss is within ±1.3 of the healers' own average in
+the pool. On the guild raid's 193 healer kills, which aren't in the pool, the spread between bosses dropped
+from 4.8 to 2.7 points (largest shift from +12.0 to −6.8), which is about what the noise at 14
+kills per boss gives.
 
-### Ujævn healing-fordeling (sandbagging)
+The four-week score didn't get more stable (0.74 and 0.73 from week to week for 20 healers): they raid
+the whole week's bosses, so the shifts even out. The correction matters for the single
+kill, and for whoever was only there for some of the bosses. Hyjal's first four bosses have the fewest kills
+in the pool (67–72, only from the Hyjal raids); the rest have 200+.
 
-Healing parses rangerer den enkelte healers HPS, så healere kan skiftes til at holde igen, så én
-af dem får en høj parse. Det skævvrider også scorens HPS-del: den, der bæres, får mere at hele end
-en healer i det raid normalt har, og de andre mindre.
+### Uneven healing distribution (sandbagging)
 
-Målet: hver healers andel af healernes healing på killet, gange antal healere og delt med det,
-specen plejer at få (Holy Priest 1,36, Holy Paladin 0,67, Restoration Shaman 0,98, Restoration
-Druid 0,95, Discipline Priest 0,89, medianer i puljen), og så den højeste over den laveste. Et kill
-er ujævnt, når det tal er over 95-percentilen for bossen i puljen (2,2 på Gurtogg til 4,7 på Teron,
-hvor Shadow of Death gør en healer til ånd en del af kampen). Bosser med under 30 kills i puljen
-(Hyjals første fire) bruger 95-percentilen for alle bosser (3,35) eller deres egen, hvis den er
-højere (Kaz'rogal 5,3). Mindst tre healere; Zul'Aman med to bedømmes ikke.
+Healing parses rank the single healer's HPS, so healers can take turns holding back so one
+of them gets a high parse. That also skews the score's HPS part: the one carried gets more to heal than
+a healer in that raid usually has, and the others less.
 
-Tid brugt på at caste og idle mens nogen er lav virker ikke alene: en healer, der holder igen, kan
-blive ved at caste (lave ranks eller heals på fuldt liv), og alle caster mindre på bosser med meget
-bevægelse (Azgalor). Andelen fanger begge dele, og sammenligningen pr. boss tager mekanikker med.
+The measure: each healer's share of the healers' healing on the kill, times the number of healers and divided by what
+the spec usually gets (Holy Priest 1.36, Holy Paladin 0.67, Restoration Shaman 0.98, Restoration
+Druid 0.95, Discipline Priest 0.89, medians in the pool), and then the highest over the lowest. A kill
+is uneven when that number is above the 95th percentile for the boss in the pool (2.2 on Gurtogg to 4.7 on Teron,
+where Shadow of Death turns a healer into a ghost for part of the fight). Bosses with under 30 kills in the pool
+(Hyjal's first four) use the 95th percentile for all bosses (3.35) or their own, if it's
+higher (Kaz'rogal 5.3). At least three healers; Zul'Aman with two isn't judged.
 
-Tjekket på guildens egne aftener: 16. september 3 af 11 kills over puljens 95-percentil (Naj'entus,
-Reliquary og Rage Winterchill med den tidligere tærskel), hvor den samme healer lå på 0,28 og 0,33 af
-en jævn andel med parse 1, mens to andre parsede 95–99; de tre aftener før 2 af 25; 27. oktober 0 af
-14; puljen 5 % per definition. Med de endelige tærskler er det 2 af 11 den 16. september.
+Time spent casting and idle while someone is low don't work alone: a healer holding back can
+keep casting (low ranks or heals on full health), and everyone casts less on bosses with a lot of
+movement (Azgalor). The share catches both, and the per-boss comparison takes mechanics into account.
 
-Ujævne kills tages ud af puljen, før den tilpasses (25 af 533 kills), så andre guilds' arrangerede
-kills ikke strækker HPS-skalaen. I appen tæller et ujævnt kill ikke med i fire-ugers-scoren for
-nogen af healerne i det; det står i listen over kills, og selve killet får en advarsel. Cirka 1 af
-20 almindelige kills bliver taget ud ved en fejl; en guild, der roterer, ligger på 20–30 %. Målet
-kan ikke bevise hensigt, kun at killet ikke viser almindeligt spil.
+Checked on the guild's own nights: 16 September 3 of 11 kills above the pool's 95th percentile (Naj'entus,
+Reliquary and Rage Winterchill with the earlier threshold), where the same healer was at 0.28 and 0.33 of
+an even share with parse 1, while two others parsed 95–99; the three nights before 2 of 25; 27 October 0 of
+14; the pool 5 % by definition. With the final thresholds it's 2 of 11 on 16 September.
 
-### Healere der holder igen
+Uneven kills are taken out of the pool before it's fit (25 of 533 kills), so other guilds' arranged
+kills don't stretch the HPS scale. In the app an uneven kill doesn't count in the four-week score for
+any of the healers in it; it's shown in the list of kills, and the kill itself gets a warning. About 1 in
+20 ordinary kills is taken out by mistake; a guild that rotates is at 20–30 %. The measure
+can't prove intent, only that the kill doesn't show ordinary play.
 
-Fordelingen fanger kun kills, hvor hele fordelingen er skæv, og kun kills. En officer gennemgik
-guildens to seneste raids og fandt 16 tilfælde (kills og wipes), hvor en healer holdt igen: høj idle,
-lav HPS, overheal på de forkerte mål, eller næsten ingen healing (under 5 % af raidets healing, så
-healeren slet ikke talte som healer, og healer-siden gav en fejl).
+### Healers who hold back
 
-Målet (`heldBack` i `shared/healerScore.ts`) ser på den enkelte healer på kampe på mindst et
-minut, hvor healerens score (mod puljen, rettet for bossen) er 35 eller lavere, og et af to:
+The distribution only catches kills where the whole distribution is skewed, and only kills. An officer went through
+the guild's two latest raids and found 16 cases (kills and wipes) where a healer held back: high idle,
+low HPS, overheal on the wrong targets, or almost no healing (under 5 % of the raid's healing, so
+the healer didn't count as a healer at all, and the healer page gave an error).
 
-- **Andel:** healerens andel af healingen (i forhold til specens sædvanlige) er højst 0,6 af
-  healerens egen sædvanlige andel den aften (medianen over aftenens øvrige kills, mindst 3), eller
-  puljens laveste 3 % på bossen, hvis det er lavere (Teron 0,49, Kaz'rogal 0,43, Reliquary 0,50;
-  Gurtogg, Council og Illidan omkring 0,73). Med en score på 15 eller lavere er grænsen 0,7.
-- **Idle:** 25 point mere idle mens nogen var lav end kampens øvrige healere og 20 point mindre tid
-  på at caste.
-- **Løft:** en anden healer gjorde mindst 1,6 gange sin sædvanlige andel, mens healeren gjorde højst
-  0,8 af sin og var 15 point mere idle end sin egen sædvanlige idle (medianen over aftenens øvrige
-  kills). En healer, der altid er idle, eller altid ligger lavt på bossen, markeres ikke af den.
+The measure (`heldBack` in `shared/healerScore.ts`) looks at the single healer on fights of at least a
+minute where the healer's score (against the pool, corrected for the boss) is 35 or lower, and one of two:
 
-Står en spiller kun med klasseikon i loggen, afgør talenterne, om vedkommende er healer, ikke
-enkelte heals. Dødsfald ved fuldt liv tæller, undtagen for hunters (Feign Death).
+- **Share:** the healer's share of the healing (relative to the spec's usual) is at most 0.6 of
+  the healer's own usual share that night (the median over the night's other kills, at least 3), or
+  the pool's lowest 3 % on the boss, if that's lower (Teron 0.49, Kaz'rogal 0.43, Reliquary 0.50;
+  Gurtogg, Council and Illidan around 0.73). With a score of 15 or lower the bound is 0.7.
+- **Idle:** 25 points more idle while someone was low than the fight's other healers and 20 points less time
+  casting.
+- **Lift:** another healer did at least 1.6 times their usual share, while the healer did at most
+  0.8 of theirs and was 15 points more idle than their own usual idle (the median over the night's other
+  kills). A healer who is always idle, or always low on the boss, isn't flagged by it.
 
-Healere under 5 % af raidets healing (`minorHealers` i `FightModel`) tages med her, men tæller
-ikke som raidets healere for kontekst, peers, fordelingen eller puljen, og et kill, hvor healeren
-var under 5 %, tæller ikke med i healerens sædvanlige andel. På Teron hentes Shadow of Death
-(debuff 40251, én ekstra forespørgsel): en healer, der var ånd (op til 60 s efter debuffen) i
-mindst en femtedel af kampen, bedømmes ikke.
+If a player only has a class icon in the log, the talents decide whether they're a healer, not
+single heals. Deaths at full health count, except for hunters (Feign Death).
 
-På Anetheron hentes Carrion Swarm (debuff 31306, én ekstra forespørgsel): den tager 75 % af den
-healing, spilleren laver, så længe den sidder på. HPS og healing per mana divideres med den andel,
-healeren kunne nå at lave (`healingKept`), før score, andel, fordeling og held-back-måling. Rettelsen
-regner med 80 % og ikke 75 %, fordi den antager, at healeren healer jævnt over kampen, og det rammer
-for lavt: en healer, der er ramt i halvdelen af kampen, tæller som 60 %. Med 75 % stod Healer B på
-Anetheron 9. sep. stadig markeret på en hårsbredde. Puljen er ikke bygget om med rettelsen (en ombygning henter debuffen til gamle Anetheron-kills), men
-Anetheron flytter sig kun lidt i den (3 point på HPS). Tid efter healerens død tæller ikke. Tallene i tabellen nedenfor er fra før
-rettelsen: Healer B på Anetheron 16. sep. skyldtes Carrion Swarm, og Healer D på Supremus 16. sep. er
-ikke længere markeret, efter healere under 5 % ikke puster andelene op (0,90 af sin andel).
+Healers under 5 % of the raid's healing (`minorHealers` in `FightModel`) are included here, but don't
+count as the raid's healers for context, peers, the distribution or the pool, and a kill where the healer
+was under 5 % doesn't count in the healer's usual share. On Teron, Shadow of Death is fetched
+(debuff 40251, one extra request): a healer who was a ghost (up to 60 s after the debuff) for
+at least a fifth of the fight isn't judged.
 
-| | Fundet |
+On Anetheron, Carrion Swarm is fetched (debuff 31306, one extra request): it takes 75 % of the
+healing the player does while it's on. HPS and healing per mana are divided by the share
+the healer could get done (`healingKept`), before score, share, distribution and the held-back measure. The correction
+uses 80 % and not 75 %, because it assumes the healer heals evenly over the fight, and that comes out
+too low: a healer hit for half the fight counts as 60 %. With 75 %, Healer B on
+Anetheron 9 Sep was still flagged by a hair. The pool isn't rebuilt with the correction (a rebuild fetches the debuff for old Anetheron kills), but
+Anetheron only moves a little in it (3 points on HPS). Time after the healer's death doesn't count. The numbers in the table below are from before
+the correction: Healer B on Anetheron 16 Sep was due to Carrion Swarm, and Healer D on Supremus 16 Sep is
+no longer flagged, since healers under 5 % no longer inflate the shares (0.90 of their share).
+
+| | Found |
 |---|---|
-| Officerens 16 tilfælde | 13 (mangler Healer C på Naj'entus-wipen, Azgalor og Supremus) |
-| Andre healer-kampe i de to raids | 4 af 107: tre bekræftet af officeren (Healer A på en Reliquary-wipe på 5 min, Healer B på Anetheron 16. sep., Healer C på Akama med 0,19 af sin sædvanlige andel) og Healer D på Supremus 16. sep. (0,75 af sin andel og 34 point mere idle end normalt, mens Healer A lå på 1,7), som officeren godtog |
-| Puljens raids (andre guilds) | 2,9 % af healer-kills (2,3 % uden grænsen ved score 15 og lavere og løft-reglen) |
+| The officer's 16 cases | 13 (misses Healer C on the Naj'entus wipe, Azgalor and Supremus) |
+| Other healer fights in the two raids | 4 of 107: three confirmed by the officer (Healer A on a 5 min Reliquary wipe, Healer B on Anetheron 16 Sep, Healer C on Akama with 0.19 of their usual share) and Healer D on Supremus 16 Sep (0.75 of their share and 34 points more idle than usual, while Healer A was at 1.7), which the officer accepted |
+| The pool's raids (other guilds) | 2.9 % of healer kills (2.3 % without the bound at score 15 and lower and the lift rule) |
 
-På Supremus-killet 16. sep. lå tre healere lavt, mens Healer A lå på 1,7 af sin sædvanlige andel.
-Healer D var 34 point mere idle end normalt og markeres. Healer E (0,60 af sin andel) var kun 7
-point over sin normale idle, og healeren lå også lavt på Supremus ugen før (0,74 af specens andel, score
-19). Healer C (0,75) var 23 % idle, men healerens sædvanlige idle den aften var 19 %, fordi healeren også var
-meget idle på aftenens BT-kills (84 % på Reliquary). Mod ugen før (cirka 7 %) var det 16 point mere,
-men Show healers kender kun aftenens kills. På Naj'entus-wipen lå healerens andel (0,90), idle (16 %) og
-casting som de andres; på Azgalor var andelen 0,80 af healerens sædvanlige, uden at nogen lå højt.
+On the Supremus kill 16 Sep three healers were low, while Healer A was at 1.7 of their usual share.
+Healer D was 34 points more idle than usual and is flagged. Healer E (0.60 of their share) was only 7
+points over their usual idle, and was also low on Supremus the week before (0.74 of the spec's share, score
+19). Healer C (0.75) was 23 % idle, but their usual idle that night was 19 %, because they were also
+very idle on the night's BT kills (84 % on Reliquary). Against the week before (about 7 %) it was 16 points more,
+but Show healers only knows the night's kills. On the Naj'entus wipe their share (0.90), idle (16 %) and
+casting were like the others'; on Azgalor the share was 0.80 of their usual, without anyone being high.
 
-Prøvet og droppet: løft-reglen uden idle-kravet markerede også Healer E og hævede puljens andel til
-3,9 %, og dens ekstra markeringer i puljen landede ikke oftere i aftener med andre markeringer end
-tilfældigt. Sædvanlig andel som 75 %-fraktilen i stedet for medianen fangede færre (12) og gav flere
-falske.
+Tried and dropped: the lift rule without the idle requirement also flagged Healer E and raised the pool's share to
+3.9 %, and its extra flags in the pool didn't land in nights with other flags more often than
+by chance. Usual share as the 75 % quantile instead of the median caught fewer (12) and gave more
+false ones.
 
-En faste score-grænse på 30 i stedet for 35 fandt 11 af 16 med de samme falske alarmer; uden
-boss-grænserne var puljens andel 3,4 %. Målet bruges kun på de healere, der kigges på, ikke til
-at rense puljen. På healer-siden er "sædvanlig" healerens andel på de kills, browseren har gemt
-(samme raid med mindst 3, ellers de fire uger); på **Show healers** aftenens øvrige kills. Et kill,
-hvor en healer holdt igen, tæller ikke med i nogen af healernes fire-ugers-score.
+A fixed score bound of 30 instead of 35 found 11 of 16 with the same false alarms; without
+the boss bounds the pool's share was 3.4 %. The measure is only used on the healers being looked at, not to
+clean the pool. On the healer page "usual" is the healer's share on the kills the browser has saved
+(same raid with at least 3, otherwise the four weeks); on **Show healers** the night's other kills. A kill
+where a healer held back doesn't count in any of the healers' four-week score.
 
-### Er puljen for god?
+### Is the pool too good?
 
-Healing parses sammenligner med alle healere på bossen, også de svage. Puljens raids er alle blandt
-de cirka 1.000 reneste kills (execution-rangeringen stopper ved side 20), så den hælder mod gode
-raids. Tjekket med healernes egne healing parses (percentil blandt alle af samme spec på bossen,
-gennemsnit 50 for alle healere):
+Healing parses compare with every healer on the boss, also the weak ones. The pool's raids are all among
+the roughly 1,000 cleanest kills (the execution ranking stops at page 20), so it leans towards good
+raids. Checked with the healers' own healing parses (percentile among everyone of the same spec on the boss,
+average 50 for all healers):
 
-| | Healing parse, gennemsnit | Score, gennemsnit |
+| | Healing parse, average | Score, average |
 |---|---|---|
-| Puljen (de første 1.150 kills), 50 healer-kills fordelt på specs | 55 (median 58) | 50 |
-| Raids fra toppen af execution-rangeringen | 68 | |
-| Raids fra side 20 | 44 | |
-| En guild-raid, 7 healere over 193 kills | 55 | 52 |
+| The pool (the first 1,150 kills), 50 healer kills spread across specs | 55 (median 58) | 50 |
+| Raids from the top of the execution ranking | 68 | |
+| Raids from page 20 | 44 | |
+| A guild raid, 7 healers over 193 kills | 55 | 52 |
 
-Puljen ligger 5 parse-point over gennemsnittet. I puljen scorer healere med parse 0–24 i snit 25 og
-med 75–100 i snit 60, cirka 0,5 score-point pr. parse-point, så hældningen trækker en typisk healer
-cirka 2 point ned: lille mod de ±20, ét kill svinger. Guild-raidets healere parser som puljen og
-scorer 52, så skalaen er ikke presset ned for en almindelig guild. Den udvidede pulje er de samme raids på flere bosser, så tjekket gælder
-stadig.
-
+The pool is 5 parse points above average. In the pool, healers with parse 0–24 score 25 on average and
+those with 75–100 score 60, about 0.5 score points per parse point, so the lean pulls a typical healer
+about 2 points down: small against the ±20 one kill swings. The guild raid's healers parse like the pool and
+score 52, so the scale isn't pushed down for an ordinary guild. The extended pool is the same raids on more bosses, so the check
+still holds.

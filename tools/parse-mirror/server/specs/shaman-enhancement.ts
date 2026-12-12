@@ -1,23 +1,31 @@
-import { shamanImbueOf } from '../data/consumes.ts';
+// WoW Forever's Enhancement shaman: one two-handed or one-handed weapon (shamans don't dual wield here), Stormstrike,
+// Earth and Flame Shock, Maelstrom Weapon's instant Lightning Bolts, Fire Nova (a spell in Forever, not a totem) and
+// Rage of the Farseer. WoWSims Forever's rotation lives in the spec's saved defaults
+// (ui/specs/shaman/enhancement/defaults.siml, player.rotation, since 1.0.34), extracted to shaman-enhancement.apl.json.
+// It drops its own Windfury, Strength of Earth, Mana Spring and Magma totems and keeps Water Shield up.
+import type { ShamanImbue } from '../data/consumes.ts';
+import { MELEE_RACIALS, MELEE_TRINKETS } from './melee.ts';
 import type { SpecConfig } from './types.ts';
 
-// The weapon's imbue from the log. With nothing on it (or the party's Windfury Totem, which hides
-// the shaman's own), assume Windfury Weapon; an oil or stone means no imbue.
-const WINDFURY_TOTEM_ENCHANT = 2639;
-const imbueOf = (effect?: number) => shamanImbueOf(effect) ?? (effect && effect !== WINDFURY_TOTEM_ENCHANT ? 'NoImbue' : 'WindfuryWeapon');
+const RAGE_OF_THE_FARSEER = 425336;
 
-// Top Enhancement shamans in Anniversary dual wield axes with Windfury Weapon on both, twist
-// Windfury Totem and Grace of Air, and use Stormstrike, Earth and Flame Shock and Shamanistic Rage.
-// WoWSims' Enhancement APL twists and drops its own Strength of Earth and Mana Spring, so those
-// totems stay out of the raid environment (they'd stack with the sim's own). "Windfury Attack" is
-// also what Windfury Weapon's procs are called, so it can't show a party Windfury Totem here.
+// The weapon's imbue from its damage in the log (Forever's combatant info has only the stone or oil, which sits beside
+// the imbue): Windfury Weapon's extra attacks are "Windfury Weapon" (439440), Flametongue's and Frostbrand's procs
+// "... Attack". Rockbiter does no damage of its own, so a log without any of them is taken as Windfury Weapon too.
+const IMBUE_DAMAGE: [RegExp, ShamanImbue][] = [
+  [/^Flametongue (Attack|Weapon)/, 'FlametongueWeapon'],
+  [/^Frostbrand (Attack|Weapon)/, 'FrostbrandWeapon'],
+  [/^Windfury Weapon/, 'WindfuryWeapon'],
+];
+export const imbueFromDamage = (names: string[]): ShamanImbue =>
+  IMBUE_DAMAGE.find(([re]) => names.some((n) => re.test(n)))?.[1] ?? 'WindfuryWeapon';
+
 export const shamanEnhancement: SpecConfig = {
   key: 'shaman-enhancement',
   className: 'Shaman',
   specName: 'Enhancement',
   wcl: { classId: 9, specId: 2, actorType: 'Shaman' },
   caster: false,
-  totems: 'party',
   activityLabel: 'GCD usage',
   gapThresholdSec: 3,
 
@@ -25,81 +33,57 @@ export const shamanEnhancement: SpecConfig = {
     { name: 'Stormstrike', higherIsBetter: true },
     { name: 'Earth Shock', higherIsBetter: null },
     { name: 'Flame Shock', higherIsBetter: null },
-    { name: 'Frost Shock', higherIsBetter: null },
-    { name: 'Windfury Totem', higherIsBetter: null },
-    { name: 'Grace of Air Totem', higherIsBetter: null },
-    { name: 'Fire Nova Totem', higherIsBetter: null },
+    { name: 'Lightning Bolt', higherIsBetter: null },
+    { name: 'Fire Nova', higherIsBetter: null },
+    { name: 'Chain Lightning', higherIsBetter: null },
     { name: 'Magma Totem', higherIsBetter: null },
     { name: 'Searing Totem', higherIsBetter: null },
   ],
-  efficiency: [{ name: 'Stormstrike', cooldownSec: 10 }],
-  // Stormstrike logs a cast for each weapon's hit as well; 17364 is the cast.
+  efficiency: [],
+  // Stormstrike may log a cast per hit as well; 17364 is the cast.
   castIds: { Stormstrike: 17364 },
-  // Windfury Weapon's extra attacks are "Windfury Attack" in the log, "Windfury Weapon" in the sim.
-  outcomeAliases: { 'Windfury Attack': 'Windfury Weapon' },
   gcdAbilities: [
     'Stormstrike',
     'Earth Shock',
     'Flame Shock',
     'Frost Shock',
+    'Lightning Bolt',
+    'Chain Lightning',
+    'Fire Nova',
+    'Magma Totem',
+    'Searing Totem',
     'Windfury Totem',
     'Grace of Air Totem',
     'Strength of Earth Totem',
     'Mana Spring Totem',
-    'Fire Nova Totem',
-    'Magma Totem',
-    'Searing Totem',
-    'Fire Elemental Totem',
-    'Healing Stream Totem',
     'Lightning Shield',
     'Water Shield',
-    'Bloodlust',
-    'Heroism',
   ],
   gcdSec: 1.5,
-  cooldowns: ['Shamanistic Rage', 'Bloodlust', 'Heroism', 'Fire Elemental Totem', 'Blood Fury', 'Berserking', 'Haste', 'Insane Strength', 'Dire Drunkard'],
-  castLabels: { 'Dire Drunkard': 'Empty Mug of Direbrew', Haste: 'Haste Potion', 'Insane Strength': 'Insane Strength Potion' },
-  uptimes: ['Flurry', 'Shamanistic Rage', 'Bloodlust', 'Heroism', 'Drums of Battle'],
+  cooldowns: ['Rage of the Farseer', ...MELEE_RACIALS, 'Restore Mana', ...MELEE_TRINKETS],
+  castLabels: { 'Restore Mana': 'Mana Potion' },
+  uptimes: ['Flurry', 'Rage of the Farseer', 'Elemental Devastation', 'Improved Stormstrike', 'Water Shield', 'Lightning Shield'],
   debuffUptimes: ['Flame Shock'],
   expectedAbilities: [],
-  // Special attacks miss 8% against a level 73 boss in WoWSims. Dual Wield Specialization adds 2%
-  // per point, Nature's Guidance 1%.
-  hit: {
-    stat: 'hitMelee',
-    perPct: 15.77,
-    capPct: 8,
-    talents: [
-      { name: 'Dual Wield Specialization', pctPerPoint: 2 },
-      { name: "Nature's Guidance", pctPerPoint: 1 },
-    ],
-    whiteCapPct: 27,
-  },
-  expertise: { talents: [] },
-
-  talentPresets: [
-    { name: 'Enhancement', talents: '03-500502210501133531151-50005301' },
-    { name: 'Enhancement (Elemental)', talents: '250031501-500503210500133531151' },
-  ],
+  // Hit rating from the gear, 10 per 1%; the cap follows the weapon's skill. Tidal Focus (Restoration) adds 1% per rank.
+  hit: { stat: 'gear', perPct: 10, capPct: 8, weaponSkill: true, talents: [{ name: 'Tidal Focus', pctPerPoint: 1 }] },
+  // The sim's Default build, only when the log has no talent tree.
+  talentPresets: [{ name: 'Standard', talents: '053303102-053030310051012251-02' }],
 
   sim: {
     specField: 'enhancementShaman',
-    specOptions: (raw) => ({
-      options: {
-        classOptions: { imbueMh: imbueOf(raw.combatant?.gear[15]?.temporaryEnchant) },
-        imbueOh: imbueOf(raw.combatant?.gear[16]?.temporaryEnchant),
-        syncType: 'DelayOffhandSwings',
-      },
-    }),
+    specOptions: (raw) => ({ options: { classOptions: { imbueMh: imbueFromDamage(raw.outcomes.map((o) => o.name)) } } }),
     aplFile: 'shaman-enhancement.apl.json',
-    excludeBuffs: ['Windfury Attack', 'Windfury Totem', 'Grace of Air', 'Strength of Earth', 'Mana Spring'],
-    timedCooldowns: [{ spellId: 2894, name: 'Fire Elemental Totem', pet: 'Fire Elemental Totem' }],
+    // The rotation drops these totems itself; another shaman's would stack with them.
+    excludeBuffs: ['Windfury Totem', 'Strength of Earth', 'Mana Spring'],
+    timedCooldowns: [{ spellId: RAGE_OF_THE_FARSEER, name: 'Rage of the Farseer' }],
     notes: [
-      'Talents come from the armory when the spec there matches the log; otherwise the standard Enhancement build.',
-      'The rotation is the WoWSims Enhancement APL: Windfury and Grace of Air twisting, Stormstrike, shocks and fire totems. It drops your own Strength of Earth and Mana Spring, so other shamans’ totems of those kinds aren’t added on top.',
-      'Weapon imbues come from your weapons in the log (Windfury Weapon when the log doesn’t show one). Fire Elemental is used if you had one out; Bloodlust when it went up in the log.',
+      'Talents come from the log; the rotation is WoWSims Forever’s Enhancement APL: Stormstrike, Flame Shock, Earth Shock, Lightning Bolt at five Maelstrom Weapon stacks and Fire Nova.',
+      'The sim drops its own Windfury, Strength of Earth, Mana Spring and Magma totems and keeps Water Shield up, so other shamans’ totems of those kinds aren’t added on top.',
+      'The weapon imbue comes from your weapon in the log (Windfury Weapon when the log doesn’t show one). Rage of the Farseer is used when you first used it, or never if you didn’t.',
     ],
-    knockOn: 'Flurry, Windfury',
+    knockOn: 'Flurry, Windfury and Maelstrom Weapon',
     distanceFromTarget: 5,
-    defaultRace: { horde: 'RaceOrc', alliance: 'RaceDraenei' },
+    defaultRace: { horde: 'RaceOrc', alliance: 'RaceDwarf' },
   },
 };

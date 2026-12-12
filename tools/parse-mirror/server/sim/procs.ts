@@ -8,17 +8,9 @@ import type { SimPlayerMetrics } from './runner.ts';
 
 type Stats = Record<string, number>;
 
-// Item procs come from the WoWSims database (scripts/extract-wowsims-data.mjs). Enchant and set
-// bonus procs aren't in it; these are the common DPS ones, with WoWSims stat indexes.
-const EXTRA: Record<number, { item: string; stats: Stats }> = {
-  // Mongoose: 120 agility and 2% attack speed (about 31.5 haste rating).
-  28093: { item: 'Mongoose', stats: { 1: 120, 22: 31.5 } },
-  42976: { item: 'Executioner', stats: { 23: 840 } },
-  20007: { item: 'Crusader', stats: { 0: 100 } },
-  // Voidheart Raiment 2-piece.
-  37379: { item: 'Voidheart Raiment 2-piece', stats: { 11: 135 } },
-  37378: { item: 'Voidheart Raiment 2-piece', stats: { 7: 135 } },
-};
+// Item and enchant procs (Crusader included) come from the WoWSims database (scripts/extract-wowsims-data.mjs),
+// with WoW Forever stat indexes. Set bonus procs aren't in it; none are known for Forever yet.
+const EXTRA: Record<number, { item: string; stats: Stats }> = {};
 
 let table: Record<number, { item: string; stats: Stats }> | undefined;
 function procTable() {

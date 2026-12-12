@@ -1,93 +1,100 @@
+// WoW Forever's Elemental shaman: Lightning Bolt, Chain Lightning, Flame Shock, Fire Nova (a spell in Forever) and
+// Lightning Mastery (16166, Forever's Elemental Mastery; logs name it "Master of the Elements" or "Lightning Mastery",
+// spellName gives the sim's name). WoWSims Forever's one rotation is in the spec's defaults
+// (ui/specs/shaman/elemental/defaults.siml, a whole saved player), extracted from player.rotation. It drops its own
+// Strength of Earth, Windfury, Mana Spring and Searing totems, and Mana Tide below half mana with the talent.
+import type { PlayerFightRaw } from '../analysis/collect.ts';
+import type { ShamanImbue } from '../data/consumes.ts';
 import type { SpecConfig } from './types.ts';
 
-// Top Elemental shamans in Anniversary run 41/0/20: Lightning Bolt with Chain Lightning on
-// cooldown when mana allows, Elemental Mastery, and their own totems dropped before the pull (not
-// in the log). WoWSims' Elemental APL drops the same totems before the pull, so the raid
-// environment leaves totems out for them: its own Totem of Wrath would stack with a raid one.
+const LIGHTNING_MASTERY = 16166;
+/** Offensive and mana racials a shaman can have: Orc, Troll and High Order Skyborne (Read Leyline). */
+const RACIALS = ['Blood Fury', 'Berserking', 'Read Leyline'];
+const TRINKETS = ['Eye of the Beast', 'Analyzing Weaknesses', 'Ephemeral Power', 'Mind Quickening', 'Unstable Power', 'Essence of Sapphiron', 'Chromatic Infusion'];
+
+/** A weapon imbue whose procs show in the log's damage; none (a caster's oil) when nothing does. */
+export function elementalImbue(raw: Pick<PlayerFightRaw, 'outcomes'>): ShamanImbue | undefined {
+  const names = raw.outcomes.map((o) => o.name);
+  if (names.some((n) => /^Flametongue (Attack|Weapon)/.test(n))) return 'FlametongueWeapon';
+  if (names.some((n) => /^Frostbrand (Attack|Weapon)/.test(n))) return 'FrostbrandWeapon';
+  if (names.some((n) => /^Windfury Weapon/.test(n))) return 'WindfuryWeapon';
+  return undefined;
+}
+
 export const shamanElemental: SpecConfig = {
   key: 'shaman-elemental',
   className: 'Shaman',
   specName: 'Elemental',
   wcl: { classId: 9, specId: 1, actorType: 'Shaman' },
   caster: true,
-  totems: 'party',
   activityLabel: 'Time casting',
-  gapThresholdSec: 0.75,
+  gapThresholdSec: 1,
 
   trackedCasts: [
     { name: 'Lightning Bolt', higherIsBetter: true },
     { name: 'Chain Lightning', higherIsBetter: true },
-    { name: 'Earth Shock', higherIsBetter: null },
     { name: 'Flame Shock', higherIsBetter: null },
+    { name: 'Earth Shock', higherIsBetter: null },
     { name: 'Frost Shock', higherIsBetter: null },
+    { name: 'Fire Nova', higherIsBetter: null },
     { name: 'Searing Totem', higherIsBetter: null },
-    { name: 'Totem of Wrath', higherIsBetter: null },
-    { name: 'Water Shield', higherIsBetter: null },
+    { name: 'Magma Totem', higherIsBetter: null },
   ],
   efficiency: [],
-  // 16% spell hit against a level 73 boss: Elemental Precision (fire, frost and nature) 2% per
-  // point, Nature's Guidance 1% per point, and their own Totem of Wrath 3%.
-  hit: {
-    stat: 'hitSpell',
-    perPct: 12.62,
-    capPct: 16,
-    talents: [
-      { name: 'Elemental Precision', pctPerPoint: 2 },
-      { name: "Nature's Guidance", pctPerPoint: 1 },
-      { name: 'Totem of Wrath', pctPerPoint: 3 },
-    ],
-  },
+  // Instants on the GCD, and Lightning Bolt and Chain Lightning made instant by Lightning Mastery, which then log only
+  // a cast.
   gcdAbilities: [
-    'Earth Shock',
     'Flame Shock',
+    'Earth Shock',
     'Frost Shock',
-    'Bloodlust',
-    'Heroism',
-    'Totem of Wrath',
-    'Wrath of Air Totem',
-    'Mana Spring Totem',
-    'Strength of Earth Totem',
+    'Fire Nova',
     'Searing Totem',
-    'Fire Elemental Totem',
-    'Earth Elemental Totem',
-    'Water Shield',
-    'Grounding Totem',
+    'Magma Totem',
+    'Strength of Earth Totem',
+    'Windfury Totem',
+    'Grace of Air Totem',
+    'Mana Spring Totem',
+    'Mana Tide Totem',
     'Tremor Totem',
+    'Totemic Call',
+    'Water Shield',
+    'Lightning Shield',
+    'Lightning Bolt',
+    'Chain Lightning',
   ],
   gcdSec: 1.5,
-  cooldowns: ['Elemental Mastery', 'Bloodlust', 'Heroism', 'Fire Elemental Totem', 'Earth Elemental Totem', 'Blood Fury', 'Berserking', 'Destruction', 'Restore Mana', 'Dark Rune', 'Demonic Rune', 'Blessing of the Silver Crescent', 'Dark Iron Pipeweed'],
-  castLabels: { Destruction: 'Destruction Potion', 'Restore Mana': 'Super Mana Potion', 'Dark Iron Pipeweed': 'Dark Iron Smoking Pipe' },
-  uptimes: ['Bloodlust', 'Heroism', 'Drums of Battle', 'Power Infusion', 'Elemental Mastery', 'Clearcasting'],
+  cooldowns: ['Lightning Mastery', ...RACIALS, 'Mana Tide Totem', 'Restore Mana', ...TRINKETS],
+  castLabels: { 'Restore Mana': 'Mana Potion' },
+  uptimes: ['Clearcasting', 'Water Shield'],
+  debuffUptimes: ['Flame Shock'],
   expectedAbilities: [],
-
+  // Spell hit rating from the gear, 10 per 1%, against 17% (a level 63 boss's spell miss; Forever has no 1% floor).
+  // Tidal Focus (Restoration) adds 1% per rank.
+  hit: { stat: 'gear', perPct: 10, capPct: 17, talents: [{ name: 'Tidal Focus', pctPerPoint: 1 }] },
+  // The sim's builds (presets.ts), only when the log has no talent tree.
   talentPresets: [
-    { name: 'Elemental', talents: '55003105100213351051--05105301005' },
+    { name: 'Standard', talents: '5500331023001351-05500001-053' },
+    { name: 'Mana Tide', talents: '5500331013001351-04-053150001001' },
   ],
 
   sim: {
     specField: 'elementalShaman',
-    // Water Shield comes from the APL; Elementals put Wizard Oil on the weapon, not an imbue.
-    specOptions: () => ({ options: { classOptions: { imbueMh: 'NoImbue' } } }),
+    specOptions: (raw: PlayerFightRaw) => {
+      const imbueMh = elementalImbue(raw);
+      return { options: { classOptions: imbueMh ? { imbueMh } : {} } };
+    },
     aplFile: 'shaman-elemental.apl.json',
-    // Fire Elemental is usually dropped before the pull, so it's found from the pet, not the cast.
-    aplVariables: (_gear, { used }) => ({
-      'Use Fire Elemental': { const: { val: String(used.includes('Fire Elemental Totem')) } },
-      'Use Earth Elemental': { const: { val: String(used.includes('Earth Elemental Totem')) } },
-    }),
-    excludeBuffs: ['Totem of Wrath', 'Wrath of Air Totem', 'Mana Spring', 'Strength of Earth'],
-    // WoWSims uses the elementals as cooldowns on its own at the pull, whatever the APL says; these
-    // go when the player's did (at the pull if one was already out), or never.
-    timedCooldowns: [
-      { spellId: 2894, name: 'Fire Elemental Totem', pet: 'Fire Elemental Totem' },
-      { spellId: 2062, name: 'Earth Elemental Totem', pet: 'Earth Elemental Totem' },
-    ],
+    // The rotation drops these totems itself; another shaman's would stack with them. Its Mana Tide, cast when the
+    // player cast theirs, is left out of the raid buffs then.
+    excludeBuffs: ['Windfury Totem', 'Strength of Earth', 'Mana Spring'],
+    selfProvidedIfCast: { 'Mana Tide': 'Mana Tide Totem' },
+    timedCooldowns: [{ spellId: LIGHTNING_MASTERY, name: 'Lightning Mastery' }],
     notes: [
-      'Talents come from the armory when the spec there matches the log; otherwise the standard Elemental build.',
-      'The rotation is the WoWSims Elemental APL. It drops your own totems (Totem of Wrath, Wrath of Air, Mana Spring, Strength of Earth) before the pull, so other shamans’ totems aren’t added on top.',
-      'Fire Elemental is used if you had one out in the log (at the pull if it was dropped before). The sim’s elemental melees all the time, so it does more than a real one (about 350 vs 190 DPS on top players); that’s the same for everyone who uses it. Bloodlust is used when it went up in the log.',
+      'Talents come from the log; the rotation is WoWSims Forever’s Elemental APL: Flame Shock kept up, Lightning Mastery when Flame Shock is up, Chain Lightning on cooldown outside Lightning Mastery, Lightning Bolt otherwise, and Searing Totem kept down.',
+      'The sim drops its own Strength of Earth, Windfury and Mana Spring totems, so another shaman’s don’t count on top, and Mana Tide below half mana when you have it. Lightning Mastery is used when you first used it.',
     ],
-    knockOn: 'Lightning Overload, Clearcasting',
-    distanceFromTarget: 30,
-    defaultRace: { horde: 'RaceTroll', alliance: 'RaceDraenei' },
+    knockOn: 'Clearcasting and mana',
+    distanceFromTarget: 20,
+    defaultRace: { horde: 'RaceOrc', alliance: 'RaceDwarf' },
   },
 };

@@ -1,0 +1,405 @@
+# How well does the sim fit?
+
+The tool stands or falls with WoWSims being able to compute a setup as well as a good player
+plays it. Here is what has been checked, what has been fixed, and what are still known gaps.
+
+Most measurements on this page were made on TBC Anniversary (October 2026). The methods are kept for
+WoW Forever; the numbers are replaced as they're measured on Forever raid kills (the first are below). What's
+particular to Forever is in [forever.md](forever.md).
+
+## First WoW Forever measurements (December 2026)
+
+The scale `k` is the median, over a boss's top 10, of real DPS ÷ the sim of their own setup (100 = the sim
+hits them exactly). Swept on two or three bosses per spec in the first days of Hyjal Summit and Barrow Deeps,
+1,000 iterations:
+
+| Spec | k | Bosses |
+|---|---|---|
+| Fury Warrior | 78–90 (127 on Bandalar) | Ancient of Decay, Gharalis, Bandalar |
+| Arms Warrior | 94–98 | Old Gloomlurker, Sylvestris and Stormwraith |
+| Rogue | 91–104 (115 Subtlety on Priestess of the Eclipse) | Gharalis, Kathris, Khalith, Time-Lost Battalion, Elder Tangleclaw |
+| Feral Druid | 92–94 | Ancient of Decay, Amethrax |
+| Enhancement Shaman | 100–103 | Chillhowl, Elder Minderel |
+| Retribution Paladin | 105–124 | Tracker Stillwind, Well of Sorrow |
+| Hunter (turret) | 79–101 (128 on Bandalar) | Ancient of Decay, Gharalis, Tracker Stillwind, The Wild King, Nythus |
+| Affliction Warlock | 81–91 (113 on Elder Tangleclaw) | Ancient of Decay, Gharalis, The Wild King |
+| Demonology Warlock | 93 (166 on Bandalar) | Chillhowl, Bandalar |
+| Destruction Warlock | 82–99 | Gharalis, Old Gloomlurker, Well of Sorrow |
+| Shadow Priest | 92–94 | Gharalis, Amethrax |
+| Elemental Shaman | 78–95 | Priestess of the Eclipse, Council of Thorns |
+| Balance Druid | 100–124 | Kathris, Onyxia |
+| Fire Mage | 95–100 | Council of Thorns, Time-Lost Battalion |
+| Frost Mage | 83 | Khalith |
+| Arcane Mage | 117–190 | Sylvestris and Stormwraith, Onyxia |
+
+Bosses with adds (Bandalar's Treants, Well of Sorrow's Corrupted Tears, Elder Tangleclaw, Onyxia's whelps) put
+cleave and DoT specs over their one-target sim, for the whole group, so it cancels in the comparison. Arcane
+regains much less mana in WoWSims than the log shows and runs dry in the sim; hunters lose Auto Shots to moving
+that the turret sim doesn't. See [forever.md](forever.md#known-gaps).
+
+## Execution spread
+
+"Execution with luck removed" is real DPS (luck subtracted) divided by the sim of the player's own
+setup, scaled so the group's median is 100 %. If the sim explains the top 10 well, they sit close together.
+Measured October 2026:
+
+| Spec | Kill | Spread in the top 10 |
+|---|---|---|
+| Shadow Priest | Rage Winterchill | 97–103 % |
+| Destruction Warlock | Kaz'rogal | 92–104 % |
+| Arcane Mage | Rage Winterchill | 94–107 % |
+| Fury Warrior | Rage Winterchill | 92–104 % |
+
+With `scripts/validate-spec.ts` (8 top players per boss, execution after luck, not scaled to
+the median; median and the middle half), October 2026:
+
+| Spec | Kills | Median | Middle half |
+|---|---|---|---|
+| Fury Warrior | Kaz'rogal, Archimonde | 99.4 % | 97–103 % |
+| Arms Warrior | Kaz'rogal, Archimonde | 101.0 % | 98–105 % |
+| Destruction Warlock | Kaz'rogal | 98.5 % | 98–100 % |
+| Affliction Warlock | Kaz'rogal, Archimonde | 97.8 % | 96–100 % |
+| Arcane Mage | Kaz'rogal | 101.4 % | 101–102 % |
+| Shadow Priest | Kaz'rogal | 101.1 % | 101–102 % |
+| Elemental Shaman | Kaz'rogal, Archimonde | 101.6 % | 95–106 % |
+| Balance Druid | Kaz'rogal, Archimonde | 94.8 % | 93–98 % |
+| Combat Rogue | Kaz'rogal, Archimonde | 104.7 % | 100–105 % |
+| Feral Druid | Kaz'rogal, Archimonde | 91.2 % | 90–94 % |
+| Retribution Paladin | Kaz'rogal, Archimonde | 106.4 % | 103–110 % |
+| Enhancement Shaman | Kaz'rogal, Archimonde | 107.5 % | 105–109 % |
+| Beast Mastery Hunter | Kaz'rogal, Archimonde | 95.7 % | 93–100 % |
+| Survival Hunter | Kaz'rogal, Archimonde | 87.0 % | 86–89 % |
+| Marksmanship Hunter | Kaz'rogal, Archimonde | 83.2 % | 73–85 % |
+
+Warriors were 5–6 % over 100 %, until the Windfury Totem fix below. `validate-spec` only subtracts
+the direct luck (not trinket procs), so proc-heavy melee specs sit slightly high.
+Retribution and Enhancement sit 6–8 % over. The boss's armor and armor debuffs fit (see "Armor"
+below), and a white swing before armor is the same in the log and the sim (attack power, weapon damage and
+talents). Top paladins crit 52.3 % with white swings against the sim's 44.3 % (1,108 swings on four
+Hyjal bosses, `scripts/swing-table.ts`), but that's selection as for warlocks (see "Crit"
+below): over all 276 kills from 24 Retribution paladins further down the rankings the difference is
++1.0 ± 0.3 points, and the ranked top kills are lucky; the luck analysis subtracts that. What's
+left for **Retribution** after luck is mostly that top paladins twist more often than WoWSims' APL
+(11–14 seal swaps a minute against 9–10). For **Enhancement** the outcomes of
+the white swings are exactly as in the sim; the difference is about 4 % more attack power in the log when
+cooldowns are down, not explained yet. The difference is the same for everyone of the spec, so it disappears
+in the comparison with the top 10. The hunters dropped 1–4 points with the 100 ms reaction time (see "Reaction time"
+below): the hunter APL gives about 2 % more DPS with the reaction time it's written for. Marksmanship is rare and weak in Anniversary: its "top 10" are ordinary players
+(2.1–3.6k DPS against 4.3–5k for Beast Mastery), who don't reach a perfect sim. The Survival sim melee-weaves
+more than the real ones (Raptor Strike 8.4 against 5.8 a minute), so it sits a bit above them.
+Elementals spread more, mostly on luck (Lightning Bolt crits up to 76 % on a short kill) and
+Fire Elemental (see below). Balance druids' Starfire and Moonfire hit 7–9 % harder in the log
+than in WoWSims for everyone (not explained yet; Curse of the Elements on arcane and Moonfury are included),
+but they cast fewer Starfires than the sim, so they end up slightly under 100 %.
+
+What's left is mostly things the sim can't do: warriors standing in boss AoE for rage (two top
+Rage Winterchill warriors took 26–35k Death & Decay damage, about 250 rage/min; shown as "Rage
+from damage taken" with a finding), and players who beat WoWSims' default rotation (bigger Executes
+after pooling rage).
+
+## Crit: no adjustment needed
+
+Ranked parses crit far more than the sim predicts (about +12 points for warlocks and +7 for
+warriors, even at rank 200). That's selection: rankings show each player's *best* kill out of
+many, and even rank 200 is the top 1 % of ~28,000 parses. Looking at **all** kills from 24 warlocks
+(`scripts/crit-unbiased.ts`, 267 kills):
+
+| Kills | Crit difference against the sim (points) |
+|---|---|
+| Percentile 25–50 | −1.7 ± 1.1 |
+| Percentile 50–75 | +0.2 ± 0.7 |
+| Percentile 75–90 | +3.8 ± 0.8 |
+| Percentile 90–100 | +6.1 ± 1.5 |
+| Each player's best kill per boss | +6.6 ± 1.7 |
+| All their other kills | +1.0 ± 0.5 |
+
+Fury warriors over 261 kills: −1.0 point overall. Retribution paladins over 276 kills: +1.0 ± 0.3
+points overall (+4.1 for percentile 90–100, +8 for ranked top kills). Ordinary kills crit as predicted; good
+parses are lucky. The sim's crit also matches the paper value the log's own combatant stats
+give. So the sim runs without a crit adjustment, and the top players' extra crit shows as luck.
+Arcane mages have the same, just bigger, because a short kill has fewer Arcane Blasts.
+
+## Luck (`server/sim/luck.ts`, `server/sim/procs.ts`)
+
+Luck is computed in three parts:
+
+1. **Direct:** the player's crits, miss/dodge/parry and (for spells) partial resists per ability against
+   what the sim expects for exactly that setup, converted to DPS and a z-score. Only hits on the boss
+   count (from damage events), as in execution: adds have a lower level and roll differently. In WoW Forever
+   DoT ticks crit, in the game and in the sim, so tick crits count as well (at the difference between a crit and
+   a normal tick), and a DoT's application misses count against its casts on the boss (valued at one global
+   cooldown of the player's DPS, the recast). Before, only direct hits counted: an Affliction warlock's handful
+   of Shadow Bolts set the crit and hit for the knock-on sim of all their DoTs (one kill read −118 DPS of luck from
+   six Shadow Bolts without a crit; with the ticks it's +12).
+2. **Knock-on effects:** the sim is run again with crit and hit set so it rolls as the player did.
+   That counts what the rolls pass on: rage and Flurry for warriors, own Improved Shadow
+   Bolt procs for warlocks. Small in practice.
+3. **Procs:** trinkets, enchants and set bonuses that were up more or less than expected
+   are simmed with that difference in uptime. Item procs from the WoWSims database, enchant and set procs by
+   hand. Mongoose on both weapons is skipped, because the log merges the two buffs.
+
+## Uncertainty (`server/sim/noise.ts`, `shared/dpsGap.ts`)
+
+Every ± in the UI is a 95 % interval (1.96 standard errors). There are three kinds:
+
+- **What-ifs** (the Sim tab): every sim has `randomSeed: 1`, so iteration *i* in two sims starts with
+  the same random numbers. The difference is computed iteration by iteration: delta = mean(b − a),
+  standard error = sd(b − a) / √N. Checked with `wowsimcli`: the same request twice gives exactly the
+  same values, and a small change (+88 spell crit on a warlock) gave sd(b − a) = 52 against 151 for one
+  sim alone, so the paired interval is about 4 times narrower than for two independent sims. With
+  other gear or another kill length the sims follow each other less (for Fury with the top player's
+  gear sd(b − a) was only slightly under √2 × sd(a)), but the interval is still correct. A Fury kill with
+  500 and 2,000 iterations: the what-if intervals went from ±25 to ±12.5, and the deltas were within
+  them (raid buffs +74 and +60, rank 1 gear +344 and +333).
+- **The tiles** (Gear & buffs, Kill time, Play, Luck) are averages over the group. The group is
+  the comparison, not a sample: the question is how you did against exactly those players,
+  not what another top 10 would say. So the tiles' ± only comes from what's measured with noise.
+  The server computes the sim's noise in the group's average paired iteration by iteration
+  (`groupGapSe`): for each iteration the group's average difference to you (gear: their setup at
+  your kill time − yours; kill: their kill time − yours; play: their own sim − yours), and the standard error of
+  that. It's put on your row (`noise.group`) and multiplied by k in the browser. Play and Luck also get
+  the noise in the luck numbers (`estimateSeDps`, the group's average and yours added in quadrature). Saved
+  results without `noise.group` get an upper bound: the average of the players' standard errors.
+  On the warlock kill (Kaz'rogal, 1,000 iterations): Gear 494 ± 10, Kill 395 ± 5, Play −11 ± 17, Luck
+  167 ± 14. With the group spread (resampled with replacement) it was ±111, ±78, ±114 and ±76:
+  the top players are very different, and selected on DPS, so play and luck swing opposite each other
+  (correlation −0.71 for warlocks, −0.91 for Fury). That says something about how well the top 10 stand for
+  "top players" in general, but not about the comparison with them.
+- **Luck:** "chance alone" is how far crits and misses alone typically move DPS on a kill like
+  yours: binomial variance per ability (landed × p × (1 − p) for crits, attempts × p × (1 − p) for
+  misses) times the damage per crit or per hit squared, summed, square root, divided by the kill length.
+  Partial resists, knock-on effects and procs aren't included. The luck number itself is measured, not guessed,
+  so its own uncertainty is only the sim's noise in the knock-on and proc sims (`estimateSeDps`),
+  typically 3–15 DPS.
+
+Play from one kill also has randomness that luck doesn't catch (damage range, movement, when procs
+come). It isn't in Play's ±, which is about how certain the comparison on exactly those kills
+is, not how well one kill shows how you usually play.
+
+## Play per ability (`server/sim/abilities.ts`, `playByAbility`)
+
+For each ability and player: play = real DPS − luck − k × the sim's DPS, as on the tile. Luck is
+the ability's direct luck (crits, misses, resists) plus its share of the rest of the player's luck
+(knock-on effects and procs), split by real damage: Flameshadow and Improved Shadow Bolt make every
+Shadow Bolt bigger, so the extra damage is in Shadow Bolt's row, and the luck must be subtracted there.
+The difference per ability is the group's average play minus yours. What's left of a player's
+play after the shown abilities is "Other": small abilities (under 2 %, named) and damage the sim
+calls something else. The rows and Other add up exactly to the Play tile.
+
+The panel doesn't show the play numbers themselves, but why the difference is there, as shares of the sim that don't
+depend on k: casts ÷ the sim's casts and damage per cast (luck subtracted) ÷ the sim's, yours, the group's
+average and the group's lowest and highest (over those whose sim uses the ability). One Curse of Doom
+against the sim's one is 100 %. Over every ability the sim uses: casts = Σ casts × the sim's damage
+per cast ÷ the sim's damage, damage per cast = Σ (real − luck) ÷ Σ casts × the sim's damage per cast.
+Multiplied together that's real DPS without luck ÷ the sim's, so the group's two numbers give roughly k: on
+the warlock kill 95 % of casts and 100 % per cast, k = 96 %. So k comes from casts, not from damage
+per cast.
+
+The shares and the DPS difference go together: on the warlock kill (k = 96 %) you reached 97 % of the sim's
+Shadow Bolt casts and 98 % of the damage per cast, the top 10 96 % and 100 %, and you were 8 DPS behind on Shadow
+Bolt. Before, "your play" against the sim was in the table, with k in every row: then one Curse of Doom against
+the sim's one gave +6, and Other got −86 DPS of luck that wasn't subtracted from any row (Flameshadow up
+55 % of the time against an expected 27 %). The split into casts and per cast in DPS (against the sim without k) is only used
+for the finding's text. DoTs count casts (not ticks) and all damage (ticks included). Melee, procs and pets
+have no casts in the log; hits (hits and misses) are compared instead. Windfury Totem's extra
+swings are "Melee" in the log and are therefore added to Melee from the sim; sappers are matched by name.
+
+Damage per cast can be play: cooldowns, trinkets and potions used late or not lined up with
+casts, casts on adds, lower ranks, clipped DoTs. But it also moves with buffs and debuffs
+the sim doesn't copy exactly, and with the damage range. That's why the panel shows the group's range: on
+the warlock kill the top 10's Shadow Bolt per cast (luck subtracted) ranged from 98.2 % to 103.3 % of their
+sims, and your 98.3 % was inside.
+
+Arcane Mages on Rage Winterchill (Levmetté's top 10) were at 104 % per Arcane Blast cast
+(103-108 %). Investigated with `scripts/dev/ab-probe.ts`, which for each hit compares the log's
+`unmitigatedAmount` (the damage after the player's own modifiers, before crit and the boss's debuffs) with
+WoWSims' `AfterAttackerMods` from the debug log, split by Arcane Power:
+
+- **Cooldowns lined up (fixed in v0.4.0).** The Arcane APL uses potion and on-use trinkets at
+  a fixed 10 s ("Delay Major CDs"), while Arcane Power is used when the player used it (top 10
+  around 22 s). The players stack Destruction Potion and trinkets on top of Arcane Power; the sim didn't.
+  Inside Arcane Power the log's hits were 0.97-1.26 of the sim's, and for 트립 the sim's
+  base damage under Arcane Power was 8 % *lower* than outside. Now "Delay Major CDs" is set to the first
+  time the player used Arcane Power or Destruction Potion (`cooldownDelay` in the spec), and
+  hits under Arcane Power are at 0.95-1.04 (average 1.00).
+- **Adept's Elixir was missing (fixed in v0.4.0)** in translated logs: the buff (33721) is called "Spellpower
+  Elixir" there and wasn't recognized by name. Now it's found by ID. 24 spell power, about 1 % per
+  Arcane Blast for the players who had it.
+- **Not the cause:** the crit multiplier is the same (1.817 in both log and sim, measured hit by hit, so the Spell
+  Power talent and Chaotic Skyfire Diamond are computed right), and Tirisfal 2pc is included (+20 %,
+  additive with Arcane Power's +30 %, in both). Brilliance Aura (31308, the player's own) doesn't move
+  spell power. Arcane Madness (Tirisfal 4pc) is up on 92-96 % of hits in both log and sim.
+- **Left:** on hits without Arcane Power, potion or trinket procs the log is 2-3 % over
+  the sim for six of the ten (Mörti, Yeazy, Adb, 트립, Xzm, 팀탁헤), while Levmetté, Anarim and Reglia
+  are at 1.00. That's about 40-50 spell power the sim is constantly missing. The log's spell
+  power figure (on casts) points the same way, but doesn't count every buff, so it can't be used to
+  find the single item. For Mörti, Blessed Wizard Oil (+60 spell power against undead, not in
+  WoWSims) is about 2 %. Region, language, flask and talents don't explain it. The guess is item data
+  (Anniversary stats that differ from WoWSims), but it hasn't been found.
+
+After the two fixes the top 10 are at 103 % per cast and you at 102 %. k (99 %) takes the overall
+level, and the band shows the rest as normal. It isn't corrected with a factor.
+
+Checked on a Fury (Rage Winterchill): Other was −70 DPS for you (your knock-on effects and procs) and
++1 for the group. Bloodthirst 6.7 casts/min against the group's 7.3, like cast efficiency (64 % against 67 %).
+Heroic Strike was the biggest difference: the top players use it more often than the sim of their setup
+does. On an Arcane Mage the sim cast Frostbolt as filler where the player cast Arcane Blast;
+the two rows almost cancelled out. That's why an ability is only highlighted when the Play difference is outside
+the noise.
+
+## Armor
+
+Warcraft Logs gives every physical hit the damage before armor (`unmitigatedAmount`) and what armor took
+(`mitigated`), so the boss's armor can be measured hit by hit (`scripts/armor-check.ts`,
+`scripts/armor-timeline.ts`). On Kaz'rogal the first hit before debuffs shows 6,182 (the table says
+6,200); Curse of Recklessness takes 800, Faerie Fire 610 and each Sunder Armor 520, exactly as in
+the sim. Blood Frenzy (+4 % physical damage, applied after armor) looks like about 500 less armor in
+those numbers; counting it in, the boss's armor matches with Improved Expose Armor (1,715) and with five Sunders
+(2,190) within ~30. Players with armor penetration (Warp-Spring Coil, 1,000 for 15 s) see lower
+armor, and WoWSims sims that itself.
+
+What didn't fit was the timing: WoWSims puts the raid's Expose Armor on after 10 s, while
+raids sunder from the pull until it comes. When the log has Expose Armor and there was also sundering,
+the sim gets both: Sunder builds over the first 6 s, and Expose Armor, the strongest, takes over at
+10 s. It's worth 1–2 % for melee on a 70-second kill.
+
+## Reaction time
+
+Requests set `reactionTimeMs: 100`, the WoWSims site's default. Without it WoWSims uses 10 ms, and
+a rogue waiting for energy, or a hunter waiting for Auto Shot, runs through the whole rotation
+every 10 ms: rogue sims took 5 times and hunter sims 2.7 times longer in the browser (14 and
+11 ms per iteration against 0.7 for a warlock). Casters and warriors get the same DPS; hunters about 2 %
+more, rogues the same.
+
+## Patches in WoWSims (`wowsims-patches/`)
+
+These four were built in by `scripts/build-wowsims.mjs` on tbc-new `91f869a2c` (26 October 2026). Forever
+rewrote that code from the game files, so they're gone; only `request-error-text.patch` is left
+(see [forever.md](forever.md#the-sim)):
+
+- **Debuffs in time windows** (`Debuffs.uptime_windows`): a boss debuff can be set to only be up
+  in certain parts of the fight, with full stacks from the start of each window. Upstream, most
+  debuffs are either up the whole fight or not at all. Curse of the Elements up for the first half gave
+  a destruction warlock 2,354 DPS against 2,493 for the whole fight and 2,207 without.
+- **Recklessness also hits white swings** in TBC; upstream it only applied to special attacks (+6
+  points white crit on a 100-second kill).
+- **Windfury Totem procs on 32 % of swings**, not 20 %: over 16 top Retribution kills
+  two-hand swings got an extra attack (same millisecond) on 133 of 419 swings. With 20 % top
+  warriors simmed 4–6 % and Retribution 9 % under their real DPS; with 32 % Fury and Arms are at 100–101 %.
+  Applies to both the raid's Windfury Totem and an Enhancement shaman's own.
+- **Level-based partial resists:** against a boss without resistance one code path skipped the 0-to-1 scaling,
+  so the sim resisted 13.7 % of spells instead of ~18 %. Over 267 warlock kills
+  partial resists took 5.8 % of the direct damage in reality; the fixed sim expects 6.0 %
+  (unfixed 4.5 %).
+- **Improved Mortal Strike** gave no shorter cooldown with 1–4 points: `time.Duration(0.2*n)` was
+  rounded down to 0. Now 200 ms per point. The default builds don't take it, but armory builds can.
+
+## Fixes in how the log is read
+
+- **Fury:** Recklessness turned on and Overpower weaving turned off in the APL. In the execute phase
+  Execute is moved above Bloodthirst and Whirlwind, and Heroic Strike may be used under 20 %
+  (`aplEdit`): on Rage Winterchill all of the top 10 cast Execute 22-41 times a minute in
+  the execute phase and Bloodthirst and Whirlwind almost never (two of them kept Bloodthirst, one
+  Whirlwind), while WoWSims' APL keeps Bloodthirst and Whirlwind first. The sim gives their way
+  about 1 % less DPS (3,520 against 3,554 for Nuttý), but the sim must play like the top players,
+  so Play by ability compares the same thing. All execute shares set (otherwise the sim never reaches
+  execute); potions and conjured items listed; Engineering set for
+  sappers. Warrior hit cap is 8 % (WoWSims' miss against a level 73 boss; top warriors stop there).
+- **Arms:** the top players in Anniversary run dual-wield swords with 33/28/0 ("Kebab"): Heroic
+  Strike spam, Mortal Strike, Whirlwind and Hamstring, no Slam or Overpower. WoWSims' Arms APL
+  has a dual-wield and a two-hand branch, which it picks by Slam's cast time; here the weapons pick
+  (a two-hand player without Improved Slam otherwise got the dual-wield rotation and never used Slam).
+  Recklessness and Overpower as for Fury. Blood Frenzy comes from the player's own Mortal Strikes in
+  the sim, not from the raid.
+- **Affliction:** most top "Affliction" warlocks run 40/0/21 Shadow Bolt with Corruption, a
+  curse and a pet out, often without Siphon Life and never Immolate or Unstable Affliction.
+  WoWSims' Affliction APL keeps every DoT up, so DoTs the player didn't use are turned off
+  (`sim.onlyIfCast`). The demon is the one the player had out.
+- **Destruction:** top warlocks with Shadow Bolt don't cast Immolate, but WoWSims' APL does. The sim
+  only casts it if the player did (`sim.onlyIfCast`); fire warlocks (Incinerate) always cast it
+  and keep it.
+- **Retribution:** WoWSims' APL twists Seal of Command and Seal of Blood like the top players;
+  Exorcism and Consecration are only simmed if the player used them. Seal of Command logs its
+  procs as casts, so only the seal itself counts (`castIds`). Seal of the Martyr (the Alliance's Seal of
+  Blood) is read as Seal of Blood in luck. Judgement of the Crusader stays in the raid environment as
+  the log had it: many keep it up themselves, while the sim only judges it before the pull. The sim sets
+  its own Sanctity Aura itself.
+- **Enhancement:** the sim twists Windfury and Grace of Air itself and drops Strength of Earth and Mana
+  Spring, so those totems are kept out of the environment. "Windfury Attack" is also the name of Windfury Weapon's
+  procs, so it can't show a raid Windfury Totem for an Enhancement. Imbues are taken from the weapons
+  (Windfury Weapon when the log shows nothing). Stormstrike logs a cast per weapon swing, so only
+  17364 counts. The APL casts Fire Elemental from a group (totem twist), so the timing from the log
+  is put on the group's reference; before, it simmed a Fire Elemental for players who didn't use one.
+- **Combat:** own Expose Armor is only simmed if the player used it (the APL does otherwise when
+  Improved Expose Armor is talented). Adrenaline Rush and Blade Flurry are timed from the log; the APL
+  used Adrenaline Rush before the pull. Poisons come from the weapons; with Windfury Totem on the main hand there's
+  no poison there, as in the game.
+- **Feral:** WoWSims' cat APL powershifts and only casts Mangle and Faerie Fire when the boss doesn't have
+  them, so the player's own are kept out of the environment. The sim's druid sets Leader of the Pack itself.
+- **Hunter:** WoWSims has one hunter spec; Warcraft Logs ranks Beast Mastery, Marksmanship and
+  Survival separately, so they're three modules with the same base. Melee weaving, Multi-Shot and Arcane
+  Shot are only simmed if the player used them; Bestial Wrath and Rapid Fire are timed from the log
+  (the APL used them at 5 s). The pet's family comes from its abilities (Gore → Ravager), and its
+  uptime from how long it attacked (first to last hit, minus pauses of 8 s or more; one more call
+  per player). The log shows neither arrows nor quiver: top hunters' Auto Shot hit 6 %
+  harder than with WoWSims' Warden's Arrow (Steady Shot, which doesn't use arrows, only 2 %), so the
+  best arrow before Sunwell, Mysterious Arrow, is assumed, plus a 15 % quiver. Survival's own Expose
+  Weakness is taken out of the environment; the sim applies it itself. WoWSims has no Marksmanship build, so
+  the presets are top players' builds from the armory. Snake Trap's snakes and trinket creatures (Netherwing
+  Ally) are kept out of the comparison with the player's pet: Warcraft Logs puts a hunter's and
+  the snakes' Melee in one entry split per actor, which are now separated.
+- **Dual wield and hit:** for Fury, Combat and Enhancement, hit over 8 % still counts for the white
+  swings, so "over hit cap" only shows above 27 %.
+- **Elemental:** WoWSims' Elemental APL drops the shaman's totems itself before the pull (Totem of Wrath,
+  Wrath of Air, Mana Spring, Strength of Earth), and its own Totem of Wrath stacks with a
+  raid-buff Totem of Wrath in WoWSims (+6 % crit and hit). So totems are kept fully out of the
+  raid environment for Elementals (`sim.excludeBuffs`). WoWSims uses Fire and Earth Elemental as
+  cooldowns at the pull regardless of the APL, so they're timed from the log (at the pull if the elemental was already
+  out), otherwise never; without that, players without Fire Elemental got ~500 DPS too much in the sim.
+  The sim's Fire Elemental attacks all the time (about 350 against 190 DPS melee for top players, same
+  damage per hit), which is the same for everyone who uses it. A shaman's own Bloodlust is a
+  cooldown of its own in WoWSims, which is otherwise used at the pull; it's also timed from the log. Hit:
+  Elemental Precision 2 % per point, Nature's Guidance 1 % and own Totem of Wrath 3 %.
+- **Balance:** Faerie Fire, Insect Swarm, Force of Nature and Innervate on themselves are only simmed
+  if the player used them; own Faerie Fire and Innervate are taken out of the raid environment. Moonkin Aura
+  only exists as a party buff in WoWSims, so the druid's own stays in the environment. Balance of Power gives
+  2 % hit per point; Improved Faerie Fire only helps physical hit.
+- **Boss armor** per boss (Hyjal/Teron/Shahraz 6200, most of BT 7700); Hyjal's Rallying Cry
+  as bonus AP; stricter Windfury detection; real talents from the armory.
+- **Cooldown timing from the log:** Bloodlust and the spec's `timedCooldowns` are used when the player
+  used them (the APL used them at the pull before). Icy Veins keeps the APL's own checks, so the second one
+  after Cold Snap waits for the first to end.
+- **Warlock:** Fel Armor and Demonic Sacrifice aren't logged; Fel Armor is assumed, and Demonic Sacrifice
+  is up the whole fight when it's talented (an Infernal doesn't end it). Improved Shadow Bolt
+  is measured as a share of the player's own shadow hits (89–93 % for top players against 80–84 % in time),
+  because WoWSims uses it as a chance per hit. Infernal damage isn't counted in execution.
+- **Pets** are recognized by icon, not name (a Korean log's Infernal has a Korean name, which
+  used to turn Demonic Sacrifice off in the sim: −18 %).
+- **Mage and priest:** Mage Armor, Shadowform and Inner Fire are assumed (self-buffs aren't logged).
+  Shadowfiend is simmed if the player cast it. Shadowguard (Troll) isn't in the sim and isn't counted
+  in execution.
+- **Mana from others:** Innervate and Mana Tide go into the sim (TBC's Vampiric Touch mana isn't in WoW
+  Forever).
+- **Power Infusion** (20 % cast speed for 15 s, doesn't stack with Bloodlust) is in the sims, so
+  execution is fair. The DPS numbers show "DPS without Power Infusion": 1/6 of the direct damage
+  under it, minus time where it overlapped Bloodlust.
+- **Partial resists:** the log's `resisted` is 25/50/75 % of the hit's *base damage* (before talents,
+  debuffs and crits), so the real damage lost is computed from the resist step and the damage that landed.
+  Full misses and full resists aren't marked in fresh logs; they count as casts without a hit.
+
+## Raid buffs and totems
+
+See [architecture.md](architecture.md#raid-buffs-and-totems). In short: WoW Forever's buffs and totems reach the
+whole raid, so each player's own buff table is used as it is, and any other shaman in the raid is assumed to keep
+the usual totems up.
+
+## Known limits
+
+- The sim doesn't summon Infernals.
+- Bosses with adds or downtime (Council, Illidan, Reliquary, Akama) can't be compared fairly
+  with a single-target sim.
+- Real warriors spam Execute under 20 %; WoWSims' APL keeps Bloodthirst/Whirlwind above it.
+- Self-buffs (armor, Shadowform) and totems before the pull are assumed, not measured.
+- Some consumables (unknown Well Fed buffs, rare oils) aren't wired to the sim; they're shown
+  but not simmed.
+- Rankings only go 2,000 parses deep, so "a step ahead" can't find groups further down.

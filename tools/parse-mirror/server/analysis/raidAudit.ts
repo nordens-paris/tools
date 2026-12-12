@@ -1,16 +1,18 @@
-// The officer checks on the whole-raid page: gear problems, party setup, raid debuffs on the boss
-// and potions. Built from what the raid summary fetches anyway (combatant info), plus two calls per
-// boss kill: the boss debuff table, and one event query for drums, Vampiric Touch mana and potions.
-import type { GearIssue, GuildFight, GuildSummary, RaidParty } from '../../shared/types.ts';
-import { POTIONS as POTION_INFO, detectConsumes } from '../data/consumes.ts';
-import { ENCHANT_SLOTS, enchantable, gemInfo, itemInfo, spellName } from '../data/db.ts';
-import { talentRank } from '../data/talents.ts';
+// The officer checks on the whole-raid page: gear problems, raid buffs, raid debuffs on the boss and potions.
+// Built from what the raid summary fetches anyway (combatant info), plus two calls per boss kill (the boss debuff
+// table, and one event query for potions) and the buff tables for raid buffs.
+import type { GearIssue, GuildFight, GuildSummary, RaidBoss, RaidUptimeRow } from '../../shared/types.ts';
+import { POTIONS as POTION_INFO, consumableById, detectConsumes } from '../data/consumes.ts';
+import { ENCHANT_SLOTS, enchantable, itemInfo, spellName } from '../data/db.ts';
 import { closestTalentPreset } from '../sim/request.ts';
 import { specForIcon, specNameFor } from '../specs/index.ts';
 import type { WclClient } from '../wcl/client.ts';
-import type { WclActor, WclCombatantInfo, WclEvent, WclFight } from '../wcl/types.ts';
+import type { WclActor, WclCombatantInfo, WclEvent, WclFight, WclTableAuras } from '../wcl/types.ts';
 import { IMPROVED_SHADOW_BOLT_IDS } from '../sim/environment.ts';
-import { DRUM_IDS as DRUMS, PARTY_AURAS, VAMPIRIC_TOUCH_MANA, WCL_SLOTS } from './collect.ts';
+import { WCL_SLOTS, hitChance } from './collect.ts';
+import { normalizeCombatantInfo } from '../wcl/forever.ts';
+import { LONG_BUFFS, assumedClassBuffs, longBuffEvents, longBuffPct, longBuffUptimes } from './longBuffs.ts';
+import type { AuraUptime } from '../../shared/types.ts';
 
 type Info = WclCombatantInfo & { sourceID: number };
 
@@ -34,11 +36,12 @@ type Consumes = NonNullable<GuildFight['consumes']>;
 // Consume categories shown per kill, grouped the way the raid pages show them.
 const USED_CATEGORY: Partial<Record<string, Consumes['used'][number]['category']>> = {
   Flask: 'Flask',
-  'Battle Elixir': 'Elixir',
-  'Guardian Elixir': 'Elixir',
+  Elixir: 'Elixir',
   Food: 'Food',
   'Weapon (MH)': 'Weapon',
   'Weapon (OH)': 'Weapon',
+  'Poison (MH)': 'Weapon',
+  'Poison (OH)': 'Weapon',
   Scroll: 'Scroll',
 };
 // Weapon enchants we don't know by ID are a shaman's own imbue or a rogue's poison.
@@ -68,7 +71,8 @@ export function consumesAt(info: Info | undefined, playerIcon: string): Consumes
   }).list;
   const has = (...categories: string[]) => found.some((c) => categories.includes(c.category));
   return {
-    flask: has('Flask') || (has('Battle Elixir') && has('Guardian Elixir')) ? 'full' : has('Battle Elixir', 'Guardian Elixir') ? 'half' : 'none',
+    // WoW Forever: a flask and elixirs stack. Elixirs without a flask are half of it.
+    flask: has('Flask') ? 'full' : has('Elixir') ? 'half' : 'none',
     food: has('Food'),
     weapon: OIL_USERS.test(playerIcon) ? has('Weapon (MH)') : undefined,
     used: found.flatMap((c) => {
@@ -78,21 +82,11 @@ export function consumesAt(info: Info | undefined, playerIcon: string): Consumes
   };
 }
 
-/**
- * Whether a caster had Totem of Wrath's 3% hit: an Elemental shaman in their party (any party for
- * warlocks, whose spec assumes it raid-wide).
- */
-export function hasTotemOfWrath(player: WclActor, actors: WclActor[], infos: Info[], groups: RaidParty[]) {
-  const elemental = (id: number) => actors.find((x) => x.id === id)?.icon === 'Shaman-Elemental';
-  if (player.icon.startsWith('Warlock')) return infos.some((i) => elemental(i.sourceID));
-  return groups.some((g) => g.members.includes(player.id) && g.members.some(elemental));
-}
-
 // Potions (cast spell IDs) and the runes that share their purpose.
 const POTIONS = Object.keys(POTION_INFO).map(Number);
 const RUNES = [27869, 16666];
 
-/** Two calls per kill: boss debuffs, and drums/Vampiric Touch mana/potion events. */
+/** Two calls per kill: boss debuffs, and combatant info and potion events. */
 export async function fetchRaidEvents(client: WclClient, report: string, f: WclFight) {
   const ids = (xs: number[]) => xs.join(', ');
   const [debuffs, all] = await Promise.all([
@@ -100,163 +94,142 @@ export async function fetchRaidEvents(client: WclClient, report: string, f: WclF
     // Pre-pull potions are drunk a second or two before the pull.
     client.events('summary', report, Math.max(0, f.start_time - 5000), f.end_time, {
       filter:
-        `type = "combatantinfo" or (type = "cast" and ability.id in (${ids([...POTIONS, ...RUNES, ...DRUMS])})) or ` +
-        `(type in ("applybuff", "resourcechange") and ability.id in (${ids([...DRUMS, VAMPIRIC_TOUCH_MANA])}))`,
+        `type = "combatantinfo" or type = "death" or (type = "cast" and ability.id in (${ids([...POTIONS, ...RUNES])}))`,
     }),
   ]);
-  const infos = all.filter((e) => e.type === 'combatantinfo' && e.timestamp >= f.start_time && e.timestamp <= f.start_time + 1000) as unknown as Info[];
+  const infos = (all.filter((e) => e.type === 'combatantinfo' && e.timestamp >= f.start_time && e.timestamp <= f.start_time + 1000) as unknown as Info[]).map(normalizeCombatantInfo);
   return { debuffs, infos, events: all.filter((e) => e.type !== 'combatantinfo') };
 }
 
-/** Potions and runes each player used on the kill. */
-export function potionsUsed(events: WclEvent[], source: number) {
-  return events
-    .filter((e) => e.type === 'cast' && e.sourceID === source && e.ability && (POTIONS.includes(e.ability.guid) || RUNES.includes(e.ability.guid)))
-    .map((e) => ({ name: potionName(e.ability!.guid, e.ability!.name), icon: e.ability!.abilityIcon?.replace(/\.jpg$/, '') }));
+/** When the player died on the kill (their first death), as `{ diedAtSec }`, or nothing. */
+export function diedAt(events: WclEvent[], f: WclFight, source: number) {
+  const death = events.find((e) => e.type === 'death' && e.targetID === source && e.timestamp >= f.start_time && e.timestamp <= f.end_time);
+  return death ? { diedAtSec: Math.round((death.timestamp - f.start_time) / 1000) } : {};
+}
+
+/**
+ * Potions and runes each player used on the kill. A potion drunk before the pull has no cast here (Warcraft Logs
+ * returns no events between fights), but its buff is in the player's combatant info at the pull, so `info` adds it
+ * as pre-pull, unless the log has its cast in the first seconds (the same drink).
+ */
+export function potionsUsed(events: WclEvent[], source: number, info?: Info, pullStart?: number) {
+  const casts = events.filter((e) => e.type === 'cast' && e.sourceID === source && e.ability && (POTIONS.includes(e.ability.guid) || RUNES.includes(e.ability.guid)));
+  const prepull = (info?.auras ?? [])
+    .filter((a) => POTION_INFO[a.ability] && !casts.some((e) => e.ability!.guid === a.ability && e.timestamp <= (pullStart ?? 0) + 3000))
+    .map((a) => ({ name: `${potionName(a.ability, a.name ?? '')} (pre-pull)`, icon: potionIcon(a.ability, a.icon) }));
+  return [...prepull, ...casts.map((e) => ({ name: potionName(e.ability!.guid, e.ability!.name), icon: potionIcon(e.ability!.guid, e.ability!.abilityIcon) }))];
+}
+// The log's icon, else the item's: some potions come with the placeholder "temp".
+function potionIcon(id: number, icon?: string) {
+  const own = icon?.replace(/\.jpg$/, '');
+  const simId = POTION_INFO[id]?.simId;
+  return own && own !== 'temp' ? own : ((simId ? consumableById(simId)?.i : undefined) ?? own);
 }
 // Potion casts are named after their effect ("Haste", "Restore Mana").
 const potionName = (id: number, name: string) => POTION_INFO[id]?.name ?? name;
 
-// Roles for the party checks. Hunters aren't "melee": they don't use Windfury.
-const MELEE = /^(Warrior-(Fury|Arms)|Rogue|Shaman-Enhancement|Druid-Feral|Paladin-Retribution)/;
+// Who a raid buff is for. Bare class icons ("Druid") are left out of the role-bound buffs.
 const CASTER = /^(Mage|Warlock|Priest-Shadow|Shaman-Elemental|Druid-Balance)/;
 const MANA_USER = /^(Mage|Warlock|Priest|Shaman|Druid-(Balance|Restoration)|Paladin|Hunter)/;
 const PHYSICAL = /^(Warrior-(Fury|Arms)|Rogue|Shaman-Enhancement|Druid-Feral|Paladin-Retribution|Hunter)/;
+const PHYSICAL_OR_TANK = /^(Warrior|Rogue|Shaman-Enhancement|Druid-(Feral|Guardian)|Paladin-Retribution|Hunter)/;
+
+// Raid buffs, with the classes or specs that bring each. In WoW Forever buffs and totems reach the whole raid (only a
+// shadow priest's Dark Inspiration and Tremor Totem stay in the party), so a gap means nobody brought it, a late
+// rebuff or a player out of an aura's range. Shaman totems aren't in the log, so they aren't here.
+// for: who it helps, which is who its coverage is counted over.
+const RAID_BUFFS: { name: string; by: string[]; names: string[]; ids: number[]; icon: string; for: 'all' | 'physical' | 'mana' | 'caster' }[] = [
+  { name: 'Battle Shout', by: ['Warrior'], names: ['Battle Shout'], ids: [11551, 25289], icon: 'ability_warrior_battleshout', for: 'physical' },
+  { name: 'Trueshot Aura', by: ['Hunter'], names: ['Trueshot Aura'], ids: [20906, 19506], icon: 'ability_trueshot', for: 'physical' },
+  { name: 'Leader of the Pack', by: ['Druid-Feral', 'Druid-Guardian'], names: ['Leader of the Pack'], ids: [24932], icon: 'spell_nature_unyeildingstamina', for: 'physical' },
+  { name: 'Blessing of Might', by: ['Paladin'], names: ['Greater Blessing of Might', 'Blessing of Might'], ids: [25782, 25916, 19838, 25291], icon: 'spell_holy_fistofjustice', for: 'physical' },
+  { name: 'Moonkin Aura', by: ['Druid-Balance'], names: ['Moonkin Aura'], ids: [24907], icon: 'spell_nature_moonglow', for: 'caster' },
+  { name: 'Arcane Intellect', by: ['Mage'], names: ['Arcane Intellect', 'Arcane Brilliance'], ids: [10157, 23028], icon: 'spell_holy_magicalsentry', for: 'mana' },
+  { name: 'Blessing of Wisdom', by: ['Paladin'], names: ['Greater Blessing of Wisdom', 'Blessing of Wisdom'], ids: [25894, 25918, 19854, 25290], icon: 'spell_holy_sealofwisdom', for: 'mana' },
+  { name: 'Blessing of Kings', by: ['Paladin'], names: ['Greater Blessing of Kings', 'Blessing of Kings'], ids: [25898, 20217], icon: 'spell_magic_magearmor', for: 'all' },
+  { name: 'Mark of the Wild', by: ['Druid'], names: ['Mark of the Wild', 'Gift of the Wild'], ids: [9885, 21850], icon: 'spell_nature_regeneration', for: 'all' },
+  { name: 'Fortitude', by: ['Priest'], names: ['Power Word: Fortitude', 'Prayer of Fortitude'], ids: [10938, 21564], icon: 'spell_holy_wordfortitude', for: 'all' },
+];
+const RAID_BUFF_TARGET = 90;
+
+const helps = (b: (typeof RAID_BUFFS)[number], icon: string) =>
+  b.for === 'all' || (b.for === 'physical' ? PHYSICAL_OR_TANK : b.for === 'mana' ? MANA_USER : CASTER).test(icon);
+const isRaidBuff = (b: (typeof RAID_BUFFS)[number], a: { guid: number; name: string }) => b.ids.includes(a.guid) || b.names.includes(spellName(a.guid, a.name));
+const canBring = (by: string[], actors: WclActor[]) => by.filter((x) => actors.some((a) => a.icon === x || a.icon.startsWith(`${x}-`)));
 
 /**
- * Parties on one kill, from what only reaches a party: the same drum use, mana from the same
- * shadow priest's Vampiric Touch, and party auras with their caster in the combatant info.
+ * Raid buff coverage on one kill: per buff, the share of the players it helps that had it, times the share of the
+ * fight (100 = all of them, all fight). One buff table for the kill, plus one per buff ID seen in it (that table,
+ * with an ability ID, splits the uptime per player). Long class buffs come from the whole log's events instead (one
+ * request per report: see longBuffs.ts). A buff that helps nobody in the kill gets no number.
  */
-export function partiesOf(actors: WclActor[], infos: Info[], events: WclEvent[]): { groups: RaidParty[] } {
-  const ids = new Set(actors.map((a) => a.id));
-  const parent = new Map<number, number>();
-  const find = (x: number): number => {
-    const p = parent.get(x) ?? x;
-    if (p === x) return x;
-    const root = find(p);
-    parent.set(x, root);
-    return root;
-  };
-  const join = (a: number, b: number) => {
-    if (!ids.has(a) || !ids.has(b)) return;
-    parent.set(find(a), find(b));
-  };
-
-  const drumUses = new Map<number, { at: number; group: number[] }[]>();
-  const drumIcon = events.find((e) => e.ability && DRUMS.includes(e.ability.guid))?.ability?.abilityIcon?.replace(/\.jpg$/, '');
-  for (const e of [...events].sort((a, b) => a.timestamp - b.timestamp)) {
-    if (e.type === 'cast' || e.sourceID === undefined || e.targetID === undefined || !e.ability) continue;
-    if (e.ability.guid === VAMPIRIC_TOUCH_MANA) join(e.sourceID, e.targetID);
-    else if (DRUMS.includes(e.ability.guid)) {
-      // Each drum use reaches its party within a few milliseconds.
-      const uses = drumUses.get(e.sourceID) ?? [];
-      const last = uses.at(-1);
-      if (last && e.timestamp - last.at < 1000) last.group.push(e.targetID);
-      else uses.push({ at: e.timestamp, group: [e.sourceID, e.targetID] });
-      drumUses.set(e.sourceID, uses);
-      join(e.sourceID, e.targetID);
-    }
-  }
-  const byAura = new Map<string, number>();
-  for (const info of infos) {
-    for (const a of info.auras ?? []) {
-      if (!PARTY_AURAS.includes(spellName(a.ability, a.name ?? '')) || a.source === undefined) continue;
-      const key = `${a.ability}:${a.source}`;
-      const other = byAura.get(key);
-      if (other !== undefined) join(other, info.sourceID);
-      else byAura.set(key, info.sourceID);
-      // The caster of a party aura is in that party too (pets aren't players, so they're skipped).
-      join(a.source, info.sourceID);
-    }
-  }
-
-  const clusters = new Map<number, number[]>();
-  for (const a of actors) clusters.set(find(a.id), [...(clusters.get(find(a.id)) ?? []), a.id]);
-  const icon = (id: number) => actors.find((a) => a.id === id)?.icon ?? '';
-  const name = (id: number) => actors.find((a) => a.id === id)?.name ?? '?';
-  const known = [...clusters.values()].filter((m) => m.length > 1).sort((a, b) => b.length - a.length);
-  // A raid has at most one party per five players.
-  const maxGroups = Math.max(1, Math.ceil(actors.length / 5));
-  const unplaced = [...clusters.values()].filter((m) => m.length === 1).map((m) => m[0]);
-  const groups: RaidParty[] = known.map((members) => ({
-    members: [...members],
-    guessed: [],
-    drums: [...drumUses.entries()].filter(([src]) => members.includes(src)).reduce((n, [, uses]) => n + uses.length, 0),
-    drumIcon,
-    notes: [],
-  }));
-  // Pieces of the same party that nothing tied together are joined (smallest first, while they
-  // fit), then the rest are seated by guess.
-  while (groups.length > maxGroups) {
-    const small = groups.pop()!;
-    const into = groups.filter((g) => g.members.length + small.members.length <= 5).sort((a, b) => a.members.length - b.members.length)[0] ?? groups.at(-1)!;
-    into.members.push(...small.members);
-    into.guessed.push(...small.members);
-    into.drums += small.drums;
-  }
-  for (const id of unplaced) {
-    let target = bestSeat(groups, id, icon);
-    if (!target && groups.length < maxGroups) groups.push((target = { members: [], guessed: [], drums: 0, drumIcon, notes: [] }));
-    target ??= groups.reduce((a, b) => (b.members.length < a.members.length ? b : a));
-    target.members.push(id);
-    target.guessed.push(id);
-  }
-  // Setup notes go by the members we're sure of. A guessed player may really belong to a party that
-  // isn't full, so notes about something missing (no shaman, nobody to benefit) need the party to
-  // be full, or nobody (no shaman, for shaman notes) to have been guessed.
-  const guessed = groups.flatMap((g) => g.guessed);
-  const shamanGuessed = guessed.some((id) => icon(id).startsWith('Shaman'));
-  for (const g of groups) {
-    const sure = g.members.filter((id) => !g.guessed.includes(id));
-    if (sure.length < 2) continue;
-    const full = sure.length >= 5;
-    g.notes = partyNotes(
-      sure.map((id) => ({ icon: icon(id), name: name(id) })),
-      full || !shamanGuessed,
-      full || !guessed.length,
-    );
-  }
-  return { groups };
+export async function raidBuffCoverage(client: WclClient, report: string, f: WclFight, players: WclActor[]): Promise<Record<string, number>> {
+  const range = { start: f.start_time, end: f.end_time };
+  const [all, longEvents] = await Promise.all([client.table<WclTableAuras>('buffs', report, range), client.fights(report).then((fl) => longBuffEvents(client, report, fl))]);
+  // The log's own long class buffs, and those taken as up because someone in the kill brings them (see longBuffs.ts).
+  const icons = players.map((p) => p.icon);
+  const long = new Map(players.map((p) => [p.id, [...longBuffUptimes(longEvents, p.id, f.start_time, f.end_time), ...assumedClassBuffs(icons, p.icon, PHYSICAL_OR_TANK.test(p.icon))]]));
+  const out: Record<string, number> = {};
+  await Promise.all(
+    RAID_BUFFS.map(async (b) => {
+      const helped = new Set(players.filter((p) => helps(b, p.icon)).map((p) => p.id));
+      if (!helped.size || !all.totalTime) return;
+      if (LONG_BUFFS.some((l) => l.name === b.name)) {
+        const best = (id: number) => Math.max(0, ...(long.get(id) ?? []).filter((u) => longBuffPct([u], b.name) !== undefined).map((u) => u.uptimePct));
+        const total = [...helped].reduce((s, id) => s + best(id), 0);
+        out[b.name] = Math.min(100, total / helped.size);
+        return;
+      }
+      const seen = [...new Set(all.auras.filter((a) => isRaidBuff(b, a) && a.totalUptime > 0).map((a) => a.guid))];
+      // Ranks of one buff don't stack: each player counts at their best one.
+      const best = new Map<number, number>();
+      for (const guid of seen) {
+        const t = await client.table<{ totalTime: number; auras: { id: number; totalUptime: number }[] }>('buffs', report, { ...range, abilityid: guid });
+        for (const a of t.auras) if (helped.has(a.id)) best.set(a.id, Math.max(best.get(a.id) ?? 0, a.totalUptime));
+      }
+      const total = [...best.values()].reduce((s, v) => s + v, 0);
+      out[b.name] = Math.min(100, (total / (helped.size * all.totalTime)) * 100);
+    }),
+  );
+  return out;
 }
 
-const roleOf = (icon: string) => (MELEE.test(icon) ? 'melee' : CASTER.test(icon) ? 'caster' : icon.startsWith('Hunter') ? 'hunter' : 'other');
-
-/** The party with room that looks most like the player's role (melee with melee...). */
-function bestSeat(groups: RaidParty[], id: number, icon: (id: number) => string): RaidParty | undefined {
-  const role = roleOf(icon(id));
-  let best: RaidParty | undefined;
-  let bestScore = -1;
-  for (const g of groups) {
-    if (g.members.length >= 5) continue;
-    const score = g.members.filter((m) => roleOf(icon(m)) === role).length * 10 + g.members.length;
-    if (score > bestScore) {
-      best = g;
-      bestScore = score;
+/** The raid's buff rows over its kills: only buffs someone in the raid can bring, or that were seen. */
+export function raidBuffRows(kills: WclFight[], coverage: Map<number, Record<string, number>>, actors: WclActor[]): RaidUptimeRow[] {
+  const rows: RaidUptimeRow[] = [];
+  for (const b of RAID_BUFFS) {
+    const uptime: Record<number, number> = {};
+    for (const f of kills) {
+      const u = coverage.get(f.id)?.[b.name];
+      if (u !== undefined) uptime[f.id] = u;
     }
+    const bringers = canBring(b.by, actors);
+    if (!bringers.length && !Object.values(uptime).some((u) => u > 0)) continue;
+    // Long class buffs are taken as up when someone brings them (the log loses them; see longBuffs.ts).
+    const assumed = bringers.length > 0 && LONG_BUFFS.some((l) => l.name === b.name);
+    rows.push({ name: b.name, icon: b.icon, by: (bringers.length ? bringers : b.by).map((x) => x.replace('-', ' ')).join(' or '), uptime, target: RAID_BUFF_TARGET, ...(assumed ? { assumed } : {}) });
   }
-  return best;
+  return rows;
 }
 
 /**
- * Setup notes for the members we're sure of. `shamanKnown`: no guessed shaman could belong here.
- * `complete`: no guessed player could belong here (for "helps no one" notes).
+ * One player's raid buffs on a kill, from their own buff table: the ones that raise their damage (healers get none),
+ * and only those someone in the raid can bring or that they had.
  */
-function partyNotes(members: { icon: string; name: string }[], shamanKnown: boolean, complete: boolean): string[] {
-  const notes: string[] = [];
-  const names = (re: RegExp) => members.filter((m) => re.test(m.icon)).map((m) => m.name);
-  const shamans = members.filter((m) => m.icon.startsWith('Shaman'));
-  const melee = names(MELEE).filter((n) => !shamans.some((s) => s.name === n));
-  const casters = names(CASTER).filter((n) => !shamans.some((s) => s.name === n));
-  if (shamanKnown && melee.length && !shamans.some((s) => s.icon !== 'Shaman-Elemental')) notes.push(`No Windfury Totem for ${melee.join(', ')}`);
-  if (shamanKnown && casters.length && !shamans.length) notes.push(`No Wrath of Air or Mana Spring for ${casters.join(', ')}`);
-  const priests = names(/^Priest-Shadow/);
-  const manaUsers = members.filter((m) => MANA_USER.test(m.icon) && !priests.includes(m.name));
-  if (complete && priests.length && !manaUsers.length) notes.push(`${priests.join(', ')}'s Vampiric Touch mana reaches no one who uses mana`);
-  const ferals = names(/^Druid-Feral/);
-  if (complete && ferals.length && members.filter((m) => PHYSICAL.test(m.icon)).length <= ferals.length) notes.push(`Leader of the Pack (${ferals.join(', ')}) helps no other physical DPS here`);
-  const moonkins = names(/^Druid-Balance/);
-  if (complete && moonkins.length && casters.filter((n) => !moonkins.includes(n)).length === 0) notes.push(`Moonkin Aura (${moonkins.join(', ')}) helps no other caster here`);
-  return notes;
+export function playerRaidBuffs(icon: string, table: WclTableAuras, actors: WclActor[], long: AuraUptime[] = []): RaidBoss['debuffs'] {
+  if (NOT_DPS.has(icon)) return [];
+  const out: RaidBoss['debuffs'] = [];
+  for (const b of RAID_BUFFS) {
+    // Mana buffs don't raise damage, but a caster's crit comes from intellect.
+    if (b.for === 'mana' ? !(b.name === 'Arcane Intellect' && CASTER.test(icon)) : !helps(b, icon)) continue;
+    const best = Math.max(0, ...table.auras.filter((a) => isRaidBuff(b, a)).map((a) => a.totalUptime));
+    // Long class buffs: the best of the table, the whole log's events and the assumed ones (see longBuffs.ts).
+    const assumed = longBuffPct(assumedClassBuffs(actors.map((a) => a.icon), icon, PHYSICAL_OR_TANK.test(icon)), b.name) ?? 0;
+    const uptime = Math.max(table.totalTime ? Math.min(100, (best / table.totalTime) * 100) : 0, longBuffPct(long, b.name) ?? 0, assumed);
+    if (!uptime && !canBring(b.by, actors).length) continue;
+    out.push({ name: b.name, icon: b.icon, uptime, target: RAID_BUFF_TARGET, ...(assumed ? { assumed: true } : {}) });
+  }
+  return out;
 }
 
 // Raid debuffs on the boss, with the classes or specs that bring each. Matched by spell ID where the
@@ -270,15 +243,12 @@ const RAID_DEBUFFS: { name: string; by: string[]; names?: string[]; ids?: number
   { name: 'Curse of Recklessness', by: ['Warlock'], icon: 'spell_shadow_unholystrength' },
   { name: 'Curse of the Elements', by: ['Warlock'], icon: 'spell_shadow_chilltouch' },
   { name: 'Improved Shadow Bolt', by: ['Warlock'], ids: IMPROVED_SHADOW_BOLT_IDS, icon: 'spell_shadow_shadowbolt', target: 60 },
-  { name: 'Misery', by: ['Priest-Shadow'], icon: 'spell_shadow_misery' },
   { name: 'Shadow Weaving', by: ['Priest-Shadow'], ids: [15258], icon: 'spell_shadow_blackplague' },
   { name: 'Judgement of the Crusader', by: ['Paladin'], icon: 'spell_holy_holysmite' },
   { name: 'Judgement of Wisdom', by: ['Paladin'], icon: 'spell_holy_righteousnessaura' },
   { name: 'Improved Scorch', by: ['Mage-Fire'], ids: [22959], icon: 'spell_fire_soulburn' },
   { name: "Winter's Chill", by: ['Mage-Frost'], ids: [12579], icon: 'spell_frost_chillingblast' },
   { name: "Hunter's Mark", by: ['Hunter'], icon: 'ability_hunter_snipershot' },
-  { name: 'Expose Weakness', by: ['Hunter-Survival'], icon: 'ability_rogue_findweakness' },
-  { name: 'Mangle', by: ['Druid-Feral', 'Druid-Guardian'], names: ['Mangle (Cat)', 'Mangle (Bear)'], icon: 'ability_druid_mangle2' },
 ];
 
 export function raidDebuffs(
@@ -303,18 +273,17 @@ export function raidDebuffs(
 }
 
 // The raid debuffs that raise a player's damage, by the kind of damage they do. Healers get none.
-const PHYSICAL_DEBUFFS = ['Sunder or Expose Armor', 'Faerie Fire', 'Curse of Recklessness', 'Judgement of the Crusader', "Hunter's Mark", 'Expose Weakness'];
-const SPELL_DEBUFFS = ['Curse of the Elements', 'Misery', 'Judgement of the Crusader'];
+const PHYSICAL_DEBUFFS = ['Sunder or Expose Armor', 'Faerie Fire', 'Curse of Recklessness', 'Judgement of the Crusader', "Hunter's Mark"];
+const SPELL_DEBUFFS = ['Curse of the Elements', 'Judgement of the Crusader'];
 export function debuffsFor(icon: string): string[] {
   if (NOT_DPS.has(icon)) return [];
-  // Mangle's 30% more bleed damage (and Shred) matters to ferals, rogues and Arms' Deep Wounds.
-  if (PHYSICAL.test(icon)) return /^(Druid-Feral|Rogue|Warrior-Arms)/.test(icon) ? [...PHYSICAL_DEBUFFS, 'Mangle'] : PHYSICAL_DEBUFFS;
+  if (PHYSICAL.test(icon)) return PHYSICAL_DEBUFFS;
   const extra = /^(Warlock|Priest-Shadow)/.test(icon) ? ['Shadow Weaving', 'Improved Shadow Bolt'] : icon === 'Mage-Fire' ? ['Improved Scorch'] : icon === 'Mage-Frost' ? ["Winter's Chill"] : [];
   return CASTER.test(icon) ? [...SPELL_DEBUFFS, ...extra] : [];
 }
 
-/** Missing enchants, empty sockets, green gems, and hit under the cap for the specs we know. */
-export function gearIssues(icon: string, info: Info, totemOfWrath: boolean): GearIssue[] {
+/** Missing enchants, and hit under the cap for the specs we know. WoW Forever has no sockets or gems. */
+export function gearIssues(icon: string, info: Info): GearIssue[] {
   const issues: GearIssue[] = [];
   for (const [index, slot] of Object.entries(WCL_SLOTS)) {
     const g = info.gear?.[Number(index)];
@@ -323,35 +292,23 @@ export function gearIssues(icon: string, info: Info, totemOfWrath: boolean): Gea
     const item = { id: g.id, name: data?.n ?? `Item ${g.id}`, icon: data?.i ?? 'inv_misc_questionmark', quality: data?.q ?? g.quality ?? 0 };
     const wanted = enchantable(slot, g.id) || (slot === 'Ranged' && icon.startsWith('Hunter'));
     if (wanted && !g.permanentEnchant) issues.push({ kind: 'enchant', slot, item, text: `${slot}: no enchant` });
-    const gems = (g.gems ?? []).filter((x) => x.id);
-    const empty = (data?.s ?? 0) - gems.length;
-    if (empty > 0) issues.push({ kind: 'socket', slot, item, text: `${slot}: ${empty} empty socket${empty > 1 ? 's' : ''}` });
-    const green = gems.filter((x) => (gemInfo(x.id)?.q ?? 3) <= 2).length;
-    if (green) issues.push({ kind: 'gem', slot, item, text: `${slot}: ${green} green gem${green > 1 ? 's' : ''}` });
   }
-  const hit = hitShort(icon, info, totemOfWrath);
+  const hit = hitShort(icon, info);
   if (hit) issues.push({ kind: 'hit', text: hit });
   return issues;
 }
 
 /**
- * Hit under the cap, for the specs with a full analysis: rating plus the talents of the closest
- * standard build, party auras at the pull, and Totem of Wrath when the player had it (see
- * guild.ts). Only flagged a full percent or more below the cap.
+ * Hit under the cap against a raid boss, for the specs with a full analysis, worked out as on the DPS page
+ * (collect.ts hitChance): the gear's hit rating, the talents from the log (else the closest standard build), and
+ * for melee the main hand's weapon skill. Combatant info has no race, so a Dwarf's 1% isn't counted; the full
+ * percent of slack below covers it. Only flagged a full percent or more below the cap.
  */
-function hitShort(icon: string, info: Info, totemOfWrath: boolean): string | undefined {
+function hitShort(icon: string, info: Info): string | undefined {
   const split: [number, number, number] = [info.talents?.[0]?.id ?? 0, info.talents?.[1]?.id ?? 0, info.talents?.[2]?.id ?? 0];
   const spec = specForIcon(icon, split);
-  const rating = spec ? info[spec.hit.stat] : undefined;
-  if (!spec || typeof rating !== 'number') return undefined;
-  const talents = closestTalentPreset(spec, split);
-  let pct = rating / spec.hit.perPct;
-  for (const t of spec.hit.talents) pct += talentRank(spec.className, talents, t.name) * t.pctPerPoint;
-  const auras = (info.auras ?? []).map((a) => spellName(a.ability, a.name ?? ''));
-  if (auras.includes('Heroic Presence') || (spec.caster && auras.includes('Inspiring Presence'))) pct += 1;
-  // An Elemental's own Totem of Wrath is already in their talents above.
-  const tow = spec.caster && totemOfWrath && !spec.hit.talents.some((t) => t.name === 'Totem of Wrath');
-  if (tow) pct += 3;
-  if (pct >= spec.hit.capPct - 1) return undefined;
-  return `Hit ${pct.toFixed(1)}% of ${spec.hit.capPct}%${tow ? ' (with Totem of Wrath)' : ''}`;
+  if (!spec) return undefined;
+  const hit = hitChance(spec, info, info.talentsString ?? closestTalentPreset(spec, split), '');
+  if (!hit || hit.pct >= hit.capPct - 1) return undefined;
+  return `Hit ${hit.pct.toFixed(1)}% of ${hit.capPct}%`;
 }

@@ -1,4 +1,4 @@
-import { SCORE_METRICS, healerScore, reliability, type HealerScore } from '../../../../shared/healerScore.ts';
+import { SCORE_METRICS, healerScore, reliability, scoreReady, type HealerScore } from '../../../../shared/healerScore.ts';
 import type { HealerAnalysis } from '../../../../shared/types.ts';
 import { wclUrl } from '../../format.ts';
 import { REQUESTS_PER_KILL, heldBackOn, scoreRef, splitOf, useRollingScore } from '../../healerHistory.ts';
@@ -34,6 +34,26 @@ function Big({ label, value, sub, hint }: { label: string; value?: number; sub: 
  * the same spec in other raids, after taking out what the raid decides (see shared/healerScore.ts).
  */
 export function HealerScorePanel({ analysis: a }: { analysis: HealerAnalysis }) {
+  // Off until the pool is fit on WoW Forever kills, and without fetching the four weeks of kills.
+  if (!scoreReady(scoreRef)) {
+    return (
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <h2>Healer score</h2>
+            <p className="sub">
+              Comes back once it's fit on WoW Forever raid kills. Its reference pool was built from TBC healers, whose spells, mana and damage taken don't compare
+              with level 60 healing, so it would rank you on the wrong scale. Until then, the habits below are compared with your peers directly.
+            </p>
+          </div>
+        </div>
+      </section>
+    );
+  }
+  return <ScoreWithPool analysis={a} />;
+}
+
+function ScoreWithPool({ analysis: a }: { analysis: HealerAnalysis }) {
   const rolling = useRollingScore(a);
   const spec = scoreRef.specs[a.you.specLabel];
   const mine = a.scores?.find((s) => s.name === a.you.name)?.inputs;
