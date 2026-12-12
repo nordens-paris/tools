@@ -5,6 +5,7 @@ import type { HealerHistory, HealerKillScores } from '../../../shared/types.ts';
 import { scoreInputs } from '../../../shared/healerScore.ts';
 import type { WclReader } from '../../wcl/reader.ts';
 import { HEALER_PARSE_SPECS, parsesFor } from '../characters.ts';
+import { reportZones } from '../../wcl/forever.ts';
 import { fetchHealerFight } from './data.ts';
 import { healerMetrics } from './metrics.ts';
 import { FightModel } from './model.ts';
@@ -17,7 +18,7 @@ export async function healerHistory(client: WclReader, report: string, source: n
   if (!actor) throw new Error(`Player ${source} not found in report ${report}`);
   const until = fights.end ?? Date.now();
   const from = (fights.start ?? until) - WEEKS * 7 * 24 * 60 * 60 * 1000;
-  const { parses, region } = await parsesFor(client, actor.name, actor.server, fights.zone, 'hps');
+  const { parses, region } = await parsesFor(client, actor.name, actor.server, reportZones(fights), 'hps', report);
   // The same kill can be ranked from two reports (two people logging), pulled moments apart; keep one.
   const lastPull = new Map<number, number>();
   const kills: HealerHistory['kills'] = [];

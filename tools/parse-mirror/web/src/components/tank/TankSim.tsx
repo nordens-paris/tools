@@ -167,7 +167,7 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
           <div>
             <h2>Damage taken from the boss's melee</h2>
             <p className="sub">
-              Per second while tanking it: the log next to the sim, which keeps your active mitigation and debuffs up perfectly and has no healing. Taking clearly more than the sim points at mitigation that was down, crushing blows or
+              Per second the boss was swinging at you (your swings taken × its swing timer, so its casts, moves and phases don't count): the log next to the sim, which keeps your active mitigation and debuffs up perfectly and is healed as you were in the log. Taking clearly more than the sim points at mitigation that was down, crushing blows or
               debuffs missing on the boss; taking less is usually avoidance luck or the boss swinging at others.
             </p>
           </div>

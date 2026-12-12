@@ -4,8 +4,11 @@
 // What the healer and tank analyses need (server/wcl/reader.ts). Fight lists and rankings are kept
 // in memory for this page load; report data is also kept between visits (wclStore.ts), as a report's
 // fights don't change, so reopening a kill doesn't spend the visitor's key again.
+// Where the game's rankings are only on Warcraft Logs' v2 API (WoW Forever), which a v1 key can't
+// read, rankings and parses come from the server instead (/api/wcl/*, on its own v2 credentials).
 import type { WclReader } from '../../server/wcl/reader.ts';
 import type { WclCombatantInfo, WclEvent, WclFightsResponse, WclParse, WclRaidRankingsResponse, WclRankingsResponse, WclTableAuras } from '../../server/wcl/types.ts';
+import { dropDungeonRuns, normalizeCombatantInfo } from '../../server/wcl/forever.ts';
 import { game } from './game.ts';
 import { readStored, writeStored } from './wclStore.ts';
 
@@ -29,7 +32,7 @@ export class BrowserWcl implements WclReader {
 
   constructor(
     private apiKey: string,
-    private host = game.wclHost,
+    private host = game.reportHost,
   ) {}
 
   private async slot<T>(fn: () => Promise<T>): Promise<T> {
@@ -84,7 +87,8 @@ export class BrowserWcl implements WclReader {
 
   fights(report: string) {
     if (!this.fightLists.has(report)) {
-      const list = this.finishedFights(report);
+      // Stored raw (as Warcraft Logs sent it); dungeon runs leave the boss lists after.
+      const list = this.finishedFights(report).then(dropDungeonRuns);
       list.catch(() => this.fightLists.delete(report));
       this.fightLists.set(report, list);
     }
@@ -145,15 +149,38 @@ export class BrowserWcl implements WclReader {
     return this.table<WclTableAuras>('debuffs', report, params);
   }
 
-  parses(name: string, server: string, region: string, zone?: number, metric: 'dps' | 'hps' = 'dps') {
+  /** Rankings and parses from the server's v2 client; the visitor's key isn't sent. */
+  private fromServer<T>(path: string, params: Record<string, string | number>): Promise<T> {
+    const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+    return this.remember(`server/${path}?${query}`, () =>
+      this.slot(async () => {
+        let res: Response;
+        try {
+          res = await fetch(`/api/wcl/${path}?${query}`);
+        } catch {
+          throw new Error("Couldn't reach the server.");
+        }
+        const body = (await res.json().catch(() => undefined)) as (T & { error?: string }) | undefined;
+        if (!res.ok || !body) throw new Error(body?.error ?? `Rankings lookup failed (${res.status}).`);
+        return body;
+      }),
+    );
+  }
+
+  parses(name: string, server: string, region: string, zone?: number, metric: 'dps' | 'hps' = 'dps', report?: string) {
+    if (game.rankingsViaServer) {
+      return this.fromServer<WclParse[]>(`parses/${region}/${encodeURIComponent(server)}/${encodeURIComponent(name)}`, { metric, ...(zone ? { zone } : {}), ...(report ? { report } : {}) });
+    }
     return this.kept<WclParse[]>(`parses/character/${encodeURIComponent(name)}/${encodeURIComponent(server)}/${region}`, { metric, ...(zone ? { zone } : {}) });
   }
 
   rankings(encounterId: number, classId: number, specId: number, page = 1, metric: 'dps' | 'hps' = 'dps') {
+    if (game.rankingsViaServer) return this.fromServer<WclRankingsResponse>(`rankings/${encounterId}/${classId}/${specId}`, { metric, page });
     return this.kept<WclRankingsResponse>(`rankings/encounter/${encounterId}`, { metric, class: classId, spec: specId, ...(page > 1 ? { page } : {}) });
   }
 
   raidRankings(encounterId: number, metric: 'speed' | 'execution', page = 1) {
+    if (game.rankingsViaServer) return this.fromServer<WclRaidRankingsResponse>(`raid-rankings/${encounterId}/${metric}`, { page });
     return this.kept<WclRaidRankingsResponse>(`rankings/encounter/${encounterId}`, { metric, ...(page > 1 ? { page } : {}) });
   }
 
@@ -178,7 +205,7 @@ export class BrowserWcl implements WclReader {
 
   async combatantInfos(report: string, start: number, end: number) {
     const events = await this.events('summary', report, start, Math.min(end, start + 1000), { filter: 'type="combatantinfo"' });
-    return events.filter((e) => e.type === 'combatantinfo') as (WclCombatantInfo & { sourceID: number })[];
+    return (events.filter((e) => e.type === 'combatantinfo') as (WclCombatantInfo & { sourceID: number })[]).map(normalizeCombatantInfo);
   }
 }
 

@@ -25,7 +25,7 @@ export function ReportHeader({ analysis: a, picker, onRaid }: { analysis: Analys
           <span className="pill">{you.race}</span>
           <span className="pill" title={you.talents}>
             Talents {you.talentSplit.join('/')}
-            {you.talentSource === 'armory' ? ' · armory' : ' · standard build'}
+            {you.talentSource === 'log' ? '' : ' · standard build'}
           </span>
           <span className="pill">ilvl {you.avgItemLevel.toFixed(1)}</span>
           {(you.pets ?? [])
@@ -48,7 +48,7 @@ export function ReportHeader({ analysis: a, picker, onRaid }: { analysis: Analys
       <div className="head-actions report-actions">
         {picker}
         {onRaid && (
-          <button className="btn" onClick={onRaid} title={`${you.name} on every boss in this raid: parses, consumes, gear and party`}>
+          <button className="btn" onClick={onRaid} title={`${you.name} on every boss in this raid: parses, consumes, gear and raid buffs`}>
             Whole raid →
           </button>
         )}

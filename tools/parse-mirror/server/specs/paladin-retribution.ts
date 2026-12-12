@@ -1,10 +1,35 @@
-import type { SpecConfig } from './types.ts';
+// WoW Forever's Retribution paladin. Forever adds Unsealed Wrath: a seal's Echo stacks up while it is active, and
+// top paladins twist Seal of Command and Seal of Righteousness on those stacks, judging in between. WoWSims Forever's
+// rotations are SIML files (ui/specs/paladin/retribution/apls/*.apl.siml), compiled to APL JSON by the built
+// wowsimcli (extract-wowsims-data.mjs): the default one (Unsealed Wrath with Seal of Command, or one seal without
+// it), Holy Shock's, and Unsealed Wrath twisting Seal of Fury. The sim's own UI picks among them and sets their
+// variables from its "simple" rotation (ui/specs/paladin/retribution/spec.ts); this does the same from the log.
+import { talentRank } from '../data/talents.ts';
+import { MELEE_RACIALS, MELEE_TRINKETS } from './melee.ts';
+import type { PlayerUse, SpecConfig } from './types.ts';
 
-// Top Retribution paladins in Anniversary run 5/11/45 with a two-hander: seal twisting (Seal of
-// Command into Seal of Blood, or Seal of the Martyr for the Alliance) around Crusader Strike and
-// Judgement, Avenging Wrath once, some Exorcism and Consecration. WoWSims' Retribution APL twists
-// the same way; its Exorcism, Consecration and pre-pull Judgement of the Crusader switches are set
-// from the log.
+const on = (yes: boolean) => ({ const: { val: yes ? 'true' : 'false' } });
+
+// The seal a paladin judges for the raid (it stays on the boss as a debuff), by the seal's or the debuff's name.
+const JUDGEMENTS = [
+  { seal: 'Seal of the Crusader', debuff: 'Judgement of the Crusader', spell: { spellId: 20308, rank: 6 } },
+  { seal: 'Seal of Wisdom', debuff: 'Judgement of Wisdom', spell: { spellId: 20357, rank: 3 } },
+  { seal: 'Seal of Light', debuff: 'Judgement of Light', spell: { spellId: 20349, rank: 4 } },
+];
+// The auras the sim can turn on before the pull (ui/specs/paladin/retribution/inputs.ts AURA_SPELLS).
+const AURAS: Record<string, { spellId: number; rank?: number }> = {
+  'Retribution Aura': { spellId: 10301, rank: 5 },
+  'Devotion Aura': { spellId: 10293, rank: 7 },
+  'Concentration Aura': { spellId: 19746 },
+  'Fire Resistance Aura': { spellId: 19900, rank: 3 },
+  'Frost Resistance Aura': { spellId: 19898, rank: 3 },
+  'Shadow Resistance Aura': { spellId: 19896, rank: 3 },
+};
+
+/** The judgement the player kept on the boss: their own debuff on it, else the seal they had up. */
+export const assignedJudgement = ({ ownAuras, buffs = [] }: PlayerUse) =>
+  JUDGEMENTS.find((j) => ownAuras.includes(j.debuff)) ?? JUDGEMENTS.find((j) => buffs.includes(j.seal));
+
 export const paladinRetribution: SpecConfig = {
   key: 'paladin-retribution',
   className: 'Paladin',
@@ -15,76 +40,87 @@ export const paladinRetribution: SpecConfig = {
   gapThresholdSec: 3,
 
   trackedCasts: [
-    { name: 'Crusader Strike', higherIsBetter: true },
+    { name: 'Holy Strike', higherIsBetter: true },
     { name: 'Judgement', higherIsBetter: true },
-    { name: 'Seal of Command', higherIsBetter: null },
-    { name: 'Seal of Blood', higherIsBetter: null },
-    { name: 'Seal of the Martyr', higherIsBetter: null },
-    { name: 'Seal of the Crusader', higherIsBetter: null },
-    { name: 'Exorcism', higherIsBetter: null },
     { name: 'Consecration', higherIsBetter: null },
     { name: 'Hammer of Wrath', higherIsBetter: null },
+    { name: 'Holy Shock', higherIsBetter: null },
+    { name: 'Exorcism', higherIsBetter: null },
+    { name: 'Seal of Command', higherIsBetter: null },
+    { name: 'Seal of Righteousness', higherIsBetter: null },
+    { name: 'Seal of Fury', higherIsBetter: null },
   ],
-  efficiency: [
-    { name: 'Crusader Strike', cooldownSec: 6 },
-    // Improved Judgement: 1 s per point (8 s with both).
-    { name: 'Judgement', cooldownSec: 10, talents: [{ name: 'Improved Judgement', secPerPoint: 1 }] },
-  ],
-  // Seal of Command's procs are logged as casts too; only the seal itself counts.
-  castIds: { 'Seal of Command': 20375 },
-  // The sim twists Seal of Blood for everyone; the Alliance version's damage is the same.
-  outcomeAliases: { 'Seal of the Martyr': 'Seal of Blood', 'Judgement of the Martyr': 'Judgement of Blood' },
+  efficiency: [],
+  // Seal of Command logs a cast for each proc (20424) as well as the seal's own (20920).
+  castIds: { 'Seal of Command': 20920 },
   gcdAbilities: [
-    'Crusader Strike',
+    'Holy Strike',
+    'Consecration',
+    'Hammer of Wrath',
+    'Holy Shock',
+    'Exorcism',
+    'Holy Wrath',
     'Seal of Command',
-    'Seal of Blood',
-    'Seal of the Martyr',
+    'Seal of Righteousness',
+    'Seal of Fury',
     'Seal of the Crusader',
     'Seal of Wisdom',
     'Seal of Light',
-    'Exorcism',
-    'Consecration',
-    'Hammer of Wrath',
-    'Blessing of Might',
-    'Blessing of Kings',
-    'Greater Blessing of Might',
-    'Greater Blessing of Kings',
+    'Seal of Justice',
+    'Hammer of Justice',
   ],
   gcdSec: 1.5,
-  cooldowns: ['Avenging Wrath', 'Blood Fury', 'Berserking', 'Arcane Torrent', 'Haste', 'Insane Strength', 'Dire Drunkard'],
-  castLabels: { 'Dire Drunkard': 'Empty Mug of Direbrew', Haste: 'Haste Potion', 'Insane Strength': 'Insane Strength Potion' },
-  uptimes: ['Avenging Wrath', 'Vengeance', 'Bloodlust', 'Drums of Battle'],
-  debuffUptimes: ['Judgement of the Crusader'],
-  expectedAbilities: [],
-  // Special attacks miss 8% against a level 73 boss in WoWSims; Precision adds 1% per point.
-  hit: { stat: 'hitMelee', perPct: 15.77, capPct: 8, talents: [{ name: 'Precision', pctPerPoint: 1 }] },
-  expertise: { talents: [{ name: 'Combat Expertise', perPoint: 1 }] },
-
+  cooldowns: ['Divine Favor', ...MELEE_RACIALS, 'Restore Mana', ...MELEE_TRINKETS],
+  castLabels: { 'Restore Mana': 'Mana Potion' },
+  // Vengeance's buff is "Conviction" in some logs (the same spell, 20050). Seals and the judgement on the boss aren't
+  // compared: which seal a paladin keeps up is the build's (Holy Shock or Unsealed Wrath), which judgement the raid's.
+  uptimes: ['Vengeance', 'Conviction'],
+  expectedAbilities: ['Hammer of Wrath'],
+  // Hit rating from the gear, 10 per 1%; the cap follows the weapon's skill. Precision adds 1% per rank (20189).
+  hit: { stat: 'gear', perPct: 10, capPct: 8, weaponSkill: true, talents: [{ name: 'Precision', pctPerPoint: 1 }] },
+  // The sim's builds, only when the log has no talent tree.
   talentPresets: [
-    { name: 'Retribution', talents: '5-053201-0523005120033125331051' },
-    { name: 'Retribution (no Precision)', talents: '5-0532-0523005130033125331051' },
+    { name: 'Unsealed Wrath', talents: '050050002-503-05233011201301351' },
+    { name: 'Holy Shock', talents: '05025210221001--0523330110130035' },
   ],
 
   sim: {
     specField: 'retributionPaladin',
     specOptions: () => ({ options: { classOptions: {} } }),
-    aplFile: 'paladin-retribution.apl.json',
-    aplVariables: (_gear, { used, ownAuras }) => ({
-      'Use Exorcism': { const: { val: String(used.includes('Exorcism')) } },
-      'Use Consecrate': { const: { val: String(used.includes('Consecration')) } },
-      'Prepull Seal Of the Crusader': { const: { val: String(ownAuras.includes('Judgement of the Crusader')) } },
-    }),
-    // The sim puts up its own Sanctity Aura. Judgement of the Crusader stays as the log had it: the
-    // sim only judges it before the pull, while many Rets keep it up all fight.
-    selfProvided: ['Sanctity Aura'],
-    timedCooldowns: [{ spellId: 31884, name: 'Avenging Wrath' }],
+    // Holy Shock's rotation with the talent; Unsealed Wrath twisting Seal of Fury if the player cast it; else the
+    // default one, which twists Seal of Command and Seal of Righteousness under Unsealed Wrath.
+    aplFile: (raw) =>
+      talentRank('Paladin', raw.fight.talents, 'Holy Shock') > 0
+        ? 'paladin-retribution-holy-shock.apl.json'
+        : talentRank('Paladin', raw.fight.talents, 'Unsealed Wrath') > 0 && raw.fight.casts.some((c) => c.name === 'Seal of Fury')
+          ? 'paladin-retribution-uw-sof.apl.json'
+          : 'paladin-retribution.apl.json',
+    // The seal they kept up without Unsealed Wrath (the rotation ignores this with it) and whether they judged a seal
+    // for the raid.
+    aplVariables: (_gear, player) => {
+      const command = player.used.includes('Seal of Command');
+      const righteousness = player.used.includes('Seal of Righteousness');
+      return {
+        'Has assigned judgement': on(!!assignedJudgement(player)),
+        'Use Seal of Command': on(command || !righteousness),
+        'Use Seal of Righteousness': on(righteousness || !command),
+      };
+    },
+    aplGroupCasts: (player) => {
+      const aura = Object.keys(AURAS).find((a) => player.ownAuras.includes(a));
+      return {
+        'Activate assigned aura': aura ? AURAS[aura] : null,
+        'Cast assigned judgement': assignedJudgement(player)?.spell ?? null,
+      };
+    },
+    // The sim's rotation judges and keeps the aura up itself.
+    selfProvided: [...JUDGEMENTS.map((j) => j.debuff), ...Object.keys(AURAS)],
     notes: [
-      'Talents come from the armory when the spec there matches the log; otherwise the standard Retribution build.',
-      'The rotation is the WoWSims Retribution APL: Seal of Command twisted into Seal of Blood (Seal of the Martyr for the Alliance) around Crusader Strike and Judgement. Exorcism and Consecration are used only if you used them. Judgement of the Crusader is on the boss as long as it was in the log.',
-      'Avenging Wrath is used when you used it in the log.',
+      'Talents come from the log; the rotation is WoWSims Forever’s Retribution APL: Holy Strike, Judgement, Consecration, Hammer of Wrath and Exorcism, twisting Seal of Command and Seal of Righteousness under Unsealed Wrath (Holy Shock’s rotation with that talent).',
+      'The seal you judged for the raid (Crusader, Wisdom or Light) and your aura come from the log.',
     ],
-    knockOn: 'Vengeance',
+    knockOn: 'Seal of Command procs, Echo stacks and Vengeance',
     distanceFromTarget: 5,
-    defaultRace: { horde: 'RaceBloodElf', alliance: 'RaceHuman' },
+    defaultRace: { horde: 'RaceUndead', alliance: 'RaceHuman' },
   },
 };

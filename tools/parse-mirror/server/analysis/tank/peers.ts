@@ -39,7 +39,7 @@ interface Candidate {
 const roleOf = (share: number): TankRole => (share >= 0.4 ? 'main' : 'off');
 
 /** Tanks of a spec in one raid, from its melee-taken table. */
-async function tanksIn(client: WclReader, raid: Raid, spec: TankSpec): Promise<Candidate[]> {
+async function tanksIn(client: WclReader, raid: Raid, spec: TankSpec, encounterId: number): Promise<Candidate[]> {
   const start = raid.startTime - raid.reportStart;
   const t = await client.table<{ entries: (ActorTableEntry & { sources?: { name: string; total: number; type: string }[] })[] }>('damage-taken', raid.reportID, {
     start,
@@ -48,7 +48,7 @@ async function tanksIn(client: WclReader, raid: Raid, spec: TankSpec): Promise<C
   });
   return t.entries
     .filter((e) => tankSpecFor(e.icon)?.label === spec.label)
-    .map((e) => ({ name: e.name, raid, swingShare: bossMeleeShare(t.entries, e.id) }))
+    .map((e) => ({ name: e.name, raid, swingShare: bossMeleeShare(t.entries, e.id, encounterId) }))
     .filter((c) => c.swingShare > 0.05);
 }
 
@@ -108,7 +108,7 @@ export async function findTankPeers(
         .filter((r) => !found.has(keyOf(r)))
         .slice(0, MAX_RAIDS - raidsChecked);
       raidsChecked += batch.length;
-      await Promise.all(batch.map(async (r) => found.set(keyOf(r), await tanksIn(client, r, q.spec).catch(unlessOutage([])))));
+      await Promise.all(batch.map(async (r) => found.set(keyOf(r), await tanksIn(client, r, q.spec, q.encounterId).catch(unlessOutage([])))));
     }
     const pool = poolOf().filter(fits);
     // Closest share of the boss first (a 90% main tank compares best with another one).

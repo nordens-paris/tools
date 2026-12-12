@@ -1,15 +1,15 @@
 // Turns the raw comparison into a short, ranked list of things to look at.
 import { CONSUME_CATEGORIES, type AnalysisResult, type ComparisonGroup, type Finding, type PlayerFight } from '../../shared/types.ts';
-import { ENCHANT_SLOTS, enchantable } from '../data/db.ts';
+import { ENCHANT_SLOTS, enchantable, itemInfo } from '../data/db.ts';
 import { talentPoints } from '../data/talents.ts';
 import { castLabel, type SpecConfig } from '../specs/types.ts';
+import { RACIALS } from './collect.ts';
 import { isShared } from './gaps.ts';
 import { median, mostCommon as mostCommonBy } from './stats.ts';
 
+// Raid buffs a player can miss: in WoW Forever they reach the whole raid, but only when someone brings them and the
+// player stays in range.
 const PERSONAL_RAID_BUFFS = [
-  'Bloodlust',
-  'Ferocious Inspiration',
-  'Unleashed Rage',
   'Leader of the Pack',
   'Trueshot Aura',
   'Greater Blessing of Kings',
@@ -18,12 +18,18 @@ const PERSONAL_RAID_BUFFS = [
   'Grace of Air',
   'Strength of Earth',
   'Moonkin Aura',
-  'Totem of Wrath',
-  'Wrath of Air Totem',
 ];
 
-// Uptimes that come from other players, so a lower one is context rather than a mistake.
-const RAID_PROVIDED = ['Bloodlust', 'Drums of Battle', 'Power Infusion', 'Ferocious Inspiration', 'Battle Shout', 'Innervate'];
+// Uptimes that come from other players (and world buffs), so a lower one is context rather than a mistake.
+const RAID_PROVIDED = [
+  'Power Infusion',
+  'Battle Shout',
+  'Innervate',
+  'Rallying Cry of the Dragonslayer',
+  "Warchief's Blessing",
+  'Songflower Serenade',
+  'Spirit of Zandalar',
+];
 
 // Cooldowns whose absence costs the most.
 const MAJOR_COOLDOWNS = ['Death Wish', 'Recklessness', 'Arcane Power'];
@@ -31,21 +37,58 @@ const MAJOR_COOLDOWNS = ['Death Wish', 'Recklessness', 'Arcane Power'];
  * Trinket on-use cooldowns (as shown) and the trinket. Without the trinket equipped, a top player's
  * use isn't a cooldown you skipped but a gear difference.
  */
-const TRINKET_COOLDOWNS: Record<string, { item: string; ids: number[] }> = {
-  'Blessing of the Silver Crescent': { item: 'Icon of the Silver Crescent', ids: [29370] },
-  'Dark Iron Smoking Pipe': { item: 'Dark Iron Smoking Pipe', ids: [281735] },
-  'Empty Mug of Direbrew': { item: 'Empty Mug of Direbrew', ids: [281739] },
-};
+const TRINKET_COOLDOWNS: Record<string, { item: string; ids: number[] }> = Object.fromEntries(
+  (
+    [
+      ['Kiss of the Spider', 22954],
+      ['Earthstrike', 21180],
+      ['Jom Gabbar', 23570],
+      ['Badge of the Swarmguard', 21670],
+      ['Diamond Flask', 20130],
+      ["Slayer's Crest", 23041],
+      ['Zandalarian Hero Medallion', 19949],
+      ["Blackhand's Breadth", 13965],
+    ] as const
+  ).map(([name, id]) => [name, { item: name, ids: [id] }]),
+);
 
 // Rage generators whose timing is about rage, not burst windows.
 const RAGE_TOOLS = ['Bloodrage', 'Berserker Rage'];
 
 const fmt = (n: number, digits = 1) => n.toFixed(digits);
+/** Consume categories as a finding names them ("No main-hand stone or oil"). */
+const CONSUME_NOUN: Partial<Record<string, string>> = {
+  'Weapon (MH)': 'main-hand stone or oil',
+  'Weapon (OH)': 'off-hand stone or oil',
+  'Poison (MH)': 'main-hand poison',
+  'Poison (OH)': 'off-hand poison',
+};
+/** A weapon in the off hand (not a shield or a held-in-off-hand item): the only off hand a stone or oil goes on. */
+const offHandWeapon = (p: PlayerFight) => {
+  const oh = itemInfo(p.gear.find((g) => g.slot === 'Off Hand')?.id ?? 0);
+  return !!oh && oh.t === 13 && oh.w !== 5 && oh.w !== 7;
+};
 const fmtClock = (sec: number) => {
   const s = Math.round(sec);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 const share = (top: PlayerFight[], pred: (p: PlayerFight) => boolean) => top.filter(pred).length;
+
+/** A warlock's Demonic Sacrifice that wasn't up, from their DoT ticks (see demonicSacrificeOf in specs/warlock.ts). */
+function sacrificeFindings(you: PlayerFight): Finding[] {
+  const sac = you.demonicSacrifice;
+  if (sac?.state !== 'missing') return [];
+  return [
+    {
+      severity: 'high',
+      area: 'Buffs',
+      title: 'No Demonic Sacrifice',
+      detail:
+        `Your DoTs ticked ${fmt(100 - (sac.tickPct ?? 87), 0)}% lower than on your other boss fights in this log with the same consumables, as without ${sac.buff} (your ${sac.demon} sacrificed, 15% more ${sac.demon === 'Imp' ? 'shadow' : 'fire'} damage). ` +
+        `WoW Forever's log doesn't show the sacrifice itself, so this is read from your damage. The Sim tab's "With Demonic Sacrifice" shows what it's worth.`,
+    },
+  ];
+}
 
 export function buildFindings(
   spec: SpecConfig,
@@ -58,7 +101,8 @@ export function buildFindings(
   // "top players" or "players a step ahead", with a capital for the start of a sentence.
   const G = group.players;
   const Gc = G[0].toUpperCase() + G.slice(1);
-  if (!top.length) return findings;
+  if (!top.length) return [...sacrificeFindings(you), ...absoluteFindings(you, spec.caster)];
+  findings.push(...sacrificeFindings(you));
   const n = top.length;
   const most = (count: number) => count >= Math.ceil(n * 0.6);
 
@@ -68,7 +112,7 @@ export function buildFindings(
       findings.push({
         severity: m.you < m.median - 20 ? 'high' : 'medium',
         area: 'Rotation',
-        title: `Low ${m.label.toLowerCase()}`,
+        title: `Low ${m.label}`,
         detail: `You used ${fmt(m.you, 0)}% of possible casts; the median for the ${G} is ${fmt(m.median, 0)}%. Every missed cast of a core ability is lost damage, so this is usually the biggest lever.`,
       });
     }
@@ -166,8 +210,6 @@ export function buildFindings(
     });
   }
   for (const m of metrics.uptimes) {
-    // No drums at all is reported once, as a missing consumable.
-    if (m.label.startsWith('Drums') && m.you === 0) continue;
     // A debuff with a cast efficiency of its own (Curse of Doom) was cast every time it could be:
     // the uptime share is then down to the kill length (a second Doom only lands on a 120 s+ kill).
     const eff = metrics.efficiency.find((e) => e.key === `eff:${m.key.replace(/^debuff:/, '')}`);
@@ -190,6 +232,8 @@ export function buildFindings(
     const yours = you.cooldowns.find((c) => c.name === name);
     const topUses = top.map((p) => p.cooldowns.find((c) => c.name === name)).filter(Boolean);
     if (!topUses.length) continue;
+    // Another race's racial (a Gnome's Eureka! for a Night Elf) isn't yours to use.
+    if (RACIALS[name] && RACIALS[name] !== `Race${you.race.replace(/ \(guess\)$/, '').replace(/\s+/g, '')}`) continue;
     const trinket = TRINKET_COOLDOWNS[name];
     if (!yours && trinket && !you.gear.some((g) => trinket.ids.includes(g.id))) {
       const wearers = top.filter((p) => p.gear.some((g) => trinket.ids.includes(g.id))).length;
@@ -227,36 +271,23 @@ export function buildFindings(
       severity: early.length >= 2 ? 'medium' : 'low',
       area: 'Cooldowns',
       title: `Cooldowns used earlier than ${G}`,
-      detail: `${early.join(', ')}. ${Gc} hold their cooldowns and stack them together (often with Bloodlust and a potion) instead of using them early in the pull.`,
+      detail: `${early.join(', ')}. ${Gc} hold their cooldowns and stack them together (often with a potion and the execute phase) instead of using them early in the pull.`,
     });
   }
 
   // Consumables.
-  // "Other" is a grab bag (alcohol, Flame Cap...), so it's shown in the table but not flagged.
+  // "Other" is a grab bag (alcohol, food buffs that aren't stats...), so it's shown in the table but not flagged.
   for (const cat of CONSUME_CATEGORIES.filter((c) => c !== 'Other')) {
+    // No off-hand stone or oil to miss with a two-hander, a shield or a held-in-off-hand item.
+    if ((cat === 'Weapon (OH)' || cat === 'Poison (OH)') && !offHandWeapon(you)) continue;
     const mine = you.consumes.filter((c) => c.category === cat);
     const topWith = top.filter((p) => p.consumes.some((c) => c.category === cat));
-    // A flask and battle/guardian elixirs don't combine, so either one fills the slot.
-    const hasFlask = you.consumes.some((c) => c.category === 'Flask');
-    const elixirs = you.consumes.filter((c) => c.category === 'Battle Elixir' || c.category === 'Guardian Elixir');
-    if ((cat === 'Battle Elixir' || cat === 'Guardian Elixir') && hasFlask) continue;
-    if (cat === 'Flask' && !hasFlask && elixirs.length >= 2) {
-      if (most(topWith.length)) {
-        findings.push({
-          severity: 'low',
-          area: 'Consumes',
-          title: 'Elixirs instead of a flask',
-          detail: `You used ${elixirs.map((c) => c.name).join(' + ')}; ${topWith.length} of ${n} ${G} used a flask (most common: ${mostCommon(topWith.flatMap((p) => p.consumes.filter((c) => c.category === 'Flask').map((c) => c.name)))}). The consumes what-if on the Sim tab shows what the swap is worth.`,
-        });
-      }
-      continue;
-    }
     if (!mine.length && most(topWith.length)) {
       const popular = mostCommon(topWith.flatMap((p) => p.consumes.filter((c) => c.category === cat).map((c) => c.name)));
       findings.push({
-        severity: ['Flask', 'Potion', 'Weapon (MH)', 'Weapon (OH)'].includes(cat) ? 'high' : 'medium',
+        severity: ['Flask', 'Potion', 'Weapon (MH)', 'Weapon (OH)', 'Poison (MH)', 'Poison (OH)'].includes(cat) ? 'high' : 'medium',
         area: 'Consumes',
-        title: `No ${cat.toLowerCase()}`,
+        title: `No ${CONSUME_NOUN[cat] ?? cat.toLowerCase()}`,
         detail: `${topWith.length} of ${n} ${G} used one (most common: ${popular}).`,
       });
     }
@@ -299,13 +330,16 @@ export function buildFindings(
     });
   }
 
-  // Hit: under the cap costs misses; well over it is rating that could be crit or spell power.
+  // Hit: under the cap costs misses; well over it is rating that could be crit or spell power. Hit is geared for raid
+  // bosses: over a dungeon boss's lower cap but not a raid boss's isn't wasted, so "over" uses the raid boss's cap.
+  const overCap = (hit: NonNullable<PlayerFight['hit']>, whiteCap: number | undefined) =>
+    (whiteCap !== undefined ? whiteCap - hit.capPct : 0) + (hit.raidCapPct ?? hit.capPct);
   if (you.hit) {
     const { pct, capPct } = you.hit;
     const withHit = top.filter((p) => p.hit);
     const capped = withHit.filter((p) => p.hit!.pct >= p.hit!.capPct - 0.5).length;
     // Only dual wielders gain from hit past the cap (Arms has both kinds).
-    const whiteCap = you.gear.some((g) => g.slot === 'Off Hand') ? spec.hit.whiteCapPct : undefined;
+    const whiteCap = you.hit.whiteCapPct ?? (you.gear.some((g) => g.slot === 'Off Hand') ? spec.hit.whiteCapPct : undefined);
     const how = you.hit.extras.length ? ` (${you.hit.fromRating.toFixed(1)}% from rating, ${you.hit.extras.join(', ')})` : '';
     if (pct < capPct - 1) {
       // Under the cap like most of the group is a gearing choice; under it alone is a real gap.
@@ -315,20 +349,21 @@ export function buildFindings(
         area: 'Gear',
         title: `${(capPct - pct).toFixed(1)}% under the hit cap`,
         detail:
-          `You had ${pct.toFixed(1)}% hit${how} against a ${capPct}% cap, so about ${(capPct - pct).toFixed(1)}% of your ${spec.caster ? 'spells' : 'special attacks'} missed that wouldn't have. ` +
+          `You had ${pct.toFixed(1)}% hit${how} against the ${capPct}% cap, so about ${(capPct - pct).toFixed(1)}% of your ${spec.caster ? 'spells' : 'special attacks'} missed that wouldn't have. ` +
           (mostCapped
             ? `${capped} of ${withHit.length} ${G} were at the cap.`
             : `Only ${capped} of ${withHit.length} ${G} were at the cap (median ${median(withHit.map((p) => p.hit!.pct)).toFixed(1)}%), so they mostly chose other stats too.`),
       });
-    } else if (pct > (whiteCap ?? capPct) + 2) {
-      const cap = whiteCap ?? capPct;
+    } else if (pct > overCap(you.hit, whiteCap) + 2) {
+      const specialCap = you.hit.raidCapPct ?? capPct;
+      const cap = overCap(you.hit, whiteCap);
       findings.push({
         severity: 'low',
         area: 'Gear',
         title: `${(pct - cap).toFixed(1)}% over the hit cap`,
         detail: whiteCap
           ? `You had ${pct.toFixed(1)}% hit${how}: past the ${cap}% where dual-wield white hits stop missing, so the rest does nothing; that rating could go into other stats.`
-          : `You had ${pct.toFixed(1)}% hit${how} against a ${capPct}% cap. Hit over the cap does nothing${spec.caster ? '' : ' for special attacks (white hits still use it)'}; that rating could go into other stats.`,
+          : `You had ${pct.toFixed(1)}% hit${how} against the ${specialCap}% cap${you.hit.raidCapPct !== undefined ? ' of a raid boss' : ''}. Hit over the cap does nothing (without dual wield, white hits share the cap); that rating could go into other stats.`,
       });
     }
   }
@@ -344,25 +379,25 @@ export function buildFindings(
       detail:
         (you.powerInfusion ? `You got Power Infusion ${you.powerInfusion.uses}× (about +${Math.round(you.powerInfusion.dps)} DPS). ` : 'You got no Power Infusion. ') +
         (piTop.length ? `${piTop.length} of the ${n} ${G} got it: ${list}. ` : '') +
-        'The "DPS without Power Infusion" row takes it out: 1/6 of the direct damage done under it, minus time it overlapped Bloodlust (they don\'t stack). The sims include it, so execution % is already fair.',
+        'The "DPS without Power Infusion" row takes it out: 1/6 of the direct damage done under it. The sims include it, so execution % is already fair.',
     });
   }
 
-  // Talents. With real builds from the armory, compare talent by talent; otherwise only the split.
-  const armoryTop = top.filter((p) => p.talentSource === 'armory');
-  if (you.talentSource === 'armory' && armoryTop.length >= 3) {
+  // Talents. With full trees from the logs, compare talent by talent; otherwise only the split.
+  const fullTop = top.filter((p) => p.talentSource === 'log');
+  if (you.talentSource === 'log' && fullTop.length >= 3) {
     const mine = talentPoints(spec.className, you.talents);
-    const theirs = armoryTop.map((p) => talentPoints(spec.className, p.talents));
+    const theirs = fullTop.map((p) => talentPoints(spec.className, p.talents));
     const takenBy = (name: string) => theirs.filter((t) => (t.get(name) ?? 0) > 0).length;
-    const missing = [...mine].filter(([name, pts]) => pts === 0 && takenBy(name) >= Math.ceil(armoryTop.length * 0.7)).map(([name]) => name);
-    const unusual = [...mine].filter(([name, pts]) => pts > 0 && takenBy(name) <= Math.floor(armoryTop.length * 0.2)).map(([name]) => name);
+    const missing = [...mine].filter(([name, pts]) => pts === 0 && takenBy(name) >= Math.ceil(fullTop.length * 0.7)).map(([name]) => name);
+    const unusual = [...mine].filter(([name, pts]) => pts > 0 && takenBy(name) <= Math.floor(fullTop.length * 0.2)).map(([name]) => name);
     if (missing.length || unusual.length) {
       findings.push({
         severity: missing.length ? 'medium' : 'low',
         area: 'Talents',
         title: missing.length ? `Talents most ${G} take` : `Talents ${G} skip`,
         detail: [
-          missing.length ? `Most of the ${armoryTop.length} ${G} with armory data take ${missing.join(', ')}, which you don't.` : '',
+          missing.length ? `Most of the ${fullTop.length} ${G} with talents in the log take ${missing.join(', ')}, which you don't.` : '',
           unusual.length ? `You take ${unusual.join(', ')}, which few of them do.` : '',
         ]
           .filter(Boolean)
@@ -373,12 +408,12 @@ export function buildFindings(
   const splits = top.map((p) => p.talentSplit.join('/'));
   const commonSplit = mostCommon(splits);
   const yourSplit = you.talentSplit.join('/');
-  if (you.talentSource !== 'armory' && yourSplit !== '0/0/0' && commonSplit && yourSplit !== commonSplit && !splits.includes(yourSplit)) {
+  if (you.talentSource !== 'log' && yourSplit !== '0/0/0' && commonSplit && yourSplit !== commonSplit && !splits.includes(yourSplit)) {
     findings.push({
       severity: 'low',
       area: 'Talents',
       title: 'Different talent split',
-      detail: `You run ${yourSplit}; the most common split among the ${G} is ${commonSplit}. Your armory talents weren't found, so only the split can be compared.`,
+      detail: `You run ${yourSplit}; the most common split among the ${G} is ${commonSplit}. The log has no talent tree for you, so only the split can be compared.`,
     });
   }
 
@@ -389,18 +424,19 @@ export function buildFindings(
       severity: 'info',
       area: 'Fight',
       title: `Longer kill than the ${G}`,
-      detail: `Your kill took ${fmt(you.durationSec, 0)}s vs a median of ${fmt(dur.median, 0)}s. Short kills inflate DPS because cooldowns, potions and Bloodlust cover a bigger share of the fight, so part of the gap is not about your play. The Sim tab's "Kill time" part shows how much.`,
+      detail: `Your kill took ${fmt(you.durationSec, 0)}s vs a median of ${fmt(dur.median, 0)}s. Short kills inflate DPS because cooldowns, potions and on-use trinkets cover a bigger share of the fight, so part of the gap is not about your play. The Sim tab's "Kill time" part shows how much.`,
     });
   }
+  // Only buffs seen in the log: assumed shaman totems are a guess on both sides.
   const missingBuffs = PERSONAL_RAID_BUFFS.filter(
-    (b) => !you.buffs.some((x) => x.name === b) && most(share(top, (p) => p.buffs.some((x) => x.name === b))),
+    (b) => !you.buffs.some((x) => x.name === b) && most(share(top, (p) => p.buffs.some((x) => x.name === b && !x.assumed))),
   );
   if (missingBuffs.length) {
     findings.push({
       severity: 'info',
       area: 'Buffs',
       title: `Raid buffs the ${G} had`,
-      detail: `Most ${G} had ${missingBuffs.join(', ')}, which you didn't. That's raid/group setup rather than your own play.`,
+      detail: `${n > 1 ? `Most ${G}` : (top[0]?.name ?? G)} had ${missingBuffs.join(', ')}, which you didn't. That's the raid's setup, or you out of an aura's range, rather than your own play.`,
     });
   }
 
@@ -409,3 +445,29 @@ export function buildFindings(
 }
 
 const mostCommon = (values: string[]) => mostCommonBy(values) ?? '';
+
+// Baseline mode: nobody to compare with, so only checks with a fixed answer. Fixed bars for cast efficiency or
+// GCD usage would mislead (a warrior is rage-bound: the sim of the same gear doesn't reach them either); the
+// sim's own casts per ability (Play by ability) cover the rotation once the sims are back.
+function absoluteFindings(you: PlayerFight, caster: boolean): Finding[] {
+  const findings: Finding[] = [];
+  if (you.hit && you.hit.pct < you.hit.capPct - 1) {
+    findings.push({
+      severity: you.hit.pct < you.hit.capPct - 3 ? 'medium' : 'info',
+      area: 'Gear',
+      title: 'Below the hit cap',
+      detail: `Your ${caster ? 'spells' : 'special attacks'} miss ${fmt(you.hit.capPct - you.hit.pct)}% of the time against this boss (hit ${fmt(you.hit.pct)}% of ${fmt(you.hit.capPct)}%). Hit is usually the best stat until the cap.`,
+    });
+  }
+  const has = (category: string) => you.consumes.some((c) => c.category === category);
+  const missing = (['Flask', 'Elixir', 'Food'] as const).filter((c) => !has(c));
+  if (missing.length) {
+    findings.push({
+      severity: 'info',
+      area: 'Consumes',
+      title: `No ${missing.map((c) => c.toLowerCase()).join(', ')}`,
+      detail: `None seen on this fight. In WoW Forever a flask and elixirs stack, with food and jujus on top; the sim's consume scenarios show what they're worth once there's a group to copy from.`,
+    });
+  }
+  return findings;
+}

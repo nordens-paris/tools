@@ -1,9 +1,14 @@
+// WoW Forever's Feral cat. Forever adds Shifting Power (energy back), Primal Bite and Predatory Discipline (Ferocious
+// Bite with Rip up); Shred, Rake, Rip and Bite are the rest. WoWSims Forever's one cat rotation
+// (ui/specs/druid/feralcat/apls/adaptive.apl.siml, compiled to druid-feral.apl.json) adapts to the talents itself.
+// Warcraft Logs gives bears the same "Druid-Feral" icon: one in bear form most of the fight gets the tank page
+// (server/index.ts roleOf, tanks.ts).
+import { MELEE_RACIALS, MELEE_TRINKETS } from './melee.ts';
 import type { SpecConfig } from './types.ts';
 
-// Top Feral cats in Anniversary powershift (Cat Form 11-13 times a minute) and Shred, with Rip and
-// Ferocious Bite; Mangle usually comes from a bear. WoWSims' cat APL powershifts the same way and
-// only casts Mangle or Faerie Fire when the boss doesn't have them, so the player's own are left
-// out of the raid environment. Leader of the Pack is set by the sim's druid itself.
+const FAERIE_FIRE = 9907;
+const INNERVATE = 29166;
+
 export const druidFeral: SpecConfig = {
   key: 'druid-feral',
   className: 'Druid',
@@ -15,40 +20,63 @@ export const druidFeral: SpecConfig = {
 
   trackedCasts: [
     { name: 'Shred', higherIsBetter: true },
-    { name: 'Mangle (Cat)', higherIsBetter: null },
     { name: 'Rip', higherIsBetter: null },
-    { name: 'Ferocious Bite', higherIsBetter: null },
-    { name: 'Cat Form', higherIsBetter: null },
     { name: 'Rake', higherIsBetter: null },
-    { name: 'Faerie Fire (Feral)', higherIsBetter: null },
+    { name: 'Ferocious Bite', higherIsBetter: null },
+    { name: 'Claw', higherIsBetter: null },
+    { name: 'Shifting Power', higherIsBetter: true },
+    { name: 'Faerie Fire', higherIsBetter: null },
   ],
   efficiency: [],
-  gcdAbilities: ['Shred', 'Mangle (Cat)', 'Rip', 'Ferocious Bite', 'Rake', 'Faerie Fire (Feral)', 'Cat Form', "Tiger's Fury"],
+  gcdAbilities: [
+    'Shred',
+    'Claw',
+    'Rake',
+    'Rip',
+    'Ferocious Bite',
+    'Ravage',
+    'Pounce',
+    'Shifting Power',
+    'Faerie Fire',
+    'Faerie Fire (Feral)',
+    'Cat Form',
+    'Innervate',
+    'Cower',
+  ],
   gcdSec: 1,
-  cooldowns: ['Haste', 'Insane Strength', 'Blood Fury', 'Berserking', 'Innervate', 'Dire Drunkard'],
-  castLabels: { 'Dire Drunkard': 'Empty Mug of Direbrew', Haste: 'Haste Potion', 'Insane Strength': 'Insane Strength Potion' },
-  uptimes: ['Clearcasting', 'Bloodlust', 'Drums of Battle'],
-  debuffUptimes: ['Rip', 'Mangle (Cat)'],
+  cooldowns: ['Innervate', ...MELEE_RACIALS, 'Restore Energy', 'Restore Mana', ...MELEE_TRINKETS],
+  castLabels: { 'Restore Energy': 'Thistle Tea', 'Restore Mana': 'Mana Potion' },
+  // Not Cat Form: a form taken before the pull is in neither the buff table nor combatant info in WoW Forever logs,
+  // so its uptime would read 0% for most players.
+  uptimes: [],
+  debuffUptimes: ['Rip', 'Rake', 'Faerie Fire'],
   expectedAbilities: [],
-  // Special attacks miss 8% against a level 73 boss in WoWSims; no feral talent adds hit.
-  hit: { stat: 'hitMelee', perPct: 15.77, capPct: 8, talents: [] },
-  expertise: { talents: [] },
-
+  // Hit rating from the gear, 10 per 1%, against the 8% cap at 300 skill: a cat's skill comes from its level, not the
+  // weapon, so weapon skill on the gear or a racial doesn't count. Nature's Reach (Balance) adds 2% per rank.
+  hit: { stat: 'gear', perPct: 10, capPct: 8, talents: [{ name: "Nature's Reach", pctPerPoint: 2 }] },
+  // The sim's presets, only when the log has no talent tree.
   talentPresets: [
-    { name: 'Cat', talents: '-503032132322105301251-05503301' },
-    { name: 'Cat (Furor)', talents: '-553002132322105301051-05503301' },
+    { name: 'Cat', talents: '050021-53200032123012125001-055' },
+    { name: 'Hybrid', talents: '050012-50230302123110125011-055' },
   ],
 
   sim: {
     specField: 'feralCatDruid',
-    specOptions: () => ({ options: { classOptions: {}, cannotShredTarget: false } }),
+    // As the sim's presets: Rend and Tear and the rotation treat the boss as bleeding (it nearly always is in a raid).
+    specOptions: () => ({ options: { classOptions: {}, assumeBleedActive: true } }),
     aplFile: 'druid-feral.apl.json',
-    selfProvided: ['Leader of the Pack', 'Mangle (Cat)', 'Faerie Fire (Feral)'],
-    notes: [
-      'Talents come from the armory when the spec there matches the log; otherwise the standard cat build.',
-      'The rotation is the WoWSims cat APL with powershifting. It casts Mangle and Faerie Fire itself only when the boss doesn’t have them from someone else.',
+    // The rotation keeps Faerie Fire up only if the player did (another druid or a priest may have had it).
+    // Innervate only if they put it on themselves; their own is then left out of the raid buffs.
+    onlyIfCast: [
+      { spellId: FAERIE_FIRE, name: 'Faerie Fire' },
+      { spellId: INNERVATE, name: 'Innervate', onSelf: true },
     ],
-    knockOn: 'combo points, Omen of Clarity',
+    selfProvided: ['Faerie Fire', 'Innervate'],
+    notes: [
+      'Talents come from the log; the rotation is WoWSims Forever’s adaptive cat APL: Shred (or Claw), Rake, Rip, Ferocious Bite with Predatory Discipline, and Shifting Power for energy, opening from Prowl.',
+      'Faerie Fire is kept up only if you cast it in the log. Thistle Tea and mana potions are used when the rotation runs low, and Innervate if you cast it on yourself.',
+    ],
+    knockOn: 'combo points, Clearcasting and energy',
     distanceFromTarget: 5,
     defaultRace: { horde: 'RaceTauren', alliance: 'RaceNightElf' },
   },

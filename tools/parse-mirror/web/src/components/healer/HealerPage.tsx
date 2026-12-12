@@ -16,6 +16,7 @@ const MATCH: Record<HealerAnalysis['group']['match'], { label: string; pill: str
   close: { label: 'Close match', pill: 'ok' },
   loose: { label: 'Looser match', pill: 'acc' },
   assignment: { label: 'Closest assignment', pill: 'warn' },
+  raid: { label: 'Your own kill', pill: 'warn' },
   none: { label: 'No peers found', pill: 'bad' },
 };
 
@@ -94,7 +95,7 @@ function HealerKpis({ analysis: a }: { analysis: HealerAnalysis }) {
           label="HPS"
           hint="Depends on how many healers your raid brings and how much damage it takes, so it isn't judged."
           value={fmt(hps.you ?? 0)}
-          sub={`Peer median ${fmt(hps.median ?? 0)} · not judged`}
+          sub={`Peer median ${hps.median ? fmt(hps.median) : '–'} · not judged`}
         />
       )}
     </section>
@@ -216,7 +217,7 @@ export function HealerPage({
           <HealerScorePanel analysis={a} />
           <HealerFixFirst analysis={a} onTab={onTab} />
           <div className="grid-2">
-            <Findings findings={a.findings.map((f) => ({ ...f, area: f.tab }))} warnings={a.warnings} />
+            <Findings findings={a.findings.map((f) => ({ ...f, area: f.tab }))} warnings={a.warnings} alone={!a.peers.length} />
             <PeerMatch analysis={a} onTab={onTab} />
           </div>
           <RowTable title="Compared with peers" subtitle="Things in your hands, whatever the raid around you." rows={a.judged} peers={a.peers} />

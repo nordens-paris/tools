@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { gapNoise, gapParts, simScale, type GapPart } from '../../../shared/dpsGap.ts';
+import { gapNoise, gapParts, groupRows, simScale, type GapPart } from '../../../shared/dpsGap.ts';
 import type { SimPlayerResult } from '../../../shared/types.ts';
 import { downloadCsv } from '../csv.ts';
 import { fmt, fmtSigned, fmtTime } from '../format.ts';
@@ -65,7 +65,7 @@ const MEANING: Record<string, [string, string]> = {
 
 const PARTS = [
   { key: 'gear', label: 'Gear & buffs', cls: 'gear', hint: 'What the sim says their gear, talents, consumes and raid buffs (Power Infusion included) are worth over yours, on your kill time.' },
-  { key: 'kill', label: 'Kill time', cls: 'kill', hint: 'How much their kill length (and, for warriors, how much of it was the execute phase) changes the sim’s number. On a short kill, cooldowns, trinkets and Bloodlust cover more of the fight, so DPS is higher.' },
+  { key: 'kill', label: 'Kill time', cls: 'kill', hint: 'How much their kill length (and, for warriors, how much of it was the execute phase) changes the sim’s number. On a short kill, cooldowns, trinkets and potions cover more of the fight, so DPS is higher.' },
   { key: 'play', label: 'Play', cls: 'play', hint: 'How much more of their setup’s simmed DPS they turned into real DPS than you did, with luck taken out.' },
   { key: 'luck', label: 'Luck', cls: 'luck', hint: 'Their crits, hits, resists and procs compared with average, minus yours.' },
 ] as const;
@@ -75,7 +75,7 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
   const G = useGroup();
   // Clicking a tile highlights that part in the bars.
   const [focus, setFocus] = useState<PartKey | undefined>();
-  const others = rows.filter((e) => e.rank);
+  const others = groupRows(rows);
   const k = simScale(rows);
   const noise = useMemo(() => gapNoise(rows, you), [rows, you]);
   const split = others.map((e) => ({ e, p: gapParts(e, you, k) }));
@@ -94,12 +94,20 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
 
   return (
     <>
+      {rows.some((e) => e.synthetic) ? (
+        <p className="sub">
+          How much more DPS the sim of your own setup did than you ({fmt(you.actualDps)} DPS on the boss), split into play and luck: with no one to compare with
+          yet, gear, buffs and kill time are the same on both sides. The sim isn’t scaled, so a sim that reads high or low shows up as play. The ± on each tile is a
+          95% range from the sims’ own noise and the luck estimates.
+        </p>
+      ) : (
       <p className="sub">
         How much more DPS each of {G.noun} did than you ({fmt(you.actualDps)} DPS on the boss), split into four parts that add up to the real difference.
         Kill time is taken out on its own: each player is simmed on their kill time and on yours.
-        Sim numbers are scaled to the {fmt(k * 100)}% of simmed DPS the median player in {G.noun} turned into real DPS without luck, so a sim that reads high or low for everyone
+        Sim numbers are scaled to the {fmt(k * 100)}% of simmed DPS the median of {G.noun} turned into real DPS without luck, so a sim that reads high or low for everyone
         doesn’t count as play. The ± on each tile is a 95% range from what is measured with noise: the sims’ own noise and the luck estimates. A greyed-out tile is within it.
       </p>
+      )}
       <div className="gap-tiles">
         {PARTS.map((part) => {
           const v = avg(part.key);
@@ -178,6 +186,7 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
           );
         })}
       </div>
+      <PartialNote rows={rows} />
       <p className="muted small">
         Bars right of “You” are reasons they did more, bars left are reasons they did less (a green bar on the left means you played your setup better than they did theirs); the thin vertical line is the real difference.
         Click a tile to pick out one part. Your kill: {you.durationSec ? fmtTime(you.durationSec) : '–'}.
@@ -186,8 +195,22 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
   );
 }
 
-function ExecutionView({ rows }: { rows: SimPlayerResult[] }) {
+/** Players left out because WoWSims doesn't have a weapon of theirs (or several items) yet. */
+function PartialNote({ rows }: { rows: SimPlayerResult[] }) {
+  const left = rows.filter((e) => e.rank && e.partialSim);
+  if (!left.length) return null;
+  return (
+    <p className="muted small">
+      Left out, since WoWSims doesn’t have some of their gear yet, so their sim can’t be compared:{' '}
+      {left.map((e) => `#${e.rank} ${e.name} (${e.unsimmed?.join(', ') ?? 'gear'})`).join('; ')}.
+    </p>
+  );
+}
+
+function ExecutionView({ rows: all }: { rows: SimPlayerResult[] }) {
   const G = useGroup();
+  // Your row stays even when your sim misses gear (the warnings say so); others missing a weapon can't be placed.
+  const rows = all.filter((e) => !e.rank || !e.partialSim);
   const values = rows.flatMap((e) => [e.relativePct, e.luckAdjustedPct, 100]);
   // Round the axis out to whole 5% steps around everyone.
   const lo = Math.floor((Math.min(...values) - 2) / 5) * 5;
@@ -240,6 +263,7 @@ function ExecutionView({ rows }: { rows: SimPlayerResult[] }) {
           );
         })}
       </div>
+      <PartialNote rows={all} />
     </>
   );
 }

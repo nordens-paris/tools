@@ -28,11 +28,12 @@ function consumeState(b: RaidBoss, dps: boolean): { missing: string[]; half: boo
 }
 
 // Titles dropped in the narrow tables ("High Warlord Naj'entus" -> "Naj'entus").
-const BOSS_PREFIX = /^(High Warlord|The|Mother|Lady|Fathom-Lord|High Astromancer|Gurtogg|Teron) /;
+// Long names only: "The Beast" stays whole.
+const BOSS_PREFIX = /^(High Warlord|Mother|Lady|Fathom-Lord|High Astromancer|Gurtogg|Teron|Warchief|Pyroguard) /;
 
 const date = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
-/** Every boss kill of one player in a report, with their consumes, gear, party and raid next to them. */
+/** Every boss kill of one player in a report, with their consumes, gear, raid buffs and raid next to them. */
 interface Props {
   raid: RaidSummary;
   onOpen: (fight: number) => void;
@@ -55,10 +56,13 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
   const prepared = bosses.filter((b) => b.consumes && !consumeState(b, false).missing.length).length;
   const withInfo = bosses.filter((b) => b.consumes).length;
   const potions = bosses.filter((b) => b.potions.length).length;
-  // The weakest kill relative to the top 10 is the best place to start.
-  const weakest = bosses.filter((b) => b.topMedianDps).sort((a, b) => a.dps / a.topMedianDps! - b.dps / b.topMedianDps!)[0];
+  // The weakest kill relative to the top 10 is the best place to start; a kill you died early on says little.
+  const diedEarly = (b: RaidBoss) => b.diedAtSec !== undefined && b.diedAtSec < b.durationSec - 10;
+  const weakest = bosses.filter((b) => b.topMedianDps && !diedEarly(b)).sort((a, b) => a.dps / a.topMedianDps! - b.dps / b.topMedianDps!)[0];
   const debuffCols = bosses[0]?.debuffs ?? [];
-  const anyParty = bosses.some((b) => b.party);
+  // Raid buffs: every one any kill has a row for (saved results before v0.5.0 have none).
+  const buffCols = [...new Map(bosses.flatMap((b) => b.buffs ?? []).map((x) => [x.name, x])).values()];
+  const setupCols = [...buffCols.map((c) => ({ ...c, kind: 'buff' as const })), ...debuffCols.map((c) => ({ ...c, kind: 'debuff' as const }))];
 
   const exportCsv = () =>
     downloadCsv(`${player.name}-${raid.title}.csv`, [
@@ -104,6 +108,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
           </a>
         </div>
       </section>
+      {raid.parsesFailed && <p className="notes">{raid.parsesFailed}</p>}
 
       {player.tank ? (
         <TankRaidKpis raid={raid} />
@@ -117,7 +122,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
               {ranked.length ? fmt(median(ranked)) : '–'}
               {deltas.length > 0 && <span className={`delta ${median(deltas) >= 0 ? 'good' : 'bad'}`}>{fmtSigned(median(deltas))}</span>}
             </span>
-            <span className="kpi-sub">{ranked.length ? `${ranked.length} ranked kills${deltas.length ? ' · change vs your previous kill of each boss' : ''}` : 'No ranked kills found'}</span>
+            <span className="kpi-sub">{ranked.length ? `${ranked.length} ranked kills${deltas.length ? ' · change vs your previous kill of each boss' : ''}` : 'No parses on Warcraft Logs yet'}</span>
           </div>
           <div className="kpi">
             <span className="eyebrow">DPS vs top 10</span>
@@ -138,7 +143,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
           <div className="kpi">
             <span className="eyebrow">
               Prepared
-              <Hint text="Kills with a flask (or a battle and a guardian elixir), food and, for casters and healers, a weapon oil at the pull. Potions count from just before the pull to the kill." />
+              <Hint text="Kills with a flask or elixirs (elixirs without a flask show yellow in the table), food and, for casters and healers, a weapon oil at the pull. Potions count from just before the pull to the kill." />
             </span>
             <span className="kpi-value">
               {prepared}
@@ -154,9 +159,9 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
       <section className={`gear-strip ${raid.gearIssues.length ? 'has-issues' : ''}`}>
         <span className="gear-strip-title">
           Gear check
-          <Hint text="From your gear on your latest kill. Enchants are checked on the slots everyone can enchant (not rings; ranged only for hunters). Hit is checked for the specs with a full analysis, with standard talents, Draenei auras and Totem of Wrath when an Elemental shaman was in your party." />
+          <Hint text="From your gear on your latest kill. Enchants are checked on the slots everyone can enchant (not rings; ranged only for hunters). Hit is checked for the specs with a full analysis against a raid boss: hit rating on the gear, the talents from the log, and for melee the main hand's weapon skill." />
         </span>
-        {raid.gearIssues.length > 0 ? <GearChips issues={raid.gearIssues} /> : <span className="all-good">✓ Everything enchanted and gemmed</span>}
+        {raid.gearIssues.length > 0 ? <GearChips issues={raid.gearIssues} /> : <span className="all-good">✓ Everything enchanted</span>}
       </section>
 
       {player.healerLocked && <HealerKeyNote />}
@@ -210,6 +215,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
                           <div className="muted small mono">
                             {fmtTime(b.durationSec)}
                             {b.topMedianDurationSec !== undefined && ` · ${fmtSigned(b.durationSec - b.topMedianDurationSec)}s vs top 10`}
+                            {diedEarly(b) && <span className="tone-bad"> · died at {fmtTime(b.diedAtSec!)}</span>}
                           </div>
                         </td>
                         <td className="num mono strong">{fmt(b.dps)}</td>
@@ -239,7 +245,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
                             b.consumes ? `At the pull: ${b.consumes.used.map((u) => u.name).join(', ') || 'nothing'}` : 'Out of range at the pull',
                             `Potions: ${b.potions.map((p) => p.name).join(', ') || 'none'}`,
                             state.missing.length ? `Missing: ${state.missing.join(', ')}` : '',
-                            state.half ? 'Only one elixir' : '',
+                            state.half ? 'Elixirs, no flask' : '',
                           ]
                             .filter(Boolean)
                             .join('\n')}
@@ -329,15 +335,15 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
           </section>
         )}
 
-        {(anyParty || debuffCols.length > 0) && (
+        {setupCols.length > 0 && (
           <section className="panel">
             <div className="panel-head">
               <div>
                 <h2>
                   Your raid setup
-                  <Hint text="Your party per kill, worked out from drums, Vampiric Touch mana and party auras; faded members were seated by guess. Debuffs are the ones that raise your damage, as uptime % on the boss (green on target). Low everywhere on one boss usually means it couldn't be attacked for part of the fight." />
+                  <Hint text="In WoW Forever buffs and totems reach the whole raid. Buffs are the raid buffs that raise your damage, as your own uptime % on each kill; debuffs the ones on the boss that raise your damage. Green is on target. A missing buff is a missing class, a late rebuff or you out of an aura's range. Arcane Intellect, Fortitude, Mark of the Wild and the blessings count as up when a mage, priest, druid or paladin was in the kill (one blessing per paladin), as WoW Forever's log loses them; shaman totems aren't in the log, so they aren't here. Low debuffs everywhere on one boss usually means it couldn't be attacked for part of the fight." />
                 </h2>
-                <p className="sub">Your party and the boss debuffs that raise your damage. Gaps here are raid setup, not your play.</p>
+                <p className="sub">The raid buffs you had and the boss debuffs that raise your damage. Gaps here are raid setup, not your play.</p>
               </div>
             </div>
             <div className="table-scroll">
@@ -345,10 +351,8 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
                 <thead>
                   <tr>
                     <th>Boss</th>
-                    {anyParty && <th>Your party</th>}
-                    {anyParty && <th className="num">Drums</th>}
-                    {debuffCols.map((d) => (
-                      <th key={d.name} className="num" title={d.name}>
+                    {setupCols.map((d) => (
+                      <th key={d.name} className={`num ${d.kind === 'buff' && d.name === buffCols.at(-1)?.name && debuffCols.length ? 'col-split' : ''}`} title={`${d.name} (${d.kind === 'buff' ? 'your uptime' : 'on the boss'})`}>
                         <img className="ic" src={itemIcon(d.icon)} alt={d.name} />
                       </th>
                     ))}
@@ -359,48 +363,33 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
                     <tr key={b.fight}>
                       <td className="strong boss-name" title={b.name}>
                         {b.name.replace(BOSS_PREFIX, '')}
-                        {b.party?.notes.map((n) => (
-                          <div key={n} className="setup-note">
-                            {n}
-                          </div>
-                        ))}
                       </td>
-                      {anyParty && (
-                        <td>
-                          <span className="party-icons">
-                            {(b.party?.members ?? [])
-                              .filter((id) => id !== player.source)
-                              .map((id) => {
-                                const p = raid.people[id];
-                                const guess = b.party?.guessed.includes(id);
-                                return p ? (
-                                  <img key={id} className={`ic ${guess ? 'guessed' : ''}`} src={classIcon(p.icon)} alt={p.name} title={`${p.name} (${p.icon.replace('-', ' ')})${guess ? ', seated by guess' : ''}`} />
-                                ) : null;
-                              })}
-                          </span>
-                        </td>
-                      )}
-                      {anyParty && <td className={`num mono ${b.party?.drums ? '' : 'muted'}`}>{b.party?.drums ?? '–'}</td>}
-                      {b.debuffs.map((d) => (
-                        <td key={d.name} className={`num mono ${upClass(d.uptime, d.target)}`} title={`${d.name} on ${b.name}: ${fmt(d.uptime)}% (target ${d.target}%)`}>
-                          {fmt(d.uptime)}
-                        </td>
-                      ))}
+                      {setupCols.map((c) => {
+                        const d = (c.kind === 'buff' ? b.buffs ?? [] : b.debuffs).find((x) => x.name === c.name);
+                        const split = c.kind === 'buff' && c.name === buffCols.at(-1)?.name && debuffCols.length ? 'col-split' : '';
+                        return d ? (
+                          <td key={c.name} className={`num mono ${split} ${upClass(d.uptime, d.target)}`} title={`${d.name} ${c.kind === 'buff' ? 'on you' : 'on the boss'}, ${b.name}: ${fmt(d.uptime)}% (target ${d.target}%)${'assumed' in d && d.assumed ? '. Assumed up all fight: someone in the kill brings it, and the log loses it' : ''}`}>
+                            {fmt(d.uptime)}
+                          </td>
+                        ) : (
+                          <td key={c.name} className={`num mono muted ${split}`}>
+                            –
+                          </td>
+                        );
+                      })}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            {debuffCols.length > 0 && (
-              <div className="debuff-legend">
-                {debuffCols.map((d) => (
-                  <span key={d.name}>
-                    <img className="ic sm" src={itemIcon(d.icon)} alt="" />
-                    {d.name}
-                  </span>
-                ))}
-              </div>
-            )}
+            <div className="debuff-legend">
+              {setupCols.map((d) => (
+                <span key={d.name}>
+                  <img className="ic sm" src={itemIcon(d.icon)} alt="" />
+                  {d.name}
+                </span>
+              ))}
+            </div>
           </section>
         )}
       </div>

@@ -1,19 +1,22 @@
 // One player's whole raid: every boss kill in a report, with DPS, parse and the top 10, plus the
-// player's consumes, gear, party, the raid debuffs that matter for their damage, and how they did
+// player's consumes, gear, the raid buffs and debuffs that matter for their damage, and how they did
 // next to their own raid. Per boss: the raid's damage table, combatant info, the debuff table and
 // one event query (the same calls as the whole-raid page, so they're shared through the cache),
-// plus cached rankings. The full analysis runs when a boss is opened.
+// the player's buff table, plus cached rankings. The full analysis runs when a boss is opened.
 import type { RaidBoss, RaidSummary } from '../../shared/types.ts';
 import { mayHeal } from '../specs/healers.ts';
 import { mayTank } from '../specs/tanks.ts';
 import { specForIcon } from '../specs/index.ts';
 import type { SpecConfig } from '../specs/types.ts';
 import type { WclClient } from '../wcl/client.ts';
+import { isPlayer } from '../wcl/types.ts';
 import { dpsSpecFor } from './analyze.ts';
-import { parseOf, parsesFor } from './characters.ts';
+import { isPending, optionalParses, parseOf, percentileOf } from './characters.ts';
 import { applyRoleRows, roleRowsOn } from './raidRoles.ts';
 import { isTanking } from './tank/data.ts';
-import { NOT_DPS, consumesAt, debuffsFor, fetchRaidEvents, gearIssues, hasTotemOfWrath, partiesOf, potionsUsed, raidDebuffs } from './raidAudit.ts';
+import { NOT_DPS, consumesAt, debuffsFor, diedAt, fetchRaidEvents, gearIssues, playerRaidBuffs, potionsUsed, raidDebuffs } from './raidAudit.ts';
+import { longBuffEvents, longBuffUptimes } from './longBuffs.ts';
+import { reportZones } from '../wcl/forever.ts';
 import { median } from './stats.ts';
 
 const MELEE_OR_HUNTER = /^(Warrior-(Fury|Arms)|Rogue|Shaman-Enhancement|Druid-Feral|Paladin-Retribution|Hunter)/;
@@ -39,7 +42,7 @@ export async function raidSummary(client: WclClient, report: string, source: num
     const [best] = [...counts].sort((a, b) => b[1] - a[1]);
     if (best && best[1] >= kills.length / 2) spec = best[0];
   }
-  const players = fights.friendlies.filter((a) => a.type !== 'Pet' && a.type !== 'NPC' && kills.some((k) => a.fights.some((f) => f.id === k.id)));
+  const players = fights.friendlies.filter((a) => isPlayer(a) && kills.some((k) => a.fights.some((f) => f.id === k.id)));
   const isDps = (icon: string) => !NOT_DPS.has(icon);
   // A bare class icon ("Rogue") reads as the spec its talents give, for the spec-based checks.
   const icon = spec ? `${spec.className}-${spec.specName}` : actor.icon;
@@ -48,20 +51,24 @@ export async function raidSummary(client: WclClient, report: string, source: num
   const can = { heal: !spec && mayHeal(actor.icon), tank: !spec && mayTank(actor.icon) };
   const here = roles === 'server' && (can.heal || can.tank);
 
-  const [parses, perBoss] = await Promise.all([
-    parsesFor(client, actor.name, actor.server, fights.zone).then((r) => r.parses),
+  const lookups = optionalParses();
+  const [parses, perBoss, longEvents] = await Promise.all([
+    lookups.of(client, actor.name, actor.server, reportZones(fights), 'dps', report),
     Promise.all(
       kills.map(async (f) => {
-        const [damage, extra, rankings, roleRows] = await Promise.all([
+        const [damage, extra, ownBuffs, rankings, roleRows] = await Promise.all([
           client.table('damage-done', report, { start: f.start_time, end: f.end_time }),
           fetchRaidEvents(client, report, f),
+          client.buffs(report, f.start_time, f.end_time, source),
           spec ? client.rankings(f.boss, spec.wcl.classId, spec.wcl.specId).catch(() => undefined) : undefined,
           here ? roleRowsOn(client, report, f.id, source, fights, can) : undefined,
         ]);
         const inFight = players.filter((p) => p.fights.some((x) => x.id === f.id));
-        return { fight: f, damage, ...extra, rankings, inFight, parties: partiesOf(inFight, extra.infos, extra.events), roleRows };
+        return { fight: f, damage, ...extra, ownBuffs, rankings, inFight, roleRows };
       }),
     ),
+    // The player's long class buffs over the whole log (see longBuffs.ts).
+    longBuffEvents(client, report, fights, actor.name),
   ]);
 
   // Compared with others of the same class in the raid; with none, the raid's top three DPS of the
@@ -85,7 +92,7 @@ export async function raidSummary(client: WclClient, report: string, source: num
     const top = b.rankings?.rankings.slice(0, 10) ?? [];
     const raidDps = b.inFight.filter((p) => isDps(p.icon)).map((p) => ({ id: p.id, dps: dpsOf(p.id) })).sort((x, y) => y.dps - x.dps);
     const rank = raidDps.findIndex((x) => x.id === source) + 1;
-    const own = parses.filter((p) => p.encounterID === f.boss);
+    const own = parses.filter((p) => p.encounterID === f.boss && !isPending(p));
     const earlier = own.filter((p) => p.startTime < pulledAt(f) - 120_000).sort((x, y) => y.startTime - x.startTime)[0];
     return {
       fight: f.id,
@@ -93,7 +100,7 @@ export async function raidSummary(client: WclClient, report: string, source: num
       name: f.name,
       durationSec,
       dps: dpsOf(source),
-      percentile: parseOf(parses, fights, f)?.percentile,
+      percentile: percentileOf(parseOf(parses, fights, f)),
       topMedianDps: top.length ? median(top.map((r) => r.total)) : undefined,
       topMedianDurationSec: top.length ? median(top.map((r) => r.duration / 1000)) : undefined,
       previous: earlier ? { percentile: earlier.percentile, startTime: earlier.startTime } : undefined,
@@ -104,8 +111,9 @@ export async function raidSummary(client: WclClient, report: string, source: num
         b.infos.find((i) => i.sourceID === source),
         actor.icon,
       ),
-      potions: potionsUsed(b.events, source),
-      party: b.parties.groups.find((g) => g.members.includes(source)),
+      potions: potionsUsed(b.events, source, b.infos.find((i) => i.sourceID === source), b.fight.start_time),
+      ...diedAt(b.events, b.fight, source),
+      buffs: playerRaidBuffs(icon, b.ownBuffs, b.inFight, longBuffUptimes(longEvents, source, b.fight.start_time, b.fight.end_time)),
       debuffs: allDebuffs.map((d) => ({ name: d.name, icon: d.icon, uptime: d.uptime[f.id] ?? 0, target: d.target })),
     };
   });
@@ -113,11 +121,11 @@ export async function raidSummary(client: WclClient, report: string, source: num
   const healerLocked = roles === 'locked' && (can.heal || can.tank);
   const latest = [...perBoss].reverse().find((b) => b.infos.some((i) => i.sourceID === source));
   const latestInfo = latest?.infos.find((i) => i.sourceID === source);
-  const inParties = new Set(bosses.flatMap((b) => b.party?.members ?? []));
   const summary: RaidSummary = {
     report,
     title: fights.title,
     startTime: fights.start,
+    ...(lookups.failed ? { parsesFailed: lookups.failed } : {}),
     player: {
       name: actor.name,
       server: actor.server,
@@ -130,8 +138,7 @@ export async function raidSummary(client: WclClient, report: string, source: num
     },
     bosses,
     peers: { basis: sameClass.length ? 'class' : 'role', players: peers.map((p) => ({ source: p.id, name: p.name, icon: p.icon })) },
-    people: Object.fromEntries(players.filter((p) => inParties.has(p.id)).map((p) => [p.id, { name: p.name, icon: p.icon }])),
-    gearIssues: latest && latestInfo ? gearIssues(icon, latestInfo, hasTotemOfWrath(actor, players, latest.infos, latest.parties.groups)) : [],
+    gearIssues: latest && latestInfo ? gearIssues(icon, latestInfo) : [],
   };
   // Left to the browser, or locked: the player stays as DPS until the rows are in.
   return roles === 'server' ? applyRoleRows(summary, new Map(perBoss.flatMap((b) => (b.roleRows ? [[b.fight.id, b.roleRows] as const] : [])))) : summary;

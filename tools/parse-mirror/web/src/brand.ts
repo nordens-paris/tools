@@ -4,22 +4,28 @@ export const GUILD_NAME = 'Nordens Paris';
 
 export const specIcon = (className: string, specName: string) => `/icons/${className.toLowerCase()}-${specName.toLowerCase()}.jpg`;
 
+// WoW Forever specs with the full analysis and sim; the rest come one at a time (docs/new-spec.md).
 export const SUPPORTED = [
   { className: 'Warrior', specName: 'Fury' },
   { className: 'Warrior', specName: 'Arms' },
-  { className: 'Warlock', specName: 'Destruction' },
-  { className: 'Warlock', specName: 'Affliction' },
-  { className: 'Mage', specName: 'Arcane' },
-  { className: 'Priest', specName: 'Shadow' },
-  { className: 'Shaman', specName: 'Elemental' },
-  { className: 'Druid', specName: 'Balance' },
-  { className: 'Paladin', specName: 'Retribution' },
-  { className: 'Shaman', specName: 'Enhancement' },
+  { className: 'Rogue', specName: 'Assassination' },
   { className: 'Rogue', specName: 'Combat' },
-  { className: 'Druid', specName: 'Feral' },
+  { className: 'Rogue', specName: 'Subtlety' },
   { className: 'Hunter', specName: 'BeastMastery' },
   { className: 'Hunter', specName: 'Marksmanship' },
   { className: 'Hunter', specName: 'Survival' },
+  { className: 'Shaman', specName: 'Enhancement' },
+  { className: 'Shaman', specName: 'Elemental' },
+  { className: 'Druid', specName: 'Feral' },
+  { className: 'Druid', specName: 'Balance' },
+  { className: 'Paladin', specName: 'Retribution' },
+  { className: 'Mage', specName: 'Arcane' },
+  { className: 'Mage', specName: 'Fire' },
+  { className: 'Mage', specName: 'Frost' },
+  { className: 'Warlock', specName: 'Affliction' },
+  { className: 'Warlock', specName: 'Demonology' },
+  { className: 'Warlock', specName: 'Destruction' },
+  { className: 'Priest', specName: 'Shadow' },
 ];
 
 /** Tank specs: compared with tanks from well-run raids, with threat sims. */
@@ -38,55 +44,31 @@ export const HEALERS = [
   { className: 'Druid', specName: 'Restoration' },
 ];
 
-export const EXAMPLES = [
+/** Example fights on the landing page: raid kills (fight and source in the URL), and a whole log. */
+export const EXAMPLES: { label: string; url: string; icon: string }[] = [
   {
-    label: 'Nuttý · Fury · Rage Winterchill',
-    url: 'https://fresh.warcraftlogs.com/reports/dqF8J9TbnCHQ4jgk?fight=10&type=damage-done&source=6',
+    label: 'Jacob Xaxa · Fury · Gharalis the Abyssal',
+    url: 'https://forever.warcraftlogs.com/reports/RJzQWtFX8yCr6vTG?fight=23&type=damage-done&source=17',
     icon: specIcon('Warrior', 'Fury'),
   },
   {
-    label: 'Darkfadè · Destruction · Kaz’rogal',
-    url: 'https://fresh.warcraftlogs.com/reports/q1Jr4LdHVzycnGA9?fight=40&type=damage-done&source=19',
-    icon: specIcon('Warlock', 'Destruction'),
+    label: 'Twisted Bb · Retribution · Gharalis the Abyssal',
+    url: 'https://forever.warcraftlogs.com/reports/RJzQWtFX8yCr6vTG?fight=23&type=damage-done&source=2',
+    icon: specIcon('Paladin', 'Retribution'),
   },
   {
-    label: 'Levmetté · Arcane · Rage Winterchill',
-    url: 'https://fresh.warcraftlogs.com/reports/nbfHKZ2Ax6JghkjD?fight=79&type=damage-done&source=28',
+    label: 'Dog Noodle · Arcane · Old Gloomlurker',
+    url: 'https://forever.warcraftlogs.com/reports/RJzQWtFX8yCr6vTG?fight=9&type=damage-done&source=9',
     icon: specIcon('Mage', 'Arcane'),
   },
   {
-    label: 'Moonianlie · Shadow · Rage Winterchill',
-    url: 'https://fresh.warcraftlogs.com/reports/nbfHKZ2Ax6JghkjD?fight=79&type=damage-done&source=5',
-    icon: specIcon('Priest', 'Shadow'),
+    label: 'Joerogan Experience · Marksmanship · Well of Sorrow',
+    url: 'https://forever.warcraftlogs.com/reports/wAPd921GjWkZYbfq?fight=58&type=damage-done&source=27',
+    icon: specIcon('Hunter', 'Marksmanship'),
   },
   {
-    label: 'Laalaaqq · Combat · Kaz’rogal',
-    url: 'https://fresh.warcraftlogs.com/reports/nbfHKZ2Ax6JghkjD?fight=101&type=damage-done&source=15',
-    icon: specIcon('Rogue', 'Combat'),
-  },
-  {
-    label: 'Miracleprime · Beast Mastery · Kaz’rogal',
-    url: 'https://fresh.warcraftlogs.com/reports/nbfHKZ2Ax6JghkjD?fight=101&type=damage-done&source=9',
-    icon: specIcon('Hunter', 'BeastMastery'),
-  },
-  {
-    label: 'Ghorzach · Elemental · Kaz’rogal',
-    url: 'https://fresh.warcraftlogs.com/reports/nbfHKZ2Ax6JghkjD?fight=101&type=damage-done&source=8',
-    icon: specIcon('Shaman', 'Elemental'),
-  },
-  {
-    label: 'Sanctalux · Holy Paladin · Bloodboil',
-    url: 'https://fresh.warcraftlogs.com/reports/nbfHKZ2Ax6JghkjD?fight=64&type=healing&source=13',
-    icon: specIcon('Paladin', 'Holy'),
-  },
-  {
-    label: 'Storbøf · Bear tank · Naj’entus',
-    url: 'https://fresh.warcraftlogs.com/reports/nbfHKZ2Ax6JghkjD?fight=14&type=damage-taken&source=4',
-    icon: specIcon('Druid', 'Guardian'),
-  },
-  {
-    label: 'Darkfadè · whole raid',
-    url: 'https://fresh.warcraftlogs.com/reports/q1Jr4LdHVzycnGA9?source=19',
-    icon: specIcon('Warlock', 'Destruction'),
+    label: 'Goated Hyjal Raid · whole log',
+    url: 'https://forever.warcraftlogs.com/reports/RJzQWtFX8yCr6vTG',
+    icon: specIcon('Warrior', 'Fury'),
   },
 ];

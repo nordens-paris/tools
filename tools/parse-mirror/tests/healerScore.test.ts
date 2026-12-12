@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { healingKept, healingShares, heldBack, scoreInputs, type HealerScoreInputs, type HealerScoreRef } from '../shared/healerScore.ts';
+import { healerScore, healingKept, healingShares, healingSplit, heldBack, scoreInputs, scoreReady, type HealerScoreInputs, type HealerScoreRef } from '../shared/healerScore.ts';
+import shipped from '../shared/healerScoreRef.json' with { type: 'json' };
 import type { HealerMetrics } from '../shared/types.ts';
 
 const zero = [0, 0, 0, 0, 0];
@@ -96,4 +97,16 @@ test('heldBack leaves out Teron ghosts and short fights', () => {
   const others = [healer('A', 1000), healer('B', 1000), healer('C', 1000)];
   assert.deepEqual(heldBack(fight([healer('Low', 200, { ghostSec: 30 }), ...others]), usualOne, ref), []);
   assert.deepEqual(heldBack(fight([healer('Low', 200, { durationSec: 50 }), ...others]), usualOne, ref), []);
+});
+
+test('a pool from TBC kills keeps the score, the split and the held-back check off (WoW Forever heals on another scale)', () => {
+  const tbc: HealerScoreRef = { ...ref, game: 'tbc' };
+  const healers = [healer('Low', 200), healer('A', 1000), healer('B', 1000), healer('C', 1000)];
+  assert.equal(scoreReady(tbc), false);
+  assert.equal(healerScore(healers[1].inputs, tbc), undefined);
+  assert.equal(healingSplit(healers.map((h) => ({ name: h.name, spec: h.inputs.spec, hps: h.inputs.values.hps ?? 0 })), tbc), undefined);
+  assert.deepEqual(heldBack(fight(healers), usualOne, tbc), []);
+  // The shipped pool is still TBC's until scripts/healer-score-ref.ts is run on Forever kills.
+  assert.equal(scoreReady(shipped as HealerScoreRef), false);
+  assert.equal(scoreReady(ref), true);
 });

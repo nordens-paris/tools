@@ -34,8 +34,9 @@ export const anyIcon = (icon: string) => (icon.endsWith('.jpg') ? abilityIcon(ic
 
 export const wclReportUrl = (report: string) => `https://${game.wclHost}/reports/${report}`;
 
-export const wclUrl = (report: string, fight: number, source?: number) =>
-  `${wclReportUrl(report)}?fight=${fight}${source ? `&source=${source}&type=damage-done` : ''}`;
+/** A fight on Warcraft Logs. */
+export const wclUrl = (report: string, fight: number, source?: number, type = 'damage-done') =>
+  `${wclReportUrl(report)}?fight=${fight}${source ? `&source=${source}&type=${type}` : ''}`;
 
 export const wowheadItem = (id: number, enchant?: number, gems: number[] = []) => {
   const params = [enchant ? `ench=${enchant}` : '', gems.length ? `gems=${gems.join(':')}` : ''].filter(Boolean).join('&');

@@ -1,15 +1,17 @@
 // Dev helper: a whole analysis plus every sim, printed: scenarios with their changes, and each
 // player's execution split (gear & buffs, kill time, play, luck vs you), the ± ranges and Play by ability.
-// Usage: npx tsx --env-file=.env scripts/full-run.ts <report> <fight> <source> [top|peers] [iterations]
-import { analyze } from '../server/analysis/analyze.ts';
+// Usage: npx tsx --env-file=.env scripts/full-run.ts <report> <fight> <source> [auto|top|peers|reference|baseline] [iterations] [refs,comma,separated]
+import { analyze, type RequestedMode } from '../server/analysis/analyze.ts';
 import { gapNoise, gapParts, NOISE_Z, playByAbility, simScale } from '../shared/dpsGap.ts';
 import { runSim } from '../server/sim/runner.ts';
 import { runScenarios } from '../server/sim/scenarios.ts';
 import { WclClient } from '../server/wcl/client.ts';
 
-const [report, fight, source, mode = 'top', iters = '3000'] = process.argv.slice(2);
+const [report, fight, source, mode = 'auto', iters = '3000', refs = ''] = process.argv.slice(2);
 const client = new WclClient(process.env.WCL_API_KEY!, process.env.WCL_HOST!);
-const stored = await analyze(client, report, Number(fight), Number(source), () => {}, mode as 'top' | 'peers');
+const stored = await analyze(client, report, Number(fight), Number(source), () => {}, mode as RequestedMode, undefined, refs.split(',').filter(Boolean));
+console.log('Group:', stored.result.comparison.mode, stored.result.comparison.fallback ?? '', stored.top.map((t) => `${t.fight.rank} ${t.fight.name} ${t.fight.dps.toFixed(0)}`));
+for (const w of stored.result.warnings) console.log('warning:', w);
 const r = stored.result;
 console.log('Hit:', r.metrics.summary.find((m) => m.key === 'hit'));
 console.log('PI:', [r.you, ...r.top].filter((p) => p.powerInfusion).map((p) => `${p.name} ${p.powerInfusion!.uses}x +${Math.round(p.powerInfusion!.dps)}`));

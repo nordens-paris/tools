@@ -93,7 +93,8 @@ const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const quantile = (xs: number[], p: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(p * xs.length))];
-const ref: HealerScoreRef = { version: new Date().toISOString().slice(0, 10), pool: '', specs: {}, bosses: {} };
+// The samples must be WoW Forever kills: `game` turns the score on (shared/healerScore.ts scoreReady).
+const ref: HealerScoreRef = { version: new Date().toISOString().slice(0, 10), game: 'forever', pool: '', specs: {}, bosses: {} };
 
 // The healing split. Each spec's usual share of a kill's healer healing (times the healer count),
 // then per boss the 95th percentile of how lopsided a kill's split is, top healer over lowest.

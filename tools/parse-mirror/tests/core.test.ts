@@ -5,7 +5,6 @@ import { outcomeOn } from '../server/analysis/collect.ts';
 import type { HealerFightData } from '../server/analysis/healer/data.ts';
 import { healerDeaths } from '../server/analysis/healer/metrics.ts';
 import { FightModel } from '../server/analysis/healer/model.ts';
-import { gearIssues } from '../server/analysis/raidAudit.ts';
 import type { PlayerFightRaw } from '../server/analysis/collect.ts';
 import { computeLuck } from '../server/sim/luck.ts';
 import type { SimPlayerMetrics } from '../server/sim/runner.ts';
@@ -149,22 +148,35 @@ test('luck outcomes count only the hits on the boss', () => {
   assert.equal(outcomeOn(table, events, new Set()), table);
 });
 
-test("an Elemental's own Totem of Wrath counts once in the raid hit check", () => {
-  // Standard Elemental talents give 12% (Elemental Precision, Nature's Guidance, Totem of Wrath); 2% from rating.
-  const info = { sourceID: 1, gear: [], auras: [], talents: [{ id: 41 }, { id: 0 }, { id: 20 }], hitSpell: 25.24 } as unknown as Parameters<typeof gearIssues>[1];
-  const hit = gearIssues('Shaman-Elemental', info, true).find((i) => i.kind === 'hit');
-  assert.equal(hit?.text, 'Hit 14.0% of 16%');
-});
-
 test("a spell with no crits in the log is valued at the sim's crit bonus", () => {
-  // The sim's Shadow Bolt crits for 1.5x (3000 vs 2000); the log had 10 hits of 2000 and no crits.
-  const sim = { actions: [{ id: { spellId: 27209 }, targets: [{ hits: 8, crits: 2, damage: 22000, critDamage: 6000, tickDamage: 0 }] }], auras: [] } as unknown as SimPlayerMetrics;
+  // The sim's Bloodthirst crits for 1.5x (3000 vs 2000); the log had 10 hits of 2000 and no crits.
+  const sim = { actions: [{ id: { spellId: 23894 }, targets: [{ hits: 8, crits: 2, damage: 22000, critDamage: 6000, tickDamage: 0 }] }], auras: [] } as unknown as SimPlayerMetrics;
   const raw = {
     fight: { durationSec: 100, simComparableDps: 200 },
-    outcomes: [{ name: 'Shadow Bolt', total: 20000, landed: 10, crits: 0, avoided: 0, normalAvg: 2000, critAvg: 0 }],
+    outcomes: [{ name: 'Bloodthirst', total: 20000, landed: 10, crits: 0, avoided: 0, normalAvg: 2000, critAvg: 0 }],
   } as unknown as PlayerFightRaw;
   // 2 crits expected, each worth 1000 more than a hit: 2000 damage over 100 s.
   assert.equal(computeLuck(raw, sim).critDps, -20);
+});
+
+test("DoT ticks' crits count in the luck (WoW Forever's DoTs crit)", () => {
+  const tick = (targetID: number, hitType: number, amount: number) => ({ timestamp: 0, type: 'damage', tick: true, sourceID: 1, targetID, hitType, amount, ability: { name: 'Corruption', guid: 11672 } });
+  // 8 ticks on the boss, none crit; two crit ticks on an add don't count.
+  const events = [...Array.from({ length: 8 }, () => tick(10, 1, 500)), tick(20, 2, 750), tick(20, 2, 750)];
+  const table = { name: 'Corruption', total: 5500, landed: 0, crits: 0, avoided: 0, normalAvg: 0, critAvg: 0 };
+  const o = outcomeOn(table, events, new Set([10]));
+  assert.deepEqual(o.tickRolls, { landed: 8, crits: 0, normalAvg: 500, critAvg: 0 });
+  // The sim: 15 normal ticks and 5 crit ticks (25 %), crit ticks for 1.5x.
+  const sim = {
+    actions: [{ id: { spellId: 11672 }, targets: [{ ticks: 15, critTicks: 5, damage: 11250, tickDamage: 11250, critDamage: 3750, critTickDamage: 3750 }] }],
+    auras: [],
+  } as unknown as SimPlayerMetrics;
+  const raw = { fight: { durationSec: 100, simComparableDps: 50 }, outcomes: [o] } as unknown as PlayerFightRaw;
+  const luck = computeLuck(raw, sim);
+  // 2 crit ticks expected, each worth 250 more than a normal tick: 500 damage over 100 s.
+  assert.equal(luck.critDps, -5);
+  assert.equal(luck.summary.expectedCritPct, 25);
+  assert.equal(luck.summary.critPct, 0);
 });
 
 test('max HP without big hits comes from the class base health and stamina', () => {
@@ -182,6 +194,6 @@ test('max HP without big hits comes from the class base health and stamina', () 
     healingDone: [],
     meleeTaken: [],
   } as unknown as HealerFightData;
-  // 3213 base + 20 for the first 20 stamina + 10 for each of the other 480.
-  assert.deepEqual(new FightModel(data).maxHp(1), { value: 8033, from: 'stamina' });
+  // 1370 base (level 60) + 20 for the first 20 stamina + 10 for each of the other 480.
+  assert.deepEqual(new FightModel(data).maxHp(1), { value: 6190, from: 'stamina' });
 });

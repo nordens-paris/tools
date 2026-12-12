@@ -64,6 +64,12 @@ export function SimPanel({ sim, loading, progress, error, onRetry }: Props) {
           </div>
           <span className="pill acc">Your setup: {fmt(base.dps)} DPS</span>
         </div>
+        {you?.unsimmed?.length ? (
+          <p className="warn-text">
+            WoWSims doesn’t have your {you.unsimmed.join(', ')} yet, so your sim leaves {you.unsimmed.length > 1 ? 'them' : 'it'} out
+            {you.partialSim ? ': your simmed DPS reads too low, and your execution and gaps are off.' : ' and reads a little low.'}
+          </p>
+        ) : null}
         <div>
           {sim.scenarios.slice(1).map((s) => {
             const half = s.deltaSe !== undefined ? NOISE_Z * s.deltaSe : undefined;
@@ -105,7 +111,7 @@ export function SimPanel({ sim, loading, progress, error, onRetry }: Props) {
 
       <PlayByAbilityPanel execution={sim.execution} />
 
-      {you && <LuckPanel you={you} top={sim.execution.filter((e) => e.rank)} knockOn={sim.knockOn ?? 'crit-triggered effects'} />}
+      {you && <LuckPanel you={you} top={sim.execution.filter((e) => e.rank && !e.synthetic && !e.partialSim)} knockOn={sim.knockOn ?? 'crit-triggered effects'} />}
 
       <details className="panel setup-notes">
         <summary>

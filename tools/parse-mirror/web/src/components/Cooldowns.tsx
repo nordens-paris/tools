@@ -57,7 +57,8 @@ function layout(p: PlayerFight, names: string[], icons: Record<string, string | 
 
 /**
  * Cooldowns as labelled bars on each player's kill timeline, packed into as few lanes as fit, with
- * Bloodlust as a shaded band behind them.
+ * Bloodlust as a shaded band behind them. WoW Forever has no Bloodlust, so the band and its column only show if a
+ * log has one.
  */
 export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
   const players = [analysis.you, ...analysis.top];
@@ -66,6 +67,7 @@ export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
   const maxDur = Math.max(...players.map((p) => p.durationSec));
   const topLust = players.filter((p) => p.rank).map(bloodlustAt).filter((t): t is number => t !== undefined);
   const medianLust = topLust.length ? [...topLust].sort((a, b) => a - b)[Math.floor(topLust.length / 2)] : undefined;
+  const anyLust = players.some((p) => bloodlustAt(p) !== undefined);
   const ticks = Array.from({ length: Math.floor(maxDur / 30) + 1 }, (_, i) => i * 30);
 
   // Lanes depend on how many pixels a second gets, so measure the track.
@@ -86,16 +88,18 @@ export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
         <div>
           <h2>Cooldown timing</h2>
           <p className="sub">
-            Each bar is a cooldown while it was active, on that player's kill timeline (grey = kill length). Cooldowns popped together share a bar, one icon each. The red band is Bloodlust. Hover a bar for exact times.
+            Each bar is a cooldown while it was active, on that player's kill timeline (grey = kill length). Cooldowns popped together share a bar, one icon each.{medianLust !== undefined && ' The red band is Bloodlust.'} Hover a bar for exact times.
             {medianLust !== undefined && ` Top players got Bloodlust at ${fmtTime(medianLust)} (median).`}
           </p>
         </div>
       </div>
       <div className="legend cd-legend">
-        <span>
-          <i className="sw lust" />
-          Bloodlust
-        </span>
+        {medianLust !== undefined && (
+          <span>
+            <i className="sw lust" />
+            Bloodlust
+          </span>
+        )}
         {names.map((n, i) => (
           <span key={n} className={`k${i % 9}`}>
             {icons[n] && <img src={abilityIcon(icons[n])} alt="" />}
@@ -103,7 +107,7 @@ export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
           </span>
         ))}
       </div>
-      <div className="cd-rows">
+      <div className={`cd-rows ${anyLust ? '' : 'no-lust'}`}>
         <div className="cd-row cd-head">
           <div className="eyebrow">Player</div>
           <div className="cd-axis" ref={axisRef}>
@@ -113,20 +117,22 @@ export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
               </span>
             ))}
           </div>
-          <div className="eyebrow num">
-            Lust
-            <Hint text="When Bloodlust (or Heroism) went up, as minutes:seconds into the fight. Raids differ: some use it at the pull, some save it for the execute phase." />
-          </div>
+          {anyLust && (
+            <div className="eyebrow num">
+              Lust
+              <Hint text="When Bloodlust (or Heroism) went up, as minutes:seconds into the fight. Raids differ: some use it at the pull, some save it for the execute phase." />
+            </div>
+          )}
         </div>
         {players.map((p) => (
-          <CooldownRow key={`${p.report}-${p.source}`} player={p} isYou={p === analysis.you} maxDur={maxDur} {...layout(p, names, icons, pxPerSec)} />
+          <CooldownRow key={`${p.report}-${p.source}`} player={p} isYou={p === analysis.you} maxDur={maxDur} showLust={anyLust} {...layout(p, names, icons, pxPerSec)} />
         ))}
       </div>
     </section>
   );
 }
 
-function CooldownRow({ player, isYou, maxDur, bars, lanes }: { player: PlayerFight; isYou: boolean; maxDur: number; bars: Bar[]; lanes: number }) {
+function CooldownRow({ player, isYou, maxDur, showLust, bars, lanes }: { player: PlayerFight; isYou: boolean; maxDur: number; showLust: boolean; bars: Bar[]; lanes: number }) {
   const lust = bloodlustAt(player);
   const lustDur = durationOf(player, player.buffs.find((b) => BLOODLUST.includes(b.name))?.name ?? 'Bloodlust');
   const pct = (t: number) => `${(t / maxDur) * 100}%`;
@@ -152,7 +158,7 @@ function CooldownRow({ player, isYou, maxDur, bars, lanes }: { player: PlayerFig
           </span>
         ))}
       </div>
-      <div className="cd-dur">{lust !== undefined ? fmtTime(lust) : '–'}</div>
+      {showLust && <div className="cd-dur">{lust !== undefined ? fmtTime(lust) : '–'}</div>}
     </div>
   );
 }

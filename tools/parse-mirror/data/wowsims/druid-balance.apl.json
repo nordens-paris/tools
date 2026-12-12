@@ -1,27 +1,606 @@
 {
-      "type": "TypeAPL",
-      "prepullActions": [
-        {"action":{"activateAura":{"auraId":{"spellId":24858}}},"doAtValue":{"const":{"val":"-10s"}}}
-      ],
-      "priorityList": [
-        {"action":{"condition":{"and":{"vals":[{"variableRef":{"name":"Use Self Innervate"}},{"cmp":{"op":"OpLe","lhs":{"currentManaPercent":{}},"rhs":{"const":{"val":"30%"}}}}]}},"castSpell":{"spellId":{"spellId":29166}}}},
-        {"action":{"condition":{"and":{"vals":[{"variableRef":{"name":"Use Faerie Fire"}},{"cmp":{"op":"OpLe","lhs":{"auraRemainingTime":{"sourceUnit":{"type":"Target"},"auraId":{"spellId":26993,"rank":5}}},"rhs":{"const":{"val":"5s"}}}}]}},"castSpell":{"spellId":{"spellId":26993,"rank":5},"target":{"type":"Target"}}}},
-        {"action":{"condition":{"cmp":{"op":"OpLt","lhs":{"math":{"op":"OpAdd","lhs":{"currentMana":{}},"rhs":{"const":{"val":"1500"}}}},"rhs":{"maxMana":{}}}},"castSpell":{"spellId":{"itemId":12662}}}},
-        {"action":{"condition":{"and":{"vals":[{"cmp":{"op":"OpLt","lhs":{"math":{"op":"OpAdd","lhs":{"currentMana":{}},"rhs":{"const":{"val":"3500"}}}},"rhs":{"maxMana":{}}}},{"spellIsReady":{"spellId":{"otherId":"OtherActionPotion"}}}]}},"castSpell":{"spellId":{"itemId":22832}}}},
-        {"action":{"condition":{"variableRef":{"name":"Use Insect Swarm"}},"multidot":{"spellId":{"spellId":27013,"rank":6},"maxDots":1,"maxOverlap":{"const":{"val":"0ms"}}}}},
-        {"action":{"castSpell":{"spellId":{"spellId":33831}}}},
-        {"action":{"multidot":{"spellId":{"spellId":26988,"rank":12},"maxDots":1,"maxOverlap":{"const":{"val":"0ms"}}}}},
-        {"hide":true,"action":{"condition":{"and":{"vals":[{"and":{"vals":[{"or":{"vals":[{"cmp":{"op":"OpLt","lhs":{"remainingTime":{}},"rhs":{"spellCastTime":{"spellId":{"spellId":26986,"rank":8}}}}},{"cmp":{"op":"OpGt","lhs":{"spellCastTime":{"spellId":{"spellId":26986,"rank":8}}},"rhs":{"dotRemainingTime":{"spellId":{"spellId":26988,"tag":1,"rank":12}}}}}]}},{"auraIsActive":{"sourceUnit":{"type":"Target"},"auraId":{"spellId":37327},"includeReactionTime":true}}]}}]}},"castSpell":{"spellId":{"spellId":26988,"rank":12}}}},
-        {"action":{"condition":{"cmp":{"op":"OpLt","lhs":{"remainingTime":{}},"rhs":{"spellCastTime":{"spellId":{"spellId":26986,"rank":8}}}}},"castSpell":{"spellId":{"spellId":26988,"rank":12}}}},
-        {"action":{"autocastOtherCooldowns":{}}},
-        {"action":{"castSpell":{"spellId":{"spellId":33831}}}},
-        {"action":{"condition":{"cmp":{"op":"OpGe","lhs":{"numberTargets":{}},"rhs":{"const":{"val":"4"}}}},"castSpell":{"spellId":{"spellId":27012}}}},
-        {"action":{"condition":{"and":{"vals":[{"cmp":{"op":"OpLe","lhs":{"currentManaPercent":{}},"rhs":{"const":{"val":"75%"}}}},{"cmp":{"op":"OpGe","lhs":{"remainingTime":{}},"rhs":{"const":{"val":"45s"}}}},{"or":{"vals":[{"cmp":{"op":"OpGt","lhs":{"spellTimeToReady":{"spellId":{"itemId":22832}}},"rhs":{"const":{"val":"30s"}}}},{"cmp":{"op":"OpGt","lhs":{"spellTimeToReady":{"spellId":{"itemId":12662}}},"rhs":{"const":{"val":"30s"}}}}]}},{"not":{"val":{"auraIsActive":{"auraId":{"spellId":2825,"tag":-1,"rank":1}}}}}]}},"castSpell":{"spellId":{"spellId":9876,"rank":6},"target":{"type":"Target"}}}},
-        {"action":{"castSpell":{"spellId":{"spellId":26986},"target":{"type":"Target"}}}}
-      ],
-      "valueVariables": [
-        {"name":"Use Self Innervate","value":{"const":{"val":"false"}}},
-        {"name":"Use Faerie Fire","value":{"const":{"val":"true"}}},
-        {"name":"Use Insect Swarm","value":{"const":{"val":"false"}}}
+  "type": "TypeAPL",
+  "prepullActions": [
+    {
+      "action": {
+        "castSpell": {
+          "spellId": {
+            "itemId": 13937
+          }
+        }
+      },
+      "doAtValue": {
+        "math": {
+          "op": "OpSub",
+          "lhs": {
+            "const": {
+              "val": "0s"
+            }
+          },
+          "rhs": {
+            "variableRef": {
+              "name": "ley to wrath"
+            }
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "spellIsKnown": {
+            "spellId": {
+              "spellId": 1259705
+            }
+          }
+        },
+        "groupReference": {
+          "groupName": "Read Leyline, then Wrath twice"
+        }
+      },
+      "doAtValue": {
+        "math": {
+          "op": "OpSub",
+          "lhs": {
+            "const": {
+              "val": "0s"
+            }
+          },
+          "rhs": {
+            "variableRef": {
+              "name": "ley to wrath"
+            }
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "groupReference": {
+          "groupName": "Read Leyline, then Wrath twice"
+        }
+      },
+      "doAtValue": {
+        "math": {
+          "op": "OpAdd",
+          "lhs": {
+            "math": {
+              "op": "OpSub",
+              "lhs": {
+                "const": {
+                  "val": "0s"
+                }
+              },
+              "rhs": {
+                "variableRef": {
+                  "name": "wrath to pull"
+                }
+              }
+            }
+          },
+          "rhs": {
+            "const": {
+              "val": "0.05s"
+            }
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "groupReference": {
+          "groupName": "Read Leyline, then Wrath twice"
+        }
+      },
+      "doAtValue": {
+        "math": {
+          "op": "OpAdd",
+          "lhs": {
+            "math": {
+              "op": "OpSub",
+              "lhs": {
+                "const": {
+                  "val": "0s"
+                }
+              },
+              "rhs": {
+                "variableRef": {
+                  "name": "wrath flight"
+                }
+              }
+            }
+          },
+          "rhs": {
+            "const": {
+              "val": "0.05s"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "priorityList": [
+    {
+      "notes": "Mana potion under 80% mana, otherwise the offensive potion",
+      "action": {
+        "condition": {
+          "cmp": {
+            "op": "OpLt",
+            "lhs": {
+              "currentManaPercent": {}
+            },
+            "rhs": {
+              "const": {
+                "val": "80%"
+              }
+            }
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "otherId": "OtherActionResourcePotion"
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "castSpell": {
+          "spellId": {
+            "otherId": "OtherActionOffensivePotion"
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "and": {
+            "vals": [
+              {
+                "selectedConjured": {
+                  "conjuredId": {
+                    "itemId": 20520
+                  }
+                }
+              },
+              {
+                "cmp": {
+                  "op": "OpLt",
+                  "lhs": {
+                    "currentManaPercent": {}
+                  },
+                  "rhs": {
+                    "const": {
+                      "val": "70%"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "itemId": 20520
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "and": {
+            "vals": [
+              {
+                "selectedConjured": {
+                  "conjuredId": {
+                    "itemId": 12662
+                  }
+                }
+              },
+              {
+                "cmp": {
+                  "op": "OpLt",
+                  "lhs": {
+                    "currentManaPercent": {}
+                  },
+                  "rhs": {
+                    "const": {
+                      "val": "70%"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "itemId": 12662
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "autocastOtherCooldowns": {}
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "cmp": {
+            "op": "OpLt",
+            "lhs": {
+              "currentManaPercent": {}
+            },
+            "rhs": {
+              "const": {
+                "val": "40%"
+              }
+            }
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "spellId": 29166
+          }
+        }
+      }
+    },
+    {
+      "notes": "5 or more targets, or 4 once Moonfire and Insect Swarm are on all of them",
+      "action": {
+        "condition": {
+          "or": {
+            "vals": [
+              {
+                "cmp": {
+                  "op": "OpGe",
+                  "lhs": {
+                    "numberTargets": {}
+                  },
+                  "rhs": {
+                    "const": {
+                      "val": "5"
+                    }
+                  }
+                }
+              },
+              {
+                "and": {
+                  "vals": [
+                    {
+                      "cmp": {
+                        "op": "OpEq",
+                        "lhs": {
+                          "numberTargets": {}
+                        },
+                        "rhs": {
+                          "const": {
+                            "val": "4"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "dotIsActiveOnAllTargets": {
+                        "spellId": {
+                          "spellId": 9835,
+                          "rank": 10
+                        }
+                      }
+                    },
+                    {
+                      "dotIsActiveOnAllTargets": {
+                        "spellId": {
+                          "spellId": 24977,
+                          "rank": 5
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "spellId": 17402,
+            "rank": 3
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "cmp": {
+            "op": "OpLe",
+            "lhs": {
+              "remainingTime": {}
+            },
+            "rhs": {
+              "const": {
+                "val": "2.5s"
+              }
+            }
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "spellId": 9835,
+            "rank": 10
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "cmp": {
+            "op": "OpGt",
+            "lhs": {
+              "remainingTime": {}
+            },
+            "rhs": {
+              "const": {
+                "val": "8s"
+              }
+            }
+          }
+        },
+        "multidot": {
+          "spellId": {
+            "spellId": 9835,
+            "rank": 10
+          },
+          "maxDots": 4,
+          "maxOverlap": {}
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "cmp": {
+            "op": "OpGt",
+            "lhs": {
+              "remainingTime": {}
+            },
+            "rhs": {
+              "const": {
+                "val": "8s"
+              }
+            }
+          }
+        },
+        "multidot": {
+          "spellId": {
+            "spellId": 24977,
+            "rank": 5
+          },
+          "maxDots": 4,
+          "maxOverlap": {}
+        }
+      }
+    },
+    {
+      "notes": "Starfire while Eclipse is up. The check waits for a running Starfire to land, since it spends a charge",
+      "action": {
+        "condition": {
+          "variableRef": {
+            "name": "eclipse_handler"
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "spellId": 9876,
+            "rank": 6
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "castSpell": {
+          "spellId": {
+            "spellId": 9912,
+            "rank": 8
+          }
+        }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Read Leyline, then Wrath twice",
+      "actions": [
+        {
+          "notes": "High Order Skyborne only, on the first row. On the Wrath rows it is on cooldown",
+          "action": {
+            "condition": {
+              "spellIsKnown": {
+                "spellId": {
+                  "spellId": 1259705
+                }
+              }
+            },
+            "castSpell": {
+              "spellId": {
+                "spellId": 1259705
+              }
+            }
+          }
+        },
+        {
+          "notes": "The two Wrath rows: the first lands just after the pull, the second starts as the first ends",
+          "action": {
+            "castSpell": {
+              "spellId": {
+                "spellId": 9912,
+                "rank": 8
+              }
+            }
+          }
+        }
       ]
+    }
+  ],
+  "valueVariables": [
+    {
+      "name": "wrath flight",
+      "value": {
+        "spellTravelTime": {
+          "spellId": {
+            "spellId": 9912,
+            "rank": 8
+          }
+        }
+      }
+    },
+    {
+      "name": "wrath to pull",
+      "value": {
+        "math": {
+          "op": "OpAdd",
+          "lhs": {
+            "spellCastTime": {
+              "spellId": {
+                "spellId": 9912,
+                "rank": 8
+              }
+            }
+          },
+          "rhs": {
+            "variableRef": {
+              "name": "wrath flight"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "ley to wrath",
+      "value": {
+        "math": {
+          "op": "OpAdd",
+          "lhs": {
+            "math": {
+              "op": "OpAdd",
+              "lhs": {
+                "spellGcdHastedDuration": {
+                  "spellId": {
+                    "spellId": 9912,
+                    "rank": 8
+                  }
+                }
+              },
+              "rhs": {
+                "variableRef": {
+                  "name": "wrath to pull"
+                }
+              }
+            }
+          },
+          "rhs": {
+            "const": {
+              "val": "50ms"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "eclipse_handler",
+      "value": {
+        "or": {
+          "vals": [
+            {
+              "and": {
+                "vals": [
+                  {
+                    "auraIsActive": {
+                      "auraId": {
+                        "spellId": 408255
+                      },
+                      "includeReactionTime": true
+                    }
+                  },
+                  {
+                    "not": {
+                      "val": {
+                        "spellIsCasting": {
+                          "spellId": {
+                            "spellId": 9876,
+                            "rank": 6
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "and": {
+                "vals": [
+                  {
+                    "cmp": {
+                      "op": "OpGe",
+                      "lhs": {
+                        "auraNumStacks": {
+                          "auraId": {
+                            "spellId": 408255
+                          },
+                          "includeReactionTime": true
+                        }
+                      },
+                      "rhs": {
+                        "const": {
+                          "val": "2"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "spellIsCasting": {
+                      "spellId": {
+                        "spellId": 9876,
+                        "rank": 6
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "and": {
+                "vals": [
+                  {
+                    "spellIsHitCapped": {
+                      "spellId": {
+                        "spellId": 9912,
+                        "rank": 8
+                      }
+                    }
+                  },
+                  {
+                    "spellIsCasting": {
+                      "spellId": {
+                        "spellId": 9912,
+                        "rank": 8
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
 }

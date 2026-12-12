@@ -4,6 +4,9 @@ dist/
 .env
 *.log
 bin/
-# Lokale værktøjsindstillinger (Claude Code preview)
+# Local tool settings (Claude Code preview)
 .claude/
 dist-windows/
+
+# WoW Forever: the sim source, CLI and release zips (built from, never committed)
+WoW Forever Wowsims/

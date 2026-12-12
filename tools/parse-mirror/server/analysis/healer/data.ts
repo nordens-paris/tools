@@ -3,9 +3,10 @@
 // events, and the rest is fetched page by page). Report data is cached forever, so a second healer
 // from the same raid costs nothing.
 import type { WclReader } from '../../wcl/reader.ts';
-import type { WclActor, WclCombatantInfo, WclEvent, WclFight, WclFightsResponse } from '../../wcl/types.ts';
+import { isPlayer, type WclActor, type WclCombatantInfo, type WclEvent, type WclFight, type WclFightsResponse } from '../../wcl/types.ts';
 import { ANETHERON } from '../../../shared/healerScore.ts';
 import { spellName } from '../../data/spellNames.ts';
+import { normalizeCombatantInfo } from '../../wcl/forever.ts';
 
 
 /** A table row split by actor (healing done, damage taken). Icons carry the spec. */
@@ -42,11 +43,13 @@ const CAST_TYPES = ['cast', 'begincast'];
 const BUFF_TYPES = ['applybuff', 'applybuffstack', 'refreshbuff', 'removebuff', 'removebuffstack'];
 /**
  * Debuffs that decide what a healer can do, fetched on their boss only (one request each): a ghost
- * of Teron's Shadow of Death can't heal, and Carrion Swarm cuts healing done by 75%.
+ * of Teron's Shadow of Death can't heal, and Carrion Swarm cuts healing done by 75%. The boss is found by its TBC
+ * encounter id or its name, and the debuff by its name: WoW Forever's Hyjal has its own encounter and spell ids,
+ * unknown until the raid opens.
  */
 const HEALER_DEBUFFS = {
-  shadowOfDeath: { bosses: new Set([604, 50604]), id: 40251 },
-  carrionSwarm: { bosses: ANETHERON, id: 31306 },
+  shadowOfDeath: { bosses: new Set([604, 50604]), boss: 'Teron Gorefiend', name: 'Shadow of Death' },
+  carrionSwarm: { bosses: ANETHERON, boss: 'Anetheron', name: 'Carrion Swarm' },
 };
 export type HealerDebuff = keyof typeof HEALER_DEBUFFS;
 
@@ -63,6 +66,7 @@ export const FIELDS = [
   'absorbed',
   'tick',
   'hitPoints',
+  'maxHitPoints',
   'resourceActor',
   'classResources',
   'stack',
@@ -77,13 +81,15 @@ export const FIELDS = [
   'blocked',
   // The actor's armor at the time (combatant info has it only at the pull, before a bear shifts).
   'armor',
+  // The actor's attack power at the time (Forever's Sunder Armor threat adds 5% of it).
+  'attackPower',
 ] as const;
 
 /**
- * Back to the TBC names the analyses match on: non-English logs are fetched with translate=true,
- * which gives modern names.
+ * Back to the game's own names the analyses match on (WoWSims Forever's spell names): non-English logs are
+ * fetched with translate=true, which gives modern names.
  */
-export function tbcNames(fights: WclFightsResponse, events: WclEvent[][], auras: { auras: { guid: number; name: string }[] }[] = []) {
+export function gameNames(fights: WclFightsResponse, events: WclEvent[][], auras: { auras: { guid: number; name: string }[] }[] = []) {
   if (fights.lang === 'en') return;
   for (const list of events) for (const e of list) if (e.ability) e.ability.name = spellName(e.ability.guid, e.ability.name);
   for (const table of auras) for (const a of table.auras) a.name = spellName(a.guid, a.name);
@@ -94,7 +100,7 @@ export async function fetchHealerFight(client: WclReader, report: string, fightI
   const fl = fights ?? (await client.fights(report));
   const fight = fl.fights.find((f) => f.id === fightId);
   if (!fight) throw new Error(`Fight ${fightId} not found in report ${report}`);
-  const players = fl.friendlies.filter((a) => a.type !== 'Pet' && a.type !== 'NPC' && a.fights.some((f) => f.id === fightId));
+  const players = fl.friendlies.filter((a) => isPlayer(a) && a.fights.some((f) => f.id === fightId));
   const [s, e] = [fight.start_time, fight.end_time];
   const range = { start: s, end: e };
   // Casts, buffs, mana and combatant info in one request. It also has what those views leave out:
@@ -109,11 +115,11 @@ export async function fetchHealerFight(client: WclReader, report: string, fightI
     client.table<{ entries: ActorTableEntry[] }>('damage-taken', report, { ...range, abilityid: 1 }),
     Promise.all(
       Object.entries(HEALER_DEBUFFS)
-        .filter(([, d]) => d.bosses.has(fight.boss))
-        .map(async ([key, d]) => [key, await client.events('debuffs', report, s, e, { abilityid: d.id }, FIELDS)] as const),
+        .filter(([, d]) => d.bosses.has(fight.boss) || fight.name === d.boss)
+        .map(async ([key, d]) => [key, await client.events('debuffs', report, s, e, { filter: `ability.name = "${d.name}"` }, FIELDS)] as const),
     ),
   ]);
-  tbcNames(fl, [healing, damage, log, deaths]);
+  gameNames(fl, [healing, damage, log, deaths]);
   const ids = new Set(players.map((p) => p.id));
   return {
     report,
@@ -125,7 +131,7 @@ export async function fetchHealerFight(client: WclReader, report: string, fightI
     buffs: log.filter((x) => BUFF_TYPES.includes(x.type) && x.targetIsFriendly !== false),
     deaths,
     resources: log.filter((x) => x.type === 'resourcechange'),
-    combatants: log.filter((x) => x.type === 'combatantinfo' && x.timestamp <= s + 1000) as unknown as HealerFightData['combatants'],
+    combatants: (log.filter((x) => x.type === 'combatantinfo' && x.timestamp <= s + 1000) as unknown as HealerFightData['combatants']).map(normalizeCombatantInfo),
     healingDone: healingDone.entries,
     meleeTaken: meleeTaken.entries,
     debuffs: Object.fromEntries(debuffs),

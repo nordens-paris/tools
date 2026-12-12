@@ -31,7 +31,7 @@ for (const [id, spec] of m.healers) {
   console.log(`  ${g.description}`);
   for (const p of g.peers) {
     console.log(
-      `  - ${p.name} (${p.region}) ${p.raidRanking.metric} #${p.raidRanking.rank} ${p.raidRanking.guild ?? ''}: ${p.raid.healers} healers, ` +
+      `  - ${p.name} (${p.region}) ${p.raidRanking ? `${p.raidRanking.metric} #${p.raidRanking.rank} ${p.raidRanking.guild ?? ''}` : 'this kill'}:${p.raid.healers} healers, ` +
         `${Math.round(p.raid.dtpsPerHealer)}/healer, ${p.raid.deaths} deaths, tanks ${pct(p.tankShareIcon)}, parses median ${Math.round(p.consistency?.median ?? 0)} over ${p.consistency?.kills} kills`,
     );
   }

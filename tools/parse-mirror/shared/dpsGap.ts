@@ -12,10 +12,19 @@ function median(xs: number[]): number {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-/** Median of (real − luck) / sim DPS over the top players; 1 when there's nothing to go on. */
+/** The players you're compared with: not you, and not a player whose sim is missing a weapon or more (partialSim). */
+export const groupRows = (rows: SimPlayerResult[]) => rows.filter((e) => e.rank && !e.partialSim);
+
+/** Groups smaller than this are too few to scale the sim by: one or two players' own play would set it. */
+export const MIN_SCALE_ROWS = 3;
+
+/**
+ * Median of (real − luck) / sim DPS over the top players; 1 when there's too little to go on (a small
+ * reference group, or baseline mode's one "Your sim" row, which is 1 by construction).
+ */
 export function simScale(rows: SimPlayerResult[]): number {
-  const ratios = rows.filter((e) => e.rank && e.simDps > 0).map((e) => (e.actualDps - e.luck.luckDps) / e.simDps);
-  return ratios.length ? median(ratios) : 1;
+  const ratios = groupRows(rows).filter((e) => e.simDps > 0).map((e) => (e.actualDps - e.luck.luckDps) / e.simDps);
+  return ratios.length >= MIN_SCALE_ROWS ? median(ratios) : 1;
 }
 
 export function gapParts(e: SimPlayerResult, you: SimPlayerResult, k: number): Record<GapPart, number> {
@@ -48,7 +57,7 @@ export interface GapNoise {
  * conservative bound from each player's standard errors) and the noise in the luck estimates.
  */
 export function gapNoise(rows: SimPlayerResult[], you: SimPlayerResult): GapNoise {
-  const others = rows.filter((e) => e.rank);
+  const others = groupRows(rows);
   const k = simScale(rows);
   const avgSe = (f: (e: SimPlayerResult) => number | undefined) => meanOf(others.map((e) => f(e) ?? 0));
   const group = you.noise?.group;
@@ -155,7 +164,7 @@ function spread(xs: (number | undefined)[]): { group?: number; range?: [number, 
 export function playByAbility(rows: SimPlayerResult[], you: SimPlayerResult, k: number, minShare = 0.02): PlayByAbility | undefined {
   if (!you.abilities?.length) return undefined;
   const mineAll = you.abilities;
-  const others = rows.filter((e) => e.rank);
+  const others = groupRows(rows);
   const playOf = (p: SimPlayerResult) => p.actualDps - p.luck.luckDps - k * p.simDps;
   // Each ability's luck: its direct luck plus its share of the rest of the player's luck.
   const luckOf = (p: SimPlayerResult, a: AbilityPlay) => {

@@ -1,0 +1,559 @@
+// Warcraft Logs v2 (GraphQL) client for rankings, character parses and guild reports.
+//
+// WoW Forever's rankings are only on the v2 API; its report data still comes through v1
+// (client.ts). The adapters here return the v1 shapes (types.ts), so WclReader callers don't change.
+// Forever's own site (forever.warcraftlogs.com) hands out tokens but has no /api/v2/client; the
+// classic site's API serves the same database, Forever zones included, so that is the default host.
+//
+// Credentials (WCL_CLIENT_ID, WCL_CLIENT_SECRET) are the server's own: the token lives in memory
+// only, and neither it nor the secret is ever logged. Without them every method returns an empty
+// result and warns once, so a server without a v2 client still starts.
+import { game } from '../game.ts';
+import { RANKINGS_TTL_MS, cachePath, readCache, sleep, withSlot, writeCache } from './client.ts';
+import type { WclParse, WclRaidRanking, WclRaidRankingsResponse, WclRanking, WclRankingsResponse } from './types.ts';
+
+/** Empty answers ("rankings not open yet", nobody ranked) are asked again this soon. */
+export const EMPTY_TTL_MS = 15 * 60 * 1000;
+const GUILD_REPORTS_TTL_MS = 60 * 60 * 1000;
+/** Server name -> slug lists change only when realms open. */
+const SERVERS_TTL_MS = 24 * 60 * 60 * 1000;
+/** A token is fetched again this long before Warcraft Logs says it expires. */
+const TOKEN_MARGIN_MS = 5 * 60 * 1000;
+const MAX_RETRY_WAIT_MS = 20_000;
+
+/** Whether this game's rankings and parses come from v2 (WoW Forever has no v1 rankings). */
+export const rankingsFromV2 = () => game.id === 'forever';
+
+/**
+ * Warcraft Logs class and spec names by the v1 IDs the specs use (server/specs/). The same IDs as
+ * v2's gameData.classes; the slug is what characterRankings' className/specName take.
+ */
+const CLASSES: Record<number, { slug: string; specs: Record<number, string> }> = {
+  2: { slug: 'Druid', specs: { 1: 'Balance', 2: 'Feral', 3: 'Guardian', 4: 'Restoration' } },
+  3: { slug: 'Hunter', specs: { 1: 'BeastMastery', 2: 'Marksmanship', 3: 'Survival' } },
+  4: { slug: 'Mage', specs: { 1: 'Arcane', 2: 'Fire', 3: 'Frost' } },
+  6: { slug: 'Paladin', specs: { 1: 'Holy', 2: 'Protection', 3: 'Retribution' } },
+  7: { slug: 'Priest', specs: { 1: 'Discipline', 2: 'Holy', 3: 'Shadow' } },
+  8: { slug: 'Rogue', specs: { 1: 'Assassination', 2: 'Combat', 3: 'Subtlety' } },
+  9: { slug: 'Shaman', specs: { 1: 'Elemental', 2: 'Enhancement', 3: 'Restoration' } },
+  10: { slug: 'Warlock', specs: { 1: 'Affliction', 2: 'Demonology', 3: 'Destruction' } },
+  11: { slug: 'Warrior', specs: { 1: 'Arms', 2: 'Fury', 3: 'Protection' } },
+};
+const squash = (s: string) => s.replace(/\s+/g, '');
+
+/** v2 class and spec names for v1 IDs; undefined for a pair Warcraft Logs doesn't have. */
+export function classSpecNames(classId: number, specId: number) {
+  const c = CLASSES[classId];
+  const spec = c?.specs[specId];
+  return c && spec ? { className: c.slug, specName: spec } : undefined;
+}
+
+/** v1 class and spec IDs for a ranking row's names ("Hunter", "Beast Mastery" or "BeastMastery"). */
+export function classSpecIds(className: string, specName: string) {
+  for (const [id, c] of Object.entries(CLASSES)) {
+    if (c.slug !== squash(className)) continue;
+    const spec = Object.entries(c.specs).find(([, name]) => name === squash(specName));
+    return { classId: Number(id), specId: spec ? Number(spec[0]) : 0 };
+  }
+  return { classId: 0, specId: 0 };
+}
+
+/**
+ * A server's slug guessed from its name: lower case, spaces to dashes, apostrophes, dashes and
+ * brackets dropped ("Ra-den" -> "raden", "Arugal (AU)" -> "arugal-au"). Names that don't follow
+ * this (Russian, Korean and Taiwanese realms) are looked up in the region's server list instead.
+ */
+export const slugify = (server: string) =>
+  server
+    .trim()
+    .toLowerCase()
+    .replace(/['’()-]/g, '')
+    .replace(/\s+/g, '-');
+
+/** Rankings JSON from characterRankings / fightRankings; `error` when the zone isn't ranked (yet). */
+interface RankingsJson<Row> {
+  error?: string;
+  page?: number;
+  hasMorePages?: boolean;
+  count?: number;
+  rankings?: Row[];
+}
+
+interface ReportRef {
+  code: string;
+  fightID: number;
+  startTime: number;
+}
+interface ServerRef {
+  name: string;
+  region: string;
+}
+
+interface CharacterRankingRow {
+  name: string;
+  class: string;
+  spec: string;
+  amount: number;
+  duration: number;
+  startTime: number;
+  report: ReportRef;
+  // Missing on an anonymous player's row (hidden).
+  server?: ServerRef | null;
+  guild?: { name: string | null } | null;
+  bracketData?: number;
+  hidden?: boolean;
+}
+
+interface FightRankingRow {
+  duration: number;
+  startTime: number;
+  report: ReportRef;
+  server?: ServerRef | null;
+  guild?: { name: string | null } | null;
+  damageTaken: number;
+  deaths: number;
+  tanks: number;
+  healers: number;
+  melee: number;
+  ranged: number;
+  size: number;
+}
+
+interface ZoneRankingsJson {
+  error?: string;
+  zone?: number;
+  rankings?: { encounter: { id: number; name: string }; totalKills?: number }[];
+}
+
+interface EncounterRankingsJson {
+  error?: string;
+  ranks?: {
+    rankPercent: number;
+    rankTotalParses?: number;
+    historicalTotalParses?: number;
+    todayPercent?: number;
+    todayTotalParses?: number;
+    report: ReportRef;
+    duration: number;
+    startTime: number;
+    amount: number;
+    bracketData?: number;
+    spec: string;
+  }[];
+}
+
+/** A guild's report, in the shape of v1's reports/guild. */
+export interface GuildReport {
+  id: string;
+  title: string;
+  owner: string;
+  start: number;
+  end: number;
+  zone: number;
+}
+
+/** A percentile out of `outOf` parses as a rank (1 = best). */
+const rankOf = (percent: number, outOf: number) => Math.min(outOf, Math.max(1, Math.round(((100 - percent) / 100) * outOf) + 1));
+
+const noRankings = <T,>(): { count: number; hasMorePages: boolean; rankings: T[] } => ({ count: 0, hasMorePages: false, rankings: [] });
+
+export interface WclV2Options {
+  host?: string;
+  clientId?: string;
+  clientSecret?: string;
+}
+
+export class WclV2 {
+  readonly host: string;
+  private clientId: string;
+  private clientSecret: string;
+  private token?: { value: string; expiresAt: number };
+  private tokenFetch?: Promise<string>;
+  private warned = false;
+  private inflight = new Map<string, Promise<unknown>>();
+  /** Per region: server name (lower case) -> slug. */
+  private slugs = new Map<string, Promise<Map<string, string>>>();
+
+  constructor(opts: WclV2Options = {}) {
+    this.host = opts.host || process.env.WCL_V2_HOST || 'classic.warcraftlogs.com';
+    this.clientId = opts.clientId ?? process.env.WCL_CLIENT_ID ?? '';
+    this.clientSecret = opts.clientSecret ?? process.env.WCL_CLIENT_SECRET ?? '';
+  }
+
+  configured() {
+    return !!(this.clientId && this.clientSecret);
+  }
+
+  /** Without credentials: the empty answer, and one warning per process. */
+  private missing<T>(empty: T): T {
+    if (!this.warned) {
+      this.warned = true;
+      console.warn('WCL_CLIENT_ID / WCL_CLIENT_SECRET are not set: Warcraft Logs v2 rankings and parses come back empty (see .env.example).');
+    }
+    return empty;
+  }
+
+  private async accessToken(): Promise<string> {
+    if (this.token && Date.now() < this.token.expiresAt) return this.token.value;
+    this.tokenFetch ??= (async () => {
+      try {
+        const res = await fetch(`https://${this.host}/oauth/token`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            authorization: `Basic ${Buffer.from(`${this.clientId}:${this.clientSecret}`).toString('base64')}`,
+          },
+          body: 'grant_type=client_credentials',
+        });
+        // The body may echo what was sent; only the status goes into the message.
+        if (!res.ok) throw new Error(`Warcraft Logs refused the v2 client credentials (${res.status}). Check WCL_CLIENT_ID and WCL_CLIENT_SECRET.`);
+        const body = (await res.json()) as { access_token?: string; expires_in?: number };
+        if (!body.access_token) throw new Error('Warcraft Logs gave no v2 access token.');
+        const lifetime = (body.expires_in ?? 3600) * 1000;
+        this.token = { value: body.access_token, expiresAt: Date.now() + Math.max(lifetime - TOKEN_MARGIN_MS, lifetime / 2) };
+        return body.access_token;
+      } finally {
+        this.tokenFetch = undefined;
+      }
+    })();
+    return this.tokenFetch;
+  }
+
+  /** One GraphQL request: a fresh token on 401, retries on 429 and 5xx as in the v1 client. */
+  async query<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+    return withSlot(async () => {
+      let refreshed = false;
+      for (let attempt = 0; ; attempt++) {
+        const token = await this.accessToken();
+        let res: Response;
+        try {
+          res = await fetch(`https://${this.host}/api/v2/client`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
+            body: JSON.stringify({ query, variables }),
+          });
+        } catch (err) {
+          if (attempt < 2) {
+            await sleep(2_000 * 2 ** attempt);
+            continue;
+          }
+          throw new Error(`Couldn't reach Warcraft Logs (${(err as Error).message}).`);
+        }
+        if (res.status === 401 && !refreshed) {
+          // Expired or revoked early: one new token, then give up.
+          refreshed = true;
+          this.token = undefined;
+          continue;
+        }
+        if (res.status === 429 && attempt < 4) {
+          const retryAfter = Number(res.headers.get('retry-after'));
+          if (retryAfter * 1000 > MAX_RETRY_WAIT_MS) {
+            console.warn(`Warcraft Logs v2 rate limited for ${Math.round(retryAfter)} s`);
+            throw new Error(`Warcraft Logs is rate limiting rankings requests for another ${Math.ceil(retryAfter / 60)} min.`);
+          }
+          await sleep(retryAfter > 0 ? retryAfter * 1000 : 15_000 * 2 ** attempt);
+          continue;
+        }
+        if (res.status >= 500 && attempt < 2) {
+          await sleep(2_000 * 2 ** attempt);
+          continue;
+        }
+        if (res.status === 401 || res.status === 403) throw new Error(`Warcraft Logs refused the v2 request (${res.status}). Check WCL_CLIENT_ID and WCL_CLIENT_SECRET.`);
+        if (!res.ok) throw new Error(`Warcraft Logs v2 failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+        const body = (await res.json()) as { data?: T; errors?: { message: string }[] };
+        if (body.errors?.length) throw new Error(`Warcraft Logs v2: ${body.errors[0].message}`);
+        return body.data as T;
+      }
+    });
+  }
+
+  /** Disk-cached (shared with v1's cache folder); `ttl` decides by the answer how long it's good. */
+  private async cached<T>(key: string, ttl: (data: T) => number, fetchIt: () => Promise<T>): Promise<T> {
+    const cacheKey = `${this.host}/v2/${key}`;
+    const base = cachePath(cacheKey);
+    const hit = await readCache<T>(base);
+    if (hit && Date.now() - hit.mtimeMs < ttl(hit.data)) return hit.data;
+    const pending = this.inflight.get(cacheKey);
+    if (pending) return pending as Promise<T>;
+    const fetching = (async () => {
+      const data = await fetchIt();
+      await writeCache(base, data);
+      return data;
+    })();
+    this.inflight.set(cacheKey, fetching);
+    try {
+      return await fetching;
+    } finally {
+      this.inflight.delete(cacheKey);
+    }
+  }
+
+  /** Rankings of a class and spec on a boss, 100 per page, in v1's shape. */
+  async rankings(encounterId: number, classId: number, specId: number, page = 1, metric: 'dps' | 'hps' = 'dps'): Promise<WclRankingsResponse> {
+    if (!this.configured()) return this.missing(noRankings<WclRanking>());
+    const names = classSpecNames(classId, specId);
+    if (!names) return noRankings();
+    return this.cached(
+      `rankings/${encounterId}/${names.className}/${names.specName}/${metric}/${page}`,
+      (r) => (r.rankings.length ? RANKINGS_TTL_MS : EMPTY_TTL_MS),
+      async () => {
+        const data = await this.query<{ worldData: { encounter: { characterRankings: RankingsJson<CharacterRankingRow> } | null } }>(
+          `query ($id: Int!, $className: String!, $specName: String!, $metric: CharacterRankingMetricType, $page: Int) {
+            worldData { encounter(id: $id) { characterRankings(className: $className, specName: $specName, metric: $metric, page: $page) } }
+          }`,
+          { id: encounterId, ...names, metric, page },
+        );
+        const json = data.worldData.encounter?.characterRankings;
+        if (!json?.rankings) return noRankings<WclRanking>();
+        return {
+          count: json.count ?? json.rankings.length,
+          hasMorePages: !!json.hasMorePages,
+          rankings: json.rankings.map((r): WclRanking => {
+            const ids = classSpecIds(r.class, r.spec);
+            return {
+              name: r.name,
+              class: ids.classId,
+              spec: ids.specId,
+              total: r.amount,
+              duration: r.duration,
+              reportID: r.report.code,
+              fightID: r.report.fightID,
+              serverName: r.server?.name,
+              regionName: r.server?.region,
+              guildName: r.guild?.name ?? undefined,
+              itemLevel: r.bracketData,
+              ...(r.hidden ? { hidden: true } : {}),
+            };
+          }),
+        };
+      },
+    );
+  }
+
+  /** Whole-raid rankings: fastest kills, or cleanest (least damage taken, fewest deaths). */
+  async raidRankings(encounterId: number, metric: 'speed' | 'execution', page = 1): Promise<WclRaidRankingsResponse> {
+    if (!this.configured()) return this.missing(noRankings<WclRaidRanking>());
+    return this.cached(
+      `raid-rankings/${encounterId}/${metric}/${page}`,
+      (r) => (r.rankings.length ? RANKINGS_TTL_MS : EMPTY_TTL_MS),
+      async () => {
+        const data = await this.query<{ worldData: { encounter: { fightRankings: RankingsJson<FightRankingRow> } | null } }>(
+          `query ($id: Int!, $metric: FightRankingMetricType, $page: Int) {
+            worldData { encounter(id: $id) { fightRankings(metric: $metric, page: $page) } }
+          }`,
+          { id: encounterId, metric, page },
+        );
+        const json = data.worldData.encounter?.fightRankings;
+        if (!json?.rankings) return noRankings<WclRaidRanking>();
+        return {
+          count: json.count ?? json.rankings.length,
+          hasMorePages: !!json.hasMorePages,
+          rankings: json.rankings.map(
+            (r): WclRaidRanking => ({
+              reportID: r.report.code,
+              fightID: r.report.fightID,
+              startTime: r.startTime,
+              reportStart: r.report.startTime,
+              duration: r.duration,
+              damageTaken: r.damageTaken,
+              deaths: r.deaths,
+              tanks: r.tanks,
+              healers: r.healers,
+              melee: r.melee,
+              ranged: r.ranged,
+              size: r.size,
+              guildName: r.guild?.name ?? undefined,
+              serverName: r.server?.name,
+              regionName: r.server?.region,
+            }),
+          ),
+        };
+      },
+    );
+  }
+
+  /** A region's server slugs by name (lower case), from Warcraft Logs' server list. */
+  private regionSlugs(region: string) {
+    const key = region.toUpperCase();
+    if (!this.slugs.has(key)) {
+      const list = this.cached<[string, string][]>(`servers/${key}`, (l) => (l.length ? SERVERS_TTL_MS : EMPTY_TTL_MS), async () => {
+        const regions = (await this.query<{ worldData: { regions: { id: number; slug: string }[] } }>('{ worldData { regions { id slug } } }')).worldData.regions;
+        const id = regions.find((r) => r.slug.toUpperCase() === key)?.id;
+        const pairs: [string, string][] = [];
+        for (let page = 1; id !== undefined && page <= 20; page++) {
+          const servers = (
+            await this.query<{ worldData: { region: { servers: { has_more_pages: boolean; data: { name: string; slug: string }[] } } | null } }>(
+              `query ($id: Int!, $page: Int) { worldData { region(id: $id) { servers(limit: 100, page: $page) { has_more_pages data { name slug } } } } }`,
+              { id, page },
+            )
+          ).worldData.region?.servers;
+          for (const s of servers?.data ?? []) pairs.push([s.name.toLowerCase(), s.slug]);
+          if (!servers?.has_more_pages) break;
+        }
+        return pairs;
+      }).then((pairs) => new Map(pairs));
+      // A failed lookup is tried again next time; the guess below is used meanwhile.
+      list.catch(() => this.slugs.delete(key));
+      this.slugs.set(key, list);
+    }
+    return this.slugs.get(key)!;
+  }
+
+  private regions = new Map<string, Promise<string | undefined>>();
+
+  /** The region a report was uploaded to ("us", "eu"...), once per report; undefined without credentials or on failure. */
+  reportRegion(code: string): Promise<string | undefined> {
+    if (!this.configured()) return Promise.resolve(undefined);
+    let region = this.regions.get(code);
+    if (!region) {
+      region = this.query<{ reportData: { report: { region?: { slug: string } | null } | null } }>(
+        'query ($code: String!) { reportData { report(code: $code) { region { slug } } } }',
+        { code },
+      )
+        .then((d) => d.reportData.report?.region?.slug.toLowerCase())
+        .catch(() => {
+          // Tried again next time.
+          this.regions.delete(code);
+          return undefined;
+        });
+      this.regions.set(code, region);
+    }
+    return region;
+  }
+
+  /** A server's slug from its name as logs show it. */
+  async serverSlug(server: string, region: string) {
+    const known = await this.regionSlugs(region).catch(() => undefined);
+    return known?.get(server.trim().toLowerCase()) ?? slugify(server);
+  }
+
+  /**
+   * The characters Warcraft Logs ranked in a report, as [id, name (lower case), server slug, region (upper case)]. Cached: once the
+   * report's kills are ranked the list doesn't change.
+   */
+  private rankedCharacters(code: string) {
+    return this.cached<[number, string, string, string][]>(`ranked-characters/${code}`, (l) => (l.length ? RANKINGS_TTL_MS : EMPTY_TTL_MS), async () => {
+      const data = await this.query<{ reportData: { report: { rankedCharacters: { id: number; name: string; server: { slug: string; region: { slug: string } | null } | null }[] | null } | null } }>(
+        'query ($code: String!) { reportData { report(code: $code) { rankedCharacters { id name server { slug region { slug } } } } } }',
+        { code },
+      );
+      return (data.reportData.report?.rankedCharacters ?? []).map((c) => [c.id, c.name.toLowerCase(), c.server?.slug ?? '', (c.server?.region?.slug ?? '').toUpperCase()]);
+    });
+  }
+
+  /**
+   * A character's v2 ID. WoW Forever's characters (two-part names on the "Normal" and "PvP" servers) aren't found
+   * by name, server and region, only by ID, so a report they were ranked in is asked first (one request for the
+   * whole raid), then the name lookup, which works for other games.
+   */
+  async characterId(name: string, serverSlug: string, region: string, report?: string): Promise<number | undefined> {
+    if (report) {
+      const lower = name.toLowerCase();
+      const ranked = await this.rankedCharacters(report).catch(() => [] as [number, string, string, string][]);
+      const hit = ranked.find(([, n, s, r]) => n === lower && s === serverSlug && r === region.toUpperCase());
+      if (hit) return hit[0];
+    }
+    const data = await this.query<{ characterData: { character: { id: number } | null } }>(
+      'query ($name: String!, $serverSlug: String!, $serverRegion: String!) { characterData { character(name: $name, serverSlug: $serverSlug, serverRegion: $serverRegion) { id } } }',
+      { name, serverSlug, serverRegion: region },
+    );
+    return data.characterData.character?.id;
+  }
+
+  /**
+   * A character's ranked kills in a zone (default: Warcraft Logs' current one), every kill of every
+   * boss, in v1's shape. Empty when the character isn't on that server and region. `report`: a report
+   * the character is in, where WoW Forever's characters are found (see characterId).
+   */
+  async parses(name: string, server: string, region: string, zone?: number, metric: 'dps' | 'hps' = 'dps', report?: string): Promise<WclParse[]> {
+    if (!this.configured()) return this.missing([] as WclParse[]);
+    const serverSlug = await this.serverSlug(server, region);
+    return this.cached(
+      `parses/${region}/${serverSlug}/${name.toLowerCase()}/${zone ?? 0}/${metric}`,
+      (p) => (p.length ? RANKINGS_TTL_MS : EMPTY_TTL_MS),
+      async () => {
+        const id = await this.characterId(name, serverSlug, region, report);
+        if (id === undefined) return [];
+        // The zone's bosses and how often the character killed each; then every kill of those.
+        const first = await this.query<{ characterData: { character: { zoneRankings: ZoneRankingsJson } | null } }>(
+          `query ($id: Int!, $metric: CharacterPageRankingMetricType, $zone: Int) {
+            characterData { character(id: $id) { zoneRankings(metric: $metric, zoneID: $zone) } }
+          }`,
+          { id, metric, zone: zone ?? 0 },
+        );
+        const bosses = (first.characterData.character?.zoneRankings?.rankings ?? []).filter((r) => (r.totalKills ?? 0) > 0).map((r) => r.encounter);
+        if (!bosses.length) return [];
+        const fields = bosses.map((b, i) => `e${i}: encounterRankings(encounterID: ${Math.trunc(b.id)}, metric: $metric)`).join('\n');
+        const second = await this.query<{ characterData: { character: Record<string, EncounterRankingsJson> | null } }>(
+          `query ($id: Int!, $metric: CharacterRankingMetricType) {
+            characterData { character(id: $id) { ${fields} } }
+          }`,
+          { id, metric },
+        );
+        const character = second.characterData.character ?? {};
+        return bosses.flatMap((boss, i) =>
+          (character[`e${i}`]?.ranks ?? []).map((k): WclParse => {
+            const outOf = k.rankTotalParses ?? k.historicalTotalParses;
+            return {
+              encounterID: boss.id,
+              encounterName: boss.name,
+              spec: k.spec,
+              reportID: k.report.code,
+              fightID: k.report.fightID,
+              characterName: name,
+              server,
+              percentile: k.rankPercent,
+              total: k.amount,
+              duration: k.duration,
+              startTime: k.startTime,
+              ilvlKeyOrPatch: k.bracketData,
+              // v2 gives the percentile and how many parses there are; the rank follows from them.
+              ...(outOf ? { outOf, rank: rankOf(k.rankPercent, outOf) } : {}),
+              ...(k.todayTotalParses && k.todayPercent !== undefined
+                ? { today: { percentile: k.todayPercent, outOf: k.todayTotalParses, rank: rankOf(k.todayPercent, k.todayTotalParses) } }
+                : {}),
+              // Fresh rankings: the kill is listed with 0 % out of 0 parses until Warcraft Logs works them out.
+              ...(outOf ? {} : { pending: true }),
+            };
+          }),
+        );
+      },
+    );
+  }
+
+  /** A guild's reports (newest first), optionally in one zone. Cached for an hour. */
+  async guildReports(guildName: string, serverSlug: string, region: string, zoneId?: number): Promise<GuildReport[]> {
+    if (!this.configured()) return this.missing([] as GuildReport[]);
+    return this.cached(
+      `guild-reports/${region}/${serverSlug}/${guildName.toLowerCase()}/${zoneId ?? 0}`,
+      (r) => (r.length ? GUILD_REPORTS_TTL_MS : EMPTY_TTL_MS),
+      async () => {
+        const data = await this.query<{
+          reportData: { reports: { data: { code: string; title: string; startTime: number; endTime: number; zone: { id: number } | null; owner: { name: string } | null }[] } | null };
+        }>(
+          `query ($guildName: String!, $serverSlug: String!, $region: String!, $zone: Int) {
+            reportData { reports(guildName: $guildName, guildServerSlug: $serverSlug, guildServerRegion: $region, zoneID: $zone, limit: 100) {
+              data { code title startTime endTime zone { id } owner { name } }
+            } }
+          }`,
+          { guildName, serverSlug, region, zone: zoneId ?? 0 },
+        );
+        return (data.reportData.reports?.data ?? []).map((r) => ({
+          id: r.code,
+          title: r.title,
+          owner: r.owner?.name ?? '',
+          start: r.startTime,
+          end: r.endTime,
+          zone: r.zone?.id ?? 0,
+        }));
+      },
+    );
+  }
+}
+
+let shared: WclV2 | undefined;
+/** The server's v2 client (credentials from the environment), made on first use. */
+export function wclV2(): WclV2 {
+  shared ??= new WclV2();
+  return shared;
+}

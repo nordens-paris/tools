@@ -67,16 +67,21 @@ export function Progress({ progress }: { progress: ProgressSummary }) {
           <div className="report-meta">
             <span className="pill acc">{bosses.length} bosses</span>
             <span className="pill">{kills} ranked kills</span>
+            {bosses.length > 0 && !!progress.pendingKills && <span className="pill">{progress.pendingKills} waiting for a parse</span>}
           </div>
         </div>
         <div className="head-actions">
-          <button onClick={exportCsv}>Export CSV</button>
+          {bosses.length > 0 && <button onClick={exportCsv}>Export CSV</button>}
         </div>
       </section>
 
       {bosses.length === 0 ? (
         <section className="panel">
-          <p className="muted">No ranked kills found for this character in this raid tier.</p>
+          <p className="muted">
+            {progress.pendingKills
+              ? `Warcraft Logs has ranked ${progress.pendingKills} of this character’s kills in this raid tier but hasn’t worked out their parses yet. They show here once it has.`
+              : 'No ranked kills found for this character in this raid tier. Warcraft Logs only ranks raid kills.'}
+          </p>
         </section>
       ) : (
         <>

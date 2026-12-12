@@ -7,6 +7,7 @@ import { KEY_CHANGED, openKeyForm } from './apiKey.ts';
 import { runBrowserSims } from './browserSims.ts';
 import { game } from './game.ts';
 import { version } from '../../package.json';
+import { version as simVersion } from '../../data/wowsims/version.json';
 import { APP_NAME, GUILD_NAME } from './brand.ts';
 import { ApiKeyPanel } from './components/ApiKeyPanel.tsx';
 import { BossPicker } from './components/BossPicker.tsx';
@@ -19,7 +20,7 @@ import { FixFirst } from './components/FixFirst.tsx';
 import { Gear } from './components/Gear.tsx';
 import { GuildOverview } from './components/GuildOverview.tsx';
 import { HEALER_TABS, HealerPage } from './components/healer/HealerPage.tsx';
-import { TANK_TABS, TankPage } from './components/tank/TankPage.tsx';
+import { TankPage, tankTabs } from './components/tank/TankPage.tsx';
 import { Landing } from './components/Landing.tsx';
 import { LogSearch } from './components/LogSearch.tsx';
 import { MetricTable } from './components/MetricTable.tsx';
@@ -39,7 +40,7 @@ type Tab = (typeof TABS)[number];
 const asTab = (t?: string): Tab => (TABS as readonly string[]).includes(t ?? '') ? (t as Tab) : 'Overview';
 /** Healer and tank analyses: no sims, their own tabs. */
 type RoleAnalysis = HealerAnalysis | TankAnalysis;
-const roleTabs = (x: RoleAnalysis): string[] => (x.kind === 'healer' ? HEALER_TABS : TANK_TABS);
+const roleTabs = (x: RoleAnalysis): string[] => (x.kind === 'healer' ? HEALER_TABS : tankTabs(x));
 /** Analyses kept for back and forward; each can be megabytes. */
 const KEPT_ANALYSES = 20;
 function keep<T>(cache: Map<string, T>, key: string, value: T) {
@@ -70,7 +71,7 @@ export function App() {
   const latest = useRef(0);
   // Fights opened this session, so back/forward doesn't re-run the analysis and sims.
   const fightCache = useRef(new Map<string, { analysis: AnalysisResult; sim?: SimResult }>());
-  const fightKey = (r: Extract<Route, { view: 'analysis' }>) => `${r.report}:${r.fight}:${r.source}:${r.peers ? 'peers' : 'top'}`;
+  const fightKey = (r: Extract<Route, { view: 'analysis' }>) => `${r.report}:${r.fight}:${r.source}:${r.vs ?? 'auto'}:${(r.refs ?? []).join(',')}`;
   // Healer and tank analyses have no sims and no "top/peers" toggle: one per fight and player.
   const roleCache = useRef(new Map<string, RoleAnalysis>());
   const roleKey = (r: Extract<Route, { view: 'analysis' }>) => `${r.report}:${r.fight}:${r.source}`;
@@ -78,7 +79,13 @@ export function App() {
     !!x && r.view === 'analysis' && x.report === r.report && x.fight === r.fight && x.you.source === r.source;
   /** Whether an analysis is the one a route asks for (same fight, player and comparison group). */
   const matches = (x: AnalysisResult | undefined, r: Route): x is AnalysisResult =>
-    !!x && r.view === 'analysis' && x.you.report === r.report && x.you.fight === r.fight && x.you.source === r.source && x.comparison.mode === (r.peers ? 'peers' : 'top');
+    !!x &&
+    r.view === 'analysis' &&
+    x.you.report === r.report &&
+    x.you.fight === r.fight &&
+    x.you.source === r.source &&
+    (x.comparison.requested ?? x.comparison.mode) === (r.vs ?? 'auto') &&
+    (x.comparison.refs ?? []).join(',') === (r.refs ?? []).join(',');
   const tab = route.view === 'analysis' ? asTab(route.tab) : 'Overview';
   const roleTab = (x: RoleAnalysis) => (route.view === 'analysis' && roleTabs(x).includes(route.tab ?? '') ? route.tab! : 'Overview');
 
@@ -182,7 +189,7 @@ export function App() {
         setSimError(undefined);
         setSimLoading(false);
         // Healer and tank analyses run in this browser on the visitor's own key; DPS on the server.
-        const result = (await roleAnalysisHere(r.report, r.fight, r.source)) ?? (await analyze(r.report, r.fight, r.source, r.peers ? 'peers' : 'top'));
+        const result = (await roleAnalysisHere(r.report, r.fight, r.source)) ?? (await analyze(r.report, r.fight, r.source, r.vs ?? 'auto', r.refs));
         if (token !== latest.current) return;
         if (result.kind === 'healer' || result.kind === 'tank') {
           keep(roleCache.current, roleKey(r), result);
@@ -390,7 +397,13 @@ export function App() {
               }
             />
             {route.view === 'analysis' && (
-              <ComparePicker analysis={a} loading={loading} onChange={(peers) => go({ ...route, peers: peers || undefined })} />
+              <ComparePicker key={`${a.you.report}:${a.you.fight}:${a.you.source}`} analysis={a} loading={loading} onChange={(vs, refs) => go({ ...route, vs, refs })} />
+            )}
+            {a.tanked && (
+              <div className="banner warn">
+                You tanked this boss ({a.tanked.bossMeleePct}% of its melee damage). The comparison and the sim assume a DPS player, so the gap
+                below mostly measures the role, not your play.
+              </div>
             )}
             <SummaryCards analysis={a} sim={sim} />
 
@@ -420,8 +433,10 @@ export function App() {
               <>
                 <MetricTable
                   title="Hit chance"
-                  subtitle={`Hit from gear rating, talents and party auras (Draenei, Totem of Wrath), against the ${a.you.hit?.capPct ?? ''}% cap for a raid boss.${
-                    a.you.expertise ? ' Expertise from rating, talents and racial weapon skill: each point takes 0.25% off the boss’s dodge.' : ''
+                  subtitle={`Hit from gear rating and talents, against the ${a.you.hit?.capPct ?? ''}% cap for ${a.spec.caster ? 'spells' : 'special attacks'} on ${
+                    a.you.hit?.raidCapPct !== undefined ? `a level 62 dungeon boss (${a.you.hit.raidCapPct}% on a raid boss)` : 'a level 63 raid boss'
+                  }${a.spec.caster ? '' : '; it drops with weapon skill'}.${
+                    a.you.expertise ? ` Expertise rating (10 per 1%) and weapon skill (0.1% per point) take away the boss’s ${a.you.expertise.capPoints / 10}% dodge.` : ''
                   }`}
                   rows={a.metrics.summary.filter((m) => m.key === 'hit' || m.key === 'expertise')}
                   top={a.top}
@@ -436,7 +451,7 @@ export function App() {
       </main>
 
       <footer className="foot">
-        {GUILD_NAME} · Data from Warcraft Logs · Talents from Classic Armory · Sims by WoWSims (MIT) · Tooltips by Wowhead · v{version}
+        {GUILD_NAME} · Data from Warcraft Logs · Sims by WoWSims Forever {simVersion} (MIT) · Tooltips by Wowhead · v{version}
       </footer>
     </>
   );

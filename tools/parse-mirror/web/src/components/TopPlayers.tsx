@@ -9,7 +9,11 @@ export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
         <div>
           <h2>Compared players</h2>
           <p className="sub">
-            {analysis.comparison.description} {analysis.top.length} {specLabel(analysis.spec.specName)} {analysis.spec.className} kills on {analysis.encounter.name}, from Warcraft Logs rankings.
+            {analysis.comparison.description}{' '}
+            {analysis.top.length > 0 &&
+              `${analysis.top.length} ${specLabel(analysis.spec.specName)} ${analysis.spec.className} ${analysis.top.length === 1 ? 'kill' : 'kills'} on ${analysis.encounter.name}${
+                analysis.comparison.mode === 'reference' ? ', from the logs.' : ', from Warcraft Logs rankings.'
+              }`}
           </p>
         </div>
       </div>
@@ -20,7 +24,7 @@ export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
               <th>Rank</th>
               <th>Player</th>
               <th className="num">DPS</th>
-              <th className="num" title="Hit chance from gear, talents and party auras, against the cap for a raid boss">Hit</th>
+              <th className="num" title="Hit chance from gear and talents, against the cap for a raid boss">Hit</th>
               <th className="num">Kill time</th>
               <th className="num">{analysis.spec.activityLabel}</th>
               <th className="num">Item level</th>
@@ -53,8 +57,8 @@ export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
                 <td className="num">{p.gear.length ? fmt(p.avgItemLevel, 1) : '–'}</td>
                 <td>
                   <span className="mono small">{p.talentSplit.join('/')}</span>{' '}
-                  <span className={`pill ${p.talentSource === 'armory' ? 'acc' : ''}`} title={p.talents}>
-                    {p.talentSource === 'armory' ? 'armory' : 'standard'}
+                  <span className={`pill ${p.talentSource === 'log' ? 'acc' : ''}`} title={p.talents}>
+                    {p.talentSource === 'log' ? 'log' : 'standard'}
                   </span>
                 </td>
                 <td>{p.race}</td>

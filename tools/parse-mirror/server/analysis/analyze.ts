@@ -1,15 +1,19 @@
-// Runs a full comparison: the player's fight vs the top ranked players of the same spec.
+// Runs a full comparison: the player's fight vs a group of players of the same spec (the top ranked
+// players, players a step ahead, other logs of the same boss), or vs the sim of their own setup alone.
 import crypto from 'node:crypto';
 
-import type { AnalysisResult, ComparisonGroup, MetricRow, PlayerFight } from '../../shared/types.ts';
+import type { AnalysisResult, ComparisonGroup, Finding, MetricRow, PlayerFight } from '../../shared/types.ts';
 import { mayBeDps, specForIcon, specNameFor, supportedSpecs } from '../specs/index.ts';
 import type { SpecConfig } from '../specs/types.ts';
 import type { WclClient } from '../wcl/client.ts';
+import { unsimmedGear } from '../sim/request.ts';
+import { rankingZoneOf, talentPointsOf } from '../wcl/forever.ts';
 import type { WclActor, WclFight, WclFightsResponse, WclRanking } from '../wcl/types.ts';
-import { parseOf, parsesFor } from './characters.ts';
+import { isPending, parseOf, parsesFor } from './characters.ts';
 import { collectPlayerFight, findFight, type PlayerFightRaw } from './collect.ts';
 import { buildFindings } from './findings.ts';
 import { markSharedGaps } from './gaps.ts';
+import { bossMeleeShares, TANKED_SHARE } from './tank/data.ts';
 import { median } from './stats.ts';
 
 export interface StoredAnalysis {
@@ -20,6 +24,12 @@ export interface StoredAnalysis {
 }
 
 const TOP_N = 10;
+
+/** What the caller asks for: a group, or `auto` (the top 10, else other logs of the boss, else your sim alone). */
+export type RequestedMode = ComparisonGroup['mode'] | 'auto';
+export const REQUESTED_MODES: RequestedMode[] = ['auto', 'top', 'peers', 'reference', 'baseline'];
+/** Reports pasted as references, at most. Each one is a lookup like a ranked player's. */
+export const MAX_REFERENCE_REPORTS = 5;
 
 /**
  * The DPS spec module for a player: by icon, or for a bare class icon ("Druid") by the talent tree
@@ -56,40 +66,135 @@ export async function analyze(
   fightId: number,
   source: number,
   log: (msg: string) => void = () => {},
-  mode: ComparisonGroup['mode'] = 'top',
+  mode: RequestedMode = 'auto',
   // The spec when the caller already worked it out (see dpsSpecFor).
   knownSpec?: SpecConfig,
+  // Other reports of the same boss to compare with (mode reference, or auto).
+  refs: string[] = [],
 ): Promise<StoredAnalysis> {
   const fights = await client.fights(report);
   const fight = findFight(fights, fightId);
-  if (!fight.boss) throw new Error(`"${fight.name}" is trash, not a boss fight. Pick a boss kill.`);
+  if (!fight.boss) {
+    throw new Error(
+      fight.dungeonPulls?.length
+        ? `"${fight.name}" is a dungeon run. Parse Mirror analyzes raid bosses: pick a raid boss kill.`
+        : `"${fight.name}" is trash, not a boss fight. Pick a boss kill.`,
+    );
+  }
   const actor = fights.friendlies.find((a) => a.id === source);
   if (!actor) throw new Error(`Player ${source} not found in this report`);
   const spec = knownSpec ?? (await dpsSpecFor(client, report, fight, actor));
   if (!spec) {
-    throw new Error(`${actor.name} is ${await specLabelOf(client, report, fight, actor)}; supported so far: ${supportedSpecs.join(', ')}`);
+    throw new Error(`${actor.name} is ${await specLabelOf(client, report, fight, actor)}, which isn't ported to WoW Forever yet. So far: ${supportedSpecs.join(', ')}.`);
   }
 
   log(`Collecting ${actor.name} on ${fight.name}`);
   const warnings: string[] = [];
   // Your other kills can rank too; compare against other players, not yourself.
   const exclude = { report, fight: fightId, name: actor.name, server: actor.server };
-  const { group, candidates } =
-    mode === 'peers' ? await peerCandidates(client, spec, fights, fight, actor) : await topCandidates(client, spec, fight.boss);
-  const [you, top] = await Promise.all([
-    collectPlayerFight(client, spec, report, fightId, source),
-    collectTopPlayers(client, spec, candidates, TOP_N, exclude, warnings, log),
-  ]);
-  if (!fight.kill) warnings.push(`This fight was a wipe; the ${group.players} are compared on kills, so expect differences.`);
+  const youPromise = collectPlayerFight(client, spec, report, fightId, source);
+  // Awaited only after the group is collected: a failure before then (a rate limit) would be an unhandled
+  // rejection, which stops the server. The await below still throws it.
+  youPromise.catch(() => {});
+  const tankedPromise = bossMeleeShares(client, report, fight).then((share) => share(source)).catch(() => 0);
+  // Until Warcraft Logs ranks a boss, `auto` falls back to other logs of it, then to your own sim.
+  const order: ComparisonGroup['mode'][] = mode === 'auto' ? ['top', 'reference', 'baseline'] : [mode];
+  const tried: string[] = [];
+  // The first group that failed with an error (a rate limit, Warcraft Logs down) rather than coming back empty.
+  let failed: string | undefined;
+  // ranked: how many candidates there were to collect from (a top group of a boss only just ranked has fewer than ten).
+  let picked: { group: ComparisonGroup; top: PlayerFightRaw[]; warnings: string[]; ranked?: number } | undefined;
+  for (const m of order) {
+    if (m === 'baseline') {
+      picked = { group: BASELINE_GROUP, top: [], warnings: [] };
+      break;
+    }
+    const groupWarnings: string[] = [];
+    try {
+      const { group, candidates } =
+        m === 'peers'
+          ? await peerCandidates(client, spec, report, fights, fight, actor)
+          : m === 'reference'
+            ? await referenceCandidates(client, spec, report, fights, fight, refs, groupWarnings, actor)
+            : await topCandidates(client, spec, fight.boss);
+      const top = await collectTopPlayers(client, spec, candidates, TOP_N, exclude, groupWarnings, log);
+      if (m === 'reference') rankByDps(top);
+      if (top.length) {
+        picked = { group, top, warnings: groupWarnings, ranked: candidates.filter((c) => !c.hidden).length };
+        break;
+      }
+      tried.push(`no ${group.players} found`);
+    } catch (err) {
+      if (mode !== 'auto') throw err;
+      tried.push((err as Error).message);
+      failed ??= (err as Error).message;
+    }
+    if (mode !== 'auto') throw new Error(EMPTY_GROUP[m]);
+    log(`No ${m} group; trying the next one`);
+  }
+  const { group: picked0, top, warnings: groupWarnings, ranked } = picked!;
+  // A boss only just ranked can have fewer than ten parses of a spec.
+  const chosen: ComparisonGroup =
+    picked0.mode === 'top' && ranked !== undefined && ranked < TOP_N
+      ? { ...picked0, description: `Only ${top.length === 1 ? 'one other parse' : `${top.length} other parses`} of your spec ${top.length === 1 ? 'is' : 'are'} ranked on this boss so far: expect more noise than against ten.` }
+      : picked0;
+  // A failed lookup says why: "no rankings yet" would be wrong while Warcraft Logs is only rate limiting.
+  const fallback =
+    mode === 'auto' && tried.length
+      ? failed && FALLBACK_TO[chosen.mode]
+        ? `Warcraft Logs couldn't be asked for the players to compare with (${failed.replace(/\.$/, '')}), so ${FALLBACK_TO[chosen.mode]}`
+        : FALLBACK_NOTE[chosen.mode]
+      : undefined;
+  const group: ComparisonGroup = { ...chosen, requested: mode, ...(refs.length ? { refs } : {}), ...(fallback ? { fallback } : {}) };
+  warnings.push(...groupWarnings);
+  const you = await youPromise;
+  // The sim plays level 60 characters. One point a level from 10: fewer than 51 means a lower level (a dungeon
+  // run while levelling), and far fewer makes the sim's numbers meaningless.
+  const points = talentPointsOf(you.combatant);
+  if (points !== undefined && points < MIN_TALENT_POINTS) {
+    throw new Error(`${you.fight.name} was about level ${points + 9} on this pull (${points} talent points). The sim plays level 60 characters only.`);
+  }
+  if (points !== undefined && points < 51) warnings.push(`${you.fight.name} has ${points} talent points, so isn't level 60 yet; the sim plays level 60 with these talents.`);
+  if (!fight.kill && top.length) warnings.push(`This fight was a wipe; the ${group.players} are compared on kills, so expect differences.`);
   // Before the findings: "Time not casting" counts only the gaps most of the group didn't have.
   markSharedGaps(you, top, spec.caster);
 
   const metrics = buildMetrics(spec, you.fight, top.map((t) => t.fight));
-  const findings = buildFindings(spec, you.fight, top.map((t) => t.fight), metrics, group);
+  const groupFindings = buildFindings(spec, you.fight, top.map((t) => t.fight), metrics, group);
+  // A tank is judged by threat and staying alive, not by a DPS rotation: say so, and leave out the
+  // rotation and cooldown findings, which would compare a tank with DPS players and a DPS sim.
+  const tankedShare = await tankedPromise;
+  const tanked = tankedShare >= TANKED_SHARE;
+  const findings = tanked
+    ? [tankedFinding(tankedShare), ...groupFindings.filter((f) => f.area !== 'Rotation' && f.area !== 'Cooldowns')]
+    : groupFindings;
 
+  // Dead time counts as fight time everywhere (DPS, idle time, the sim's kill time): say so.
+  if (you.fight.diedAtSec !== undefined && you.fight.diedAtSec < you.fight.durationSec - 10) {
+    const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+    warnings.push(
+      `You died at ${mmss(you.fight.diedAtSec)} of ${mmss(you.fight.durationSec)}. DPS, idle time and Execution count the whole kill, so the time you were dead weighs on all of them.`,
+    );
+  }
+  // Adds count, as Warcraft Logs ranks them; the sim has one target, so cleave and AoE on them can put you over it.
+  const { dps, bossDps } = you.fight;
+  if (bossDps !== undefined && dps > 0 && bossDps < dps * 0.85) {
+    warnings.push(
+      `${Math.round((1 - bossDps / dps) * 100)}% of your damage went to adds. It counts, as it does on Warcraft Logs. The sim has one target, so cleave and AoE on adds can put you over 100% of it; the players you're compared with had the adds too.`,
+    );
+  }
   if (you.combatant === undefined) warnings.push('No gear/talent info in the log for this player (combatant info missing).');
+  // New gear reaches the sim's item database a while after it reaches the game.
+  const unsimmed = unsimmedGear(you.combatant?.gear ?? [], spec.wcl.actorType === 'Hunter');
+  if (unsimmed.ids.length) {
+    const names = unsimmed.ids.map((id) => you.fight.gear.find((g) => g.id === id)?.name ?? `item ${id}`).join(', ');
+    warnings.push(
+      `WoWSims doesn't have your ${names} yet, so the sim leaves ${unsimmed.ids.length > 1 ? 'them' : 'it'} out` +
+        (unsimmed.partial ? ': your simmed DPS reads too low, so Execution, the DPS gap and the what-ifs are off.' : ' and reads a little low.'),
+    );
+  }
   if (you.fight.talentSource === 'preset') {
-    warnings.push("Your talents weren't found on the armory for this spec, so the sim uses the standard build with your tree split.");
+    warnings.push("The log has no talent tree for you, so the sim uses the standard build with your tree split.");
   }
 
   const result: AnalysisResult = {
@@ -104,11 +209,79 @@ export async function analyze(
     metrics,
     findings,
     warnings,
+    ...(tanked ? { tanked: { bossMeleePct: Math.round(tankedShare * 100) } } : {}),
   };
   return { result, spec, you, top };
 }
 
-type Candidate = { ranking: WclRanking; rank: number };
+/**
+ * A player to compare with: a ranked parse, or a player found in a report (then `source` is known).
+ * `rank` is truthy for everyone but you: the UI and the sims tell you apart by it.
+ */
+export interface Candidate {
+  report: string;
+  fight: number;
+  source?: number;
+  name: string;
+  server?: string;
+  region?: string;
+  rank: number;
+  hidden?: boolean;
+  /** The ranking behind it (top and peer groups). */
+  ranking?: WclRanking;
+}
+
+const fromRanking = (ranking: WclRanking, rank: number): Candidate => ({
+  report: ranking.reportID,
+  fight: ranking.fightID,
+  name: ranking.name,
+  server: ranking.serverName,
+  region: ranking.regionName,
+  rank,
+  hidden: ranking.hidden,
+  ranking,
+});
+
+// What an explicitly asked-for group says when it comes back empty.
+const EMPTY_GROUP: Record<ComparisonGroup['mode'], string> = {
+  top: 'Warcraft Logs has no rankings for this boss yet. Compare with other logs of it, or with your own sim.',
+  peers: 'No players with your item level parsed a step ahead of you on this boss.',
+  reference: 'No other player of your spec killed this boss in this report or the pasted ones. Paste a report with one, or compare with your own sim.',
+  baseline: '',
+};
+/** The finding for a player who tanked the boss: the DPS comparison mostly measures the role. */
+function tankedFinding(share: number): Finding {
+  return {
+    severity: 'info',
+    area: 'Fight',
+    title: 'You tanked this boss',
+    detail:
+      `You took ${Math.round(share * 100)}% of the boss's melee damage. The comparison and the sim assume a DPS player behind the boss; ` +
+      'a tank spends its resources and global cooldowns on threat, stays in front of the boss and gets parried. So the rotation and cooldown ' +
+      'findings are left out, and the DPS gap mostly measures the role, not your play. Gear, consumables and buffs still apply.',
+  };
+}
+
+/** Below this many talent points (level 50) a character isn't analyzed: the sim plays level 60. */
+const MIN_TALENT_POINTS = 41;
+
+/** Where `auto` landed after a lookup failed. */
+const FALLBACK_TO: Partial<Record<ComparisonGroup['mode'], string>> = {
+  reference: 'you are compared with other logs of this boss. Try again later for the top players.',
+  baseline: 'you are compared with the sim of your own setup. Try again later for the top players.',
+};
+const FALLBACK_NOTE: Partial<Record<ComparisonGroup['mode'], string>> = {
+  reference: 'Warcraft Logs has no rankings for this boss yet, so you are compared with other logs of it.',
+  baseline: 'Warcraft Logs has no rankings for this boss yet and no other log has your spec on it, so you are compared with the sim of your own setup.',
+};
+
+const BASELINE_GROUP: ComparisonGroup = {
+  mode: 'baseline',
+  label: 'Your sim',
+  description: 'Your fight against what the sim says your own gear, talents and buffs can do on your kill time.',
+  players: 'the sim',
+  short: 'Sim',
+};
 
 const TOP_GROUP: ComparisonGroup = {
   mode: 'top',
@@ -120,7 +293,69 @@ const TOP_GROUP: ComparisonGroup = {
 
 export async function topCandidates(client: WclClient, spec: SpecConfig, encounterId: number) {
   const rankings = await client.rankings(encounterId, spec.wcl.classId, spec.wcl.specId);
-  return { group: TOP_GROUP, candidates: rankings.rankings.map((ranking, i) => ({ ranking, rank: i + 1 })) };
+  return { group: TOP_GROUP, candidates: rankings.rankings.map((ranking, i) => fromRanking(ranking, i + 1)) };
+}
+
+// Players looked up for a reference group, at most (each costs a few requests).
+const MAX_REFERENCE_LOOKUPS = 20;
+
+/**
+ * Players of your spec on the same boss in this report (the same pull and other kills) and in pasted
+ * reports. Ranked by DPS once collected (rankByDps), so the best of them is "Ref 1".
+ */
+async function referenceCandidates(
+  client: WclClient,
+  spec: SpecConfig,
+  report: string,
+  fights: WclFightsResponse,
+  fight: WclFight,
+  refs: string[],
+  warnings: string[],
+  you: WclActor,
+) {
+  const pasted = [...new Set(refs.filter((r) => r !== report))].slice(0, MAX_REFERENCE_REPORTS);
+  const loaded = await Promise.allSettled(pasted.map(async (code) => ({ code, fights: await client.fights(code) })));
+  const reports: { code: string; fights: WclFightsResponse }[] = [{ code: report, fights }];
+  loaded.forEach((res, i) => {
+    if (res.status === 'fulfilled') reports.push(res.value);
+    else warnings.push(`Skipped report ${pasted[i]}: ${res.reason?.message ?? res.reason}`);
+  });
+  const candidates: Candidate[] = [];
+  collect: for (const { code, fights: f } of reports) {
+    // Kills of this boss, and your own pull even if it was a wipe (the others on it fought the same fight).
+    const bossFights = f.fights.filter((x) => x.boss === fight.boss && (x.kill || (code === report && x.id === fight.id)));
+    for (const bf of bossFights) {
+      // Not you (your other kills included): collectTopPlayers leaves you out anyway.
+      const sameClass = f.friendlies.filter(
+        (x) => x.type === spec.wcl.actorType && x.fights.some((y) => y.id === bf.id) && !(x.name === you.name && (!x.server || !you.server || x.server === you.server)),
+      );
+      // Players who tanked the boss aren't a DPS reference.
+      const share = sameClass.length ? await bossMeleeShares(client, code, bf).catch(() => () => 0) : () => 0;
+      for (const a of sameClass) {
+        if (candidates.length >= MAX_REFERENCE_LOOKUPS) break collect;
+        if (share(a.id) >= TANKED_SHARE) continue;
+        if ((await dpsSpecFor(client, code, bf, a).catch(() => undefined)) !== spec) continue;
+        candidates.push({ report: code, fight: bf.id, source: a.id, name: a.name, server: a.server, rank: candidates.length + 1 });
+      }
+    }
+  }
+  const others = reports.length - 1;
+  const group: ComparisonGroup = {
+    mode: 'reference',
+    label: 'Other logs',
+    description:
+      `Other ${spec.specName} ${spec.className}s on this boss in this report` +
+      (others ? ` and ${others} pasted report${others > 1 ? 's' : ''}` : '') +
+      ', best DPS first. A small group: expect more noise than against the top 10.',
+    players: 'other players',
+    short: 'Ref',
+  };
+  return { group, candidates };
+}
+
+/** Reference players have no rank of their own: number them by DPS, best first. */
+function rankByDps(top: PlayerFightRaw[]) {
+  top.sort((a, b) => b.fight.dps - a.fight.dps).forEach((t, i) => (t.fight.rank = i + 1));
 }
 
 // Rankings only go 20 pages (2,000 parses) deep.
@@ -131,17 +366,23 @@ const MAX_RANKING_PAGE = 20;
  * points): what people one step ahead with the same gear do differently. Less luck-driven and
  * easier to copy than the world's best.
  */
-async function peerCandidates(client: WclClient, spec: SpecConfig, fights: WclFightsResponse, fight: WclFight, actor: WclActor) {
-  const { parses } = await parsesFor(client, actor.name, actor.server, fights.zone);
+async function peerCandidates(client: WclClient, spec: SpecConfig, report: string, fights: WclFightsResponse, fight: WclFight, actor: WclActor) {
+  const { parses } = await parsesFor(client, actor.name, actor.server, rankingZoneOf(fight) ?? fights.zone, 'dps', report);
   const mine = parseOf(parses, fights, fight);
+  if (mine && isPending(mine)) {
+    throw new Error('Warcraft Logs hasn’t worked out percentiles for this boss yet, so there’s no “same gear, a step ahead” group for it. Compare with the top 10 instead.');
+  }
   if (!mine?.rank || !mine.outOf) {
     throw new Error('This kill isn’t ranked on Warcraft Logs, so there’s no “same gear, a step ahead” group for it. Compare with the top 10 instead.');
   }
   const ilvl = mine.ilvlKeyOrPatch;
-  const pctLo = Math.min(99, mine.percentile + 5);
-  const pctHi = Math.min(99.9, mine.percentile + 25);
-  const rankFrom = Math.max(1, Math.round(mine.outOf * (1 - pctHi / 100)));
-  const rankTo = Math.max(rankFrom, Math.round(mine.outOf * (1 - pctLo / 100)));
+  // Today's rankings are measured against today's parses: Warcraft Logs' own percentile is locked in when the kill
+  // was ranked, out of far fewer parses (rank 137 of 1,323 then is rank 351 of 3,717 a week later).
+  const now = mine.today ?? { percentile: mine.percentile, outOf: mine.outOf };
+  const pctLo = Math.min(99, now.percentile + 5);
+  const pctHi = Math.min(99.9, now.percentile + 25);
+  const rankFrom = Math.max(1, Math.round(now.outOf * (1 - pctHi / 100)));
+  const rankTo = Math.max(rankFrom, Math.round(now.outOf * (1 - pctLo / 100)));
   // Up to three pages of rankings from the top of the band (cached for hours).
   const firstPage = Math.min(MAX_RANKING_PAGE, Math.ceil(rankFrom / 100));
   const lastPage = Math.min(MAX_RANKING_PAGE, Math.ceil(rankTo / 100), firstPage + 2);
@@ -160,15 +401,18 @@ async function peerCandidates(client: WclClient, spec: SpecConfig, fights: WclFi
   const inBand = (reachable ? all.filter((c) => c.rank >= rankFrom && c.rank <= rankTo) : all).filter((c) => c.ranking.total > mine.total);
   const near = (window: number) =>
     inBand.filter((c) => ilvl === undefined || c.ranking.itemLevel === undefined || Math.abs(c.ranking.itemLevel - ilvl) <= window);
-  const window = near(4).length >= 10 ? 4 : 8;
-  const gap = (c: Candidate) => Math.abs((c.ranking.itemLevel ?? 0) - (ilvl ?? 0));
-  const candidates = near(window).sort((a, b) => gap(a) - gap(b) || a.rank - b.rank);
+  // WoW Forever's raid gear spans a few item levels (57-63), so start close and widen only for want of players.
+  const window = [1, 2, 4].find((w) => near(w).length >= 10) ?? 8;
+  const gap = (c: { ranking: WclRanking }) => Math.abs((c.ranking.itemLevel ?? 0) - (ilvl ?? 0));
+  const candidates = near(window)
+    .sort((a, b) => gap(a) - gap(b) || a.rank - b.rank)
+    .map((c) => fromRanking(c.ranking, c.rank));
   const group: ComparisonGroup = {
     mode: 'peers',
     label: 'Same gear, a step ahead',
     description:
       `Players with item level ${ilvl !== undefined ? `${ilvl - window}–${ilvl + window}` : 'like yours'} whose kill parsed ` +
-      `${Math.round(pctLo)}–${Math.round(pctHi)} (yours: ${Math.round(mine.percentile)}).` +
+      `${Math.round(pctLo)}–${Math.round(pctHi)} (yours: ${Math.round(now.percentile)}${mine.today ? ', all against today’s parses' : ''}).` +
       (reachable ? '' : ' Rankings only go 2,000 deep, so these are the closest listed.'),
     players: 'players a step ahead',
     short: 'Peer',
@@ -188,10 +432,10 @@ export async function collectTopPlayers(
 ): Promise<PlayerFightRaw[]> {
   const top: PlayerFightRaw[] = [];
   const candidates = ranked.filter(
-    ({ ranking: r }) =>
-      !r.hidden &&
-      !(r.reportID === exclude?.report && r.fightID === exclude?.fight) &&
-      !(exclude?.name && r.name === exclude.name && (!exclude.server || r.serverName === exclude.server)),
+    (c) =>
+      !c.hidden &&
+      !(c.report === exclude?.report && c.fight === exclude?.fight && (c.source === undefined || c.name === exclude.name)) &&
+      !(exclude?.name && c.name === exclude.name && (!exclude.server || !c.server || c.server === exclude.server)),
   );
   let next = 0;
   // Collect in parallel batches until we have enough.
@@ -199,18 +443,19 @@ export async function collectTopPlayers(
     const batch = candidates.slice(next, next + (count - top.length));
     next += batch.length;
     const results = await Promise.allSettled(
-      batch.map(async ({ ranking: r, rank }) => {
-        const rFights = await client.fights(r.reportID);
-        const rActor = rFights.friendlies.find(
-          (a) => a.name === r.name && a.type === spec.wcl.actorType && a.fights.some((f) => f.id === r.fightID),
-        );
-        if (!rActor) throw new Error(`could not find ${r.name} in report ${r.reportID}`);
-        return collectPlayerFight(client, spec, r.reportID, r.fightID, rActor.id, { rank, server: r.serverName, region: r.regionName, assumePetScrolls: true });
+      batch.map(async (c) => {
+        let source = c.source;
+        if (source === undefined) {
+          const rFights = await client.fights(c.report);
+          source = rFights.friendlies.find((a) => a.name === c.name && a.type === spec.wcl.actorType && a.fights.some((f) => f.id === c.fight))?.id;
+        }
+        if (source === undefined) throw new Error(`could not find ${c.name} in report ${c.report}`);
+        return collectPlayerFight(client, spec, c.report, c.fight, source, { rank: c.rank, server: c.server, region: c.region, assumePetScrolls: true });
       }),
     );
     results.forEach((res, i) => {
       if (res.status === 'fulfilled') top.push(res.value);
-      else warnings.push(`Skipped rank ${batch[i].rank} (${batch[i].ranking.name}): ${res.reason?.message ?? res.reason}`);
+      else warnings.push(`Skipped rank ${batch[i].rank} (${batch[i].name}): ${res.reason?.message ?? res.reason}`);
     });
     log(`Collected ${top.length}/${count} players to compare with`);
   }
@@ -261,9 +506,11 @@ function buildMetrics(spec: SpecConfig, you: PlayerFight, top: PlayerFight[]): A
       ...(anyPi ? [row('dpsNoPi', 'DPS without Power Infusion', noPi(you), top.map(noPi), true)] : []),
       row('duration', 'Kill time', you.durationSec, top.map((p) => p.durationSec), false, { unit: 's' }),
       row('ilvl', 'Avg item level', you.avgItemLevel, top.map((p) => (p.gear.length ? p.avgItemLevel : null)), true),
-      row('hit', `Hit chance (cap ${spec.hit.capPct}%)`, you.hit?.pct ?? 0, top.map((p) => p.hit?.pct ?? null), null, { unit: '%', digits: 1 }),
-      ...(spec.expertise
-        ? [row('expertise', 'Expertise (26 takes away dodge)', you.expertise?.points ?? 0, top.map((p) => p.expertise?.points ?? null), null, { digits: 0 })]
+      row('hit', `Hit chance (cap ${you.hit?.capPct ?? spec.hit.capPct}%)`, you.hit?.pct ?? 0, top.map((p) => p.hit?.pct ?? null), null, { unit: '%', digits: 1 }),
+      ...(you.expertise
+        ? [
+            row('expertise', `Boss dodge taken away (of ${you.expertise.capPoints / 10}%)`, you.expertise.points / 10, top.map((p) => (p.expertise ? p.expertise.points / 10 : null)), null, { unit: '%', digits: 1 }),
+          ]
         : []),
       ...([you, ...top].some((p) => p.pets?.some((x) => x.kind === 'pet'))
         ? [row('petShare', 'Pet damage share', petShare(you), top.map(petShare), null, { unit: '%' })]

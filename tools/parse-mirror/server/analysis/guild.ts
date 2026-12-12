@@ -1,28 +1,31 @@
 // The whole raid at a glance: every player on every boss kill, with parse, consumes and potions,
-// plus the officer checks in raidAudit.ts (gear, parties, boss debuffs). Built from four calls per
-// boss (damage table, combatant info, debuff table, one event query) plus each player's parses
+// plus the officer checks in raidAudit.ts (gear, raid buffs, boss debuffs). Built from a few calls per
+// boss (damage table, combatant info, debuff table, one event query, buff tables) plus each player's parses
 // (cached for hours), so it stays cheap on the Warcraft Logs quota.
 import type { GuildSummary } from '../../shared/types.ts';
 import { mayHeal } from '../specs/healers.ts';
 import { mayTank } from '../specs/tanks.ts';
 import { mayBeDps, specForIcon } from '../specs/index.ts';
 import type { WclClient } from '../wcl/client.ts';
-import { parseOf, parsesFor } from './characters.ts';
-import { NOT_DPS, consumesAt, fetchRaidEvents, iconByTalents, gearIssues, hasTotemOfWrath, partiesOf, potionsUsed, raidDebuffs } from './raidAudit.ts';
+import { isPlayer } from '../wcl/types.ts';
+import { optionalParses, parseOf, percentileOf } from './characters.ts';
+import { NOT_DPS, consumesAt, fetchRaidEvents, iconByTalents, gearIssues, potionsUsed, raidBuffCoverage, raidBuffRows, raidDebuffs } from './raidAudit.ts';
+import { reportZones } from '../wcl/forever.ts';
 
 export async function guildSummary(client: WclClient, report: string): Promise<GuildSummary> {
   const fights = await client.fights(report);
   const kills = fights.fights.filter((f) => f.boss && f.kill);
-  const players = fights.friendlies.filter((a) => a.type !== 'Pet' && a.type !== 'NPC' && kills.some((k) => a.fights.some((f) => f.id === k.id)));
+  const players = fights.friendlies.filter((a) => isPlayer(a) && kills.some((k) => a.fights.some((f) => f.id === k.id)));
 
   const perBoss = await Promise.all(
     kills.map(async (f) => {
-      const [damage, extra] = await Promise.all([
+      const inFight = players.filter((p) => p.fights.some((x) => x.id === f.id));
+      const [damage, extra, buffCoverage] = await Promise.all([
         client.table('damage-done', report, { start: f.start_time, end: f.end_time }),
         fetchRaidEvents(client, report, f),
+        raidBuffCoverage(client, report, f, inFight),
       ]);
-      const inFight = players.filter((p) => p.fights.some((x) => x.id === f.id));
-      return { fight: f, damage, ...extra, parties: partiesOf(inFight, extra.infos, extra.events) };
+      return { fight: f, damage, ...extra, buffCoverage };
     }),
   );
   // Gear is checked on each player's latest kill.
@@ -30,7 +33,8 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
 
   // Look up one player first: once their server's region is known, everyone else on it needs
   // only one request.
-  const lookup = async (p: (typeof players)[number]) => [p.id, (await parsesFor(client, p.name, p.server, fights.zone)).parses] as const;
+  const lookups = optionalParses();
+  const lookup = async (p: (typeof players)[number]) => [p.id, await lookups.of(client, p.name, p.server, reportZones(fights), 'dps', report)] as const;
   const first = players.length ? [await lookup(players[0])] : [];
   const parses = new Map([...first, ...(await Promise.all(players.slice(1).map(lookup)))]);
 
@@ -38,8 +42,9 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
     report,
     title: fights.title,
     startTime: fights.start,
+    ...(lookups.failed ? { parsesFailed: lookups.failed } : {}),
     bosses: kills.map((f) => ({ fight: f.id, encounterId: f.boss, name: f.name, durationSec: (f.end_time - f.start_time) / 1000 })),
-    parties: perBoss.map((b) => ({ fight: b.fight.id, ...b.parties })),
+    raidBuffs: raidBuffRows(kills, new Map(perBoss.map((b) => [b.fight.id, b.buffCoverage])), players),
     debuffs: raidDebuffs(kills, new Map(perBoss.map((b) => [b.fight.id, b.debuffs])), players),
     players: players
       .map((p) => ({
@@ -59,9 +64,9 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
                 b.fight.id,
                 {
                   dps: durationSec ? total / durationSec : 0,
-                  percentile: parseOf(parses.get(p.id) ?? [], fights, b.fight)?.percentile,
+                  percentile: percentileOf(parseOf(parses.get(p.id) ?? [], fights, b.fight)),
                   consumes: consumesAt(b.infos.find((i) => i.sourceID === p.id), p.icon),
-                  potions: potionsUsed(b.events, p.id),
+                  potions: potionsUsed(b.events, p.id, b.infos.find((i) => i.sourceID === p.id), b.fight.start_time),
                 },
               ];
             }),
@@ -69,7 +74,7 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
         gearIssues: (() => {
           const b = latestInfo(p.id);
           const info = b?.infos.find((i) => i.sourceID === p.id);
-          return b && info ? gearIssues(p.icon, info, hasTotemOfWrath(p, players, b.infos, b.parties.groups)) : [];
+          return b && info ? gearIssues(p.icon, info) : [];
         })(),
       }))
       .sort((a, b) => Number(b.dps) - Number(a.dps) || a.name.localeCompare(b.name)),

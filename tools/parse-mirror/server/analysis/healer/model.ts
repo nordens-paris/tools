@@ -1,9 +1,10 @@
 // The shared view of one fight for the healer metrics: who the tanks and healers are, every
 // player's HP over time, max HP, deaths, and mana read from the log.
 //
-// Log facts this relies on (TBC Anniversary):
-// - hitPoints/maxHitPoints on events are a PERCENT (0-100), for the actor named by resourceActor
-//   (1 = source, 2 = target). Absolute HP needs a max-HP estimate.
+// Log facts this relies on:
+// - hitPoints/maxHitPoints on events are for the actor named by resourceActor (1 = source, 2 = target). WoW Forever
+//   logs them as points (8057 of 9359); TBC Anniversary logged a PERCENT (0-100) with maxHitPoints 100, and absolute
+//   HP needed a max-HP estimate. The timelines here are percents either way.
 // - classResources comes in two layouts: amount/max/type 0/cost (most logs), or shifted one field
 //   (amount = max mana, max = cost, type = current mana) in some loggers' logs, our guild's included.
 // - Hunter Feign Death is logged as a death at full HP.
@@ -19,6 +20,7 @@ export interface LogEvent extends WclEvent {
   absorbed?: number;
   tick?: boolean;
   hitPoints?: number;
+  maxHitPoints?: number;
   resourceActor?: number;
   classResources?: { amount?: number; max?: number; type?: number; cost?: number }[];
   sourceIsFriendly?: boolean;
@@ -30,10 +32,11 @@ export interface LogEvent extends WclEvent {
   unmitigatedAmount?: number;
   blocked?: number;
   armor?: number;
+  attackPower?: number;
 }
 
-/** Base health at level 70 per class, before stamina (WoWSims core/base_stats.go). */
-const BASE_HEALTH: Record<string, number> = { Warrior: 4264, Paladin: 3197, Hunter: 3388, Rogue: 3524, Priest: 3211, Shaman: 2979, Mage: 3213, Warlock: 3310, Druid: 3434 };
+/** Base health at level 60 per class, before stamina (WoWSims Forever sim/core/base_stats.go). */
+const BASE_HEALTH: Record<string, number> = { Warrior: 1689, Paladin: 1381, Hunter: 1467, Rogue: 1523, Priest: 1397, Shaman: 1280, Mage: 1370, Warlock: 1414, Druid: 1483 };
 
 export interface Mana {
   current: number;
@@ -102,7 +105,9 @@ export class FightModel {
   readonly raidDtps: number;
   private readonly hp = new Map<number, Series>();
   private readonly deathTimes = new Map<number, number[]>();
-  private readonly maxHpCache = new Map<number, { value: number; from: 'damage' | 'stamina' }>();
+  private readonly maxHpCache = new Map<number, { value: number; from: 'log' | 'damage' | 'stamina' }>();
+  /** Max HP as the log states it (WoW Forever), by actor, with the event it came on. */
+  private readonly loggedMax = new Map<number, { e: LogEvent; max: number }[]>();
   private readonly stamina = new Map<number, number>();
   private readonly dropsBelow = new Map<number, { t: number; id: number }[]>();
 
@@ -130,7 +135,9 @@ export class FightModel {
       if (who === undefined || !this.players.has(who)) continue;
       let s = this.hp.get(who);
       if (!s) this.hp.set(who, (s = new Series()));
-      s.push(e.timestamp, e.hitPoints);
+      const max = e.maxHitPoints && e.maxHitPoints > 100 ? e.maxHitPoints : undefined;
+      if (max) this.loggedMax.set(who, [...(this.loggedMax.get(who) ?? []), { e, max }]);
+      s.push(e.timestamp, max ? (e.hitPoints / max) * 100 : e.hitPoints);
     }
     for (const e of data.deaths) {
       const who = e.targetID;
@@ -166,7 +173,9 @@ export class FightModel {
       const spec = !this.effectiveBySource.has(id) && healerSpecFor(icon);
       if (spec) this.minorHealers.set(id, spec);
     }
-    const taken = this.damage.reduce((s, e) => s + (e.targetID !== undefined && this.players.has(e.targetID) ? (e.amount ?? 0) : 0), 0);
+    // Absorbed damage counts: healing counts the shields that took it (Power Word: Shield is a Discipline priest's
+    // main heal), so without it healing could read as several times the damage taken.
+    const taken = this.damage.reduce((s, e) => s + (e.targetID !== undefined && this.players.has(e.targetID) ? (e.amount ?? 0) + (e.absorbed ?? 0) : 0), 0);
     this.raidDtps = this.durationSec ? taken / this.durationSec : 0;
   }
 
@@ -231,20 +240,26 @@ export class FightModel {
   }
 
   /**
-   * Max HP: from big hits and the HP percent they took off, else from stamina: the class's base
-   * health plus 10 per stamina point (1 each for the first 20).
+   * Max HP: as the log states it (WoW Forever, the median over the fight), else from big hits and the HP percent they
+   * took off, else from stamina: the class's base health plus 10 per stamina point (1 each for the first 20).
    */
   /** `skip`: hits to leave out (a tank's hits under a big temporary buff); not cached. */
   maxHp(id: number, skip?: (e: LogEvent) => boolean) {
     let m = skip ? undefined : this.maxHpCache.get(id);
     if (m) return m;
+    const logged = (this.loggedMax.get(id) ?? []).filter((x) => !skip?.(x.e)).map((x) => x.max);
+    if (logged.length) {
+      m = { value: median(logged), from: 'log' };
+      if (!skip) this.maxHpCache.set(id, m);
+      return m;
+    }
     const ests: number[] = [];
     for (const e of this.damage) {
       if (e.targetID !== id || e.resourceActor !== 2 || e.hitPoints === undefined || (e.amount ?? 0) <= 1200 || skip?.(e)) continue;
       const drop = this.hpAt(id, e.timestamp - 1) - e.hitPoints;
       if (drop >= 8) ests.push(((e.amount ?? 0) * 100) / drop);
     }
-    m = ests.length >= 3 ? { value: median(ests), from: 'damage' } : { value: (BASE_HEALTH[this.players.get(id)?.icon.split('-')[0] ?? ''] ?? 3300) + Math.max(0, (this.stamina.get(id) || 600) * 10 - 180), from: 'stamina' };
+    m = ests.length >= 3 ? { value: median(ests), from: 'damage' } : { value: (BASE_HEALTH[this.players.get(id)?.icon.split('-')[0] ?? ''] ?? 1450) + Math.max(0, (this.stamina.get(id) || 300) * 10 - 180), from: 'stamina' };
     if (!skip) this.maxHpCache.set(id, m);
     return m;
   }

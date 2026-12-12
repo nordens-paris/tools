@@ -1,0 +1,314 @@
+// WoW Forever's warlocks: Affliction, Demonology and Destruction share one class and one sim spec (warlock, with the
+// demon out, the demon sacrificed, the armor and the assigned curse as options). Forever turns Agony and Doom into
+// Banes, cast beside the curse a warlock is assigned (Elements, Recklessness or Weakness), and adds Wrack (Affliction),
+// Demonic Brand and Decimation (Searing Pain and Soul Fire Demonology), Incinerate and Bane of Havoc. WoWSims Forever's
+// rotations live in five saved builds (ui/specs/warlock/dps/builds, player.rotation): Affliction with Wrack, SM/Ruin,
+// Demonology with Fire Brand (Searing Pain) or Shadow Brand (Shadow Bolt), and Destruction. The sim's UI picks one from
+// its "simple" rotation; this picks it from the talents and what the player cast.
+import type { PlayerFightRaw } from '../analysis/collect.ts';
+import { detectConsumes } from '../data/consumes.ts';
+import { talentRank } from '../data/talents.ts';
+import type { SimPlayerSetup } from '../sim/request.ts';
+import type { WclEvent } from '../wcl/types.ts';
+import type { PlayerFight } from '../../shared/types.ts';
+import type { SpecConfig } from './types.ts';
+
+/** Offensive racials a warlock can have: Orc, Troll, Gnome (Eureka!) and Night Elf (Elune's Light). */
+const RACIALS = ['Blood Fury', 'Berserking', 'Eureka!', "Elune's Light"];
+const TRINKETS = ['Eye of the Beast', 'Ephemeral Power', 'Mind Quickening', 'Unstable Power', 'Essence of Sapphiron', 'Chromatic Infusion'];
+
+/** Points per talent tree (Affliction, Demonology, Destruction), from the dash-separated talent string. */
+const treePoints = (talents: string) => [0, 1, 2].map((i) => [...(talents.split('-')[i] ?? '')].reduce((s, d) => s + Number(d), 0));
+
+/** The WoWSims build rotation for a player: by their deepest tree, then Wrack, or Searing Pain against Shadow Bolt. */
+export function warlockAplFile(raw: Pick<PlayerFightRaw, 'fight'>): string {
+  const casts = (name: string) => raw.fight.casts.find((c) => c.name === name)?.casts ?? 0;
+  const [affliction, demonology, destruction] = treePoints(raw.fight.talents);
+  if (destruction > affliction && destruction > demonology) return 'warlock-destro.apl.json';
+  if (demonology > affliction) return casts('Shadow Bolt') > casts('Searing Pain') ? 'warlock-demo-shadow-brand.apl.json' : 'warlock-demo-fire-brand.apl.json';
+  return talentRank('Warlock', raw.fight.talents, 'Wrack') > 0 ? 'warlock-aff-wrack.apl.json' : 'warlock-sm-ruin.apl.json';
+}
+
+const DEMONS = ['Imp', 'Voidwalker', 'Succubus', 'Felhunter'] as const;
+type Demon = (typeof DEMONS)[number];
+/**
+ * Demonic Sacrifice's buff per demon sacrificed (sim/warlock/talents_demonology.go): the Imp's raises shadow damage
+ * 15%, the Succubus's fire damage 15%; the Felhunter's and Voidwalker's give health and mana back.
+ */
+const SACRIFICES: Record<number, { demon: Demon; buff: string; school?: 'shadow' | 'fire' }> = {
+  18789: { demon: 'Imp', buff: 'Burning Shadow', school: 'shadow' },
+  18790: { demon: 'Felhunter', buff: 'Fel Stamina' },
+  18791: { demon: 'Succubus', buff: 'Touch of Fire', school: 'fire' },
+  18792: { demon: 'Voidwalker', buff: 'Fel Energy' },
+};
+/**
+ * The demon each of the sim's builds sacrifices (ui/specs/warlock/dps/builds): the Imp for Affliction and Shadow Brand,
+ * the Succubus for Fire Brand. SM/Ruin and Destruction don't take the talent; with it, the one for their school.
+ */
+const BUILD_SACRIFICE: Record<string, Demon> = {
+  'warlock-aff-wrack.apl.json': 'Imp',
+  'warlock-demo-shadow-brand.apl.json': 'Imp',
+  'warlock-demo-fire-brand.apl.json': 'Succubus',
+  'warlock-sm-ruin.apl.json': 'Imp',
+  'warlock-destro.apl.json': 'Succubus',
+};
+/** The DoTs whose ticks show a sacrifice of each school: fixed sizes, so the 15% shows from one kill to the next. */
+const SACRIFICE_DOTS = { shadow: ['Corruption', 'Bane of Agony', 'Wrack', 'Siphon Life'], fire: ['Immolate'] };
+/** Ticks at this share of the player's usual ones (%) are a missing sacrifice: 1/1.15 is 87%. */
+const MISSING_TICK_PCT = { min: 84, max: 90 };
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+};
+
+/**
+ * The player's DoT ticks on one fight as a share (%) of their usual ticks on the report's other boss fights: per DoT,
+ * the median normal tick (no crits, resists or absorbs) against the upper quartile of the other fights' medians, and
+ * the median of those over the DoTs. `setups`: per fight, the player's consumables at the pull; only fights with the same ones are compared
+ * (an elixir of Shadow Power moves the ticks too). Undefined without another fight to compare with.
+ */
+export function sacrificeTickPct(
+  events: WclEvent[],
+  fights: { id: number; boss?: number; start_time: number; end_time: number }[],
+  fightId: number,
+  dots: string[],
+  setups?: Map<number, string>,
+) {
+  const same = (id: number) => !setups || (setups.has(id) && setups.get(id) === setups.get(fightId));
+  const bossFights = fights.filter((f) => f.boss && (f.id === fightId || same(f.id)));
+  const fightOf = (t: number) => bossFights.find((f) => t >= f.start_time && t <= f.end_time)?.id;
+  const ratios: number[] = [];
+  let compared = 0;
+  for (const dot of dots) {
+    const byFight = new Map<number, number[]>();
+    for (const e of events) {
+      if (e.type !== 'damage' || !e.tick || e.ability?.name !== dot || e.hitType !== 1 || e.resisted || e.absorbed || typeof e.amount !== 'number') continue;
+      const id = fightOf(e.timestamp);
+      if (id === undefined) continue;
+      byFight.set(id, [...(byFight.get(id) ?? []), Number(e.unmitigatedAmount ?? e.amount)]);
+    }
+    const medians = new Map([...byFight].filter(([, xs]) => xs.length >= 4).map(([id, xs]) => [id, median(xs)]));
+    const own = medians.get(fightId);
+    const others = [...medians].filter(([id]) => id !== fightId).map(([, m]) => m);
+    if (own === undefined || !others.length) continue;
+    // The others' upper quartile: their usual level with the sacrifice up, which one fight with an odd buff can't move.
+    const sorted = [...others].sort((a, b) => a - b);
+    const reference = sorted[Math.floor((sorted.length - 1) * 0.75)];
+    ratios.push(Math.min(100, (own / reference) * 100));
+    compared = Math.max(compared, others.length);
+  }
+  return ratios.length ? { pct: Math.round(median(ratios) * 10) / 10, fights: compared } : undefined;
+}
+
+/**
+ * Demonic Sacrifice on a kill. WoW Forever's log rarely shows its buff: the sacrifice before the pull is never logged,
+ * only its removal at a death, so Warcraft Logs' table has it on a kill only when it ended there. With the talent, a
+ * kill without the buff counts as the sim build's sacrifice, unless the player's DoTs ticked about 1/1.15 of their usual
+ * ticks on the report's other boss fights with the same consumables: then it wasn't up. One request, the player's DoT ticks over the whole report.
+ */
+export async function demonicSacrificeOf(ctx: Parameters<NonNullable<SpecConfig['fightExtras']>>[0]): Promise<Partial<PlayerFight>> {
+  const { fight } = ctx;
+  if (talentRank('Warlock', fight.talents, 'Demonic Sacrifice') <= 0) return {};
+  const seen = fight.buffs.find((b) => SACRIFICES[b.id] && b.uptimePct > 0);
+  if (seen) return { demonicSacrifice: { demon: SACRIFICES[seen.id].demon, buff: SACRIFICES[seen.id].buff, state: 'log' } };
+  const demon = BUILD_SACRIFICE[warlockAplFile({ fight } as Pick<PlayerFightRaw, 'fight'>)] ?? 'Imp';
+  const sacrifice = Object.values(SACRIFICES).find((s) => s.demon === demon)!;
+  const dots = SACRIFICE_DOTS[sacrifice.school ?? 'shadow'];
+  const reportEnd = Math.max(0, ...ctx.fights.fights.map((f) => f.end_time));
+  const who = `source.name="${ctx.actorName.replace(/"/g, '\\"')}"`;
+  const [events, infos] = await Promise.all([
+    ctx.client.events('damage-done', ctx.report, 0, reportEnd, { filter: `${who} and (${dots.map((d) => `ability.name="${d}"`).join(' or ')})` }).catch(() => [] as WclEvent[]),
+    ctx.client.events('summary', ctx.report, 0, reportEnd, { filter: `type = "combatantinfo" and ${who}` }).catch(() => [] as WclEvent[]),
+  ]);
+  const tick = sacrificeTickPct(events, ctx.fights.fights, ctx.fightId, dots, consumableSetups(infos as unknown as SetupInfo[]));
+  const missing = !!tick && tick.pct >= MISSING_TICK_PCT.min && tick.pct <= MISSING_TICK_PCT.max;
+  return { demonicSacrifice: { demon, buff: sacrifice.buff, state: missing ? 'missing' : 'assumed', ...(tick ? { tickPct: tick.pct, comparedFights: tick.fights } : {}) } };
+}
+
+type SetupInfo = { timestamp: number; fight?: number; auras?: { ability: number; name?: string }[] };
+/** Per fight, the player's flask, elixirs and food at the pull (their combatant info), as one string. */
+function consumableSetups(infos: SetupInfo[]) {
+  const out = new Map<number, string>();
+  for (const i of infos) {
+    if (i.fight === undefined || out.has(i.fight)) continue;
+    const found = detectConsumes({ buffs: (i.auras ?? []).map((a) => ({ id: a.ability, name: a.name ?? '' })), casts: [] }).list;
+    out.set(i.fight, found.map((c) => c.name).sort().join('|'));
+  }
+  return out;
+}
+
+/** Your setup with the sim build's sacrifice, when the kill shows it missing. */
+export function warlockWhatIfs(raw: PlayerFightRaw) {
+  const sac = raw.fight.demonicSacrifice;
+  if (sac?.state !== 'missing') return [];
+  return [
+    {
+      key: 'sacrifice',
+      label: 'With Demonic Sacrifice',
+      description: `Your setup with your ${sac.demon} sacrificed before the pull (${sac.buff}, 15% more ${sac.demon === 'Imp' ? 'shadow' : 'fire'} damage), as the sim's build does.`,
+      setup: (s: SimPlayerSetup) => {
+        const options = s.specOptions as { options: { classOptions: Record<string, unknown> } };
+        const classOptions: Record<string, unknown> = { ...options.options.classOptions, sacrificedDemon: sac.demon };
+        // Without Demonic Pact the sacrificed demon is gone; a demon out that isn't it stays only with the pact.
+        if (classOptions.summon === sac.demon || talentRank('Warlock', raw.fight.talents, 'Demonic Pact') <= 0) classOptions.summon = 'NoSummon';
+        return { ...s, specOptions: { ...options, options: { ...options.options, classOptions } } };
+      },
+    },
+  ];
+}
+
+/** The assigned curse, as WoWSims' CurseOptions, from the curse the player cast; NoCurse if none. */
+export function curseOf(raw: Pick<PlayerFightRaw, 'fight'>): string {
+  const cast = (name: string) => raw.fight.casts.some((c) => c.name === name);
+  if (cast('Curse of the Elements')) return 'Elements';
+  if (cast('Curse of Recklessness')) return 'Recklessness';
+  if (cast('Curse of Weakness')) return 'Weakness';
+  return 'NoCurse';
+}
+
+/**
+ * The demon out and the demon sacrificed (from Demonic Sacrifice's buff), as WoWSims' Summon. Only a demon that did
+ * damage counts as out: an Imp kept phase-shifted for Blood Pact is in the log's pet list but doesn't attack.
+ */
+export function demonsOf(raw: Pick<PlayerFightRaw, 'fight'>): { summon: string; sacrificedDemon: string } {
+  const summons = (raw.fight.pets ?? []).filter((p) => p.kind === 'pet' && p.damage > 0).map((p) => p.summon ?? '');
+  const summon = DEMONS.find((d) => summons.includes(`Summon ${d}`));
+  const sac = raw.fight.demonicSacrifice;
+  // Saved analyses from before demonicSacrifice: the buff, if the log has it.
+  const fromBuff = raw.fight.buffs.find((b) => SACRIFICES[b.id] && b.uptimePct > 0);
+  const sacrificed = sac ? (sac.state === 'missing' ? undefined : sac.demon) : fromBuff && SACRIFICES[fromBuff.id].demon;
+  return { summon: summon ?? 'NoSummon', sacrificedDemon: sacrificed ?? 'NoSummon' };
+}
+
+const SPELLS = [
+  'Shadow Bolt',
+  'Searing Pain',
+  'Soul Fire',
+  'Immolate',
+  'Incinerate',
+  'Conflagrate',
+  'Shadowburn',
+  'Corruption',
+  'Wrack',
+  'Siphon Life',
+  'Bane of Agony',
+  'Bane of Doom',
+  'Bane of Havoc',
+  'Death Coil',
+];
+const tracked = (main: string[]) => [
+  ...main.map((name) => ({ name, higherIsBetter: true })),
+  ...SPELLS.filter((s) => !main.includes(s)).map((name) => ({ name, higherIsBetter: null })),
+  { name: 'Life Tap', higherIsBetter: null },
+];
+
+const warlockBase = {
+  className: 'Warlock',
+  fightExtras: demonicSacrificeOf,
+  caster: true,
+  activityLabel: 'Time casting',
+  gapThresholdSec: 1,
+  efficiency: [],
+  // Instants on the GCD, and cast-time spells made instant (Shadow Trance, Decimation) that then log only a cast.
+  gcdAbilities: [
+    'Corruption',
+    'Bane of Agony',
+    'Bane of Doom',
+    'Bane of Havoc',
+    'Curse of the Elements',
+    'Curse of Recklessness',
+    'Curse of Weakness',
+    'Siphon Life',
+    'Wrack',
+    'Life Tap',
+    'Death Coil',
+    'Shadowburn',
+    'Conflagrate',
+    'Fear',
+    'Shadow Ward',
+    'Shadow Bolt',
+    'Soul Fire',
+    'Searing Pain',
+    'Immolate',
+    'Incinerate',
+  ],
+  channels: { 'Drain Life': 5, 'Drain Mana': 5, 'Drain Soul': 15, Hellfire: 15, 'Rain of Fire': 8 },
+  gcdSec: 1.5,
+  castLabels: { 'Restore Mana': 'Mana Potion' },
+  expectedAbilities: [],
+  petUptime: true,
+  // Spell hit rating from the gear, 10 per 1%, against 17% (a level 63 boss's spell miss; Forever has no 1% floor). Suppression adds 1% per rank to all spells.
+  hit: { stat: 'gear', perPct: 10, capPct: 17, talents: [{ name: 'Suppression', pctPerPoint: 1 }] },
+  // The sim's builds (ui/specs/warlock/dps/builds), only when the log has no talent tree.
+  talentPresets: [
+    { name: 'Aff (Wrack)', talents: '25500020135201351-0050203001-05' },
+    { name: 'SM/Ruin', talents: '2550002013520105--0550205003' },
+    { name: 'Demo (Fire Brand)', talents: '011-0305003201220301351-0050055003' },
+    { name: 'Demo (Shadow Brand)', talents: '011-0005003231220301351-0550005003' },
+    { name: 'Destro', talents: '2550002013--0050355103101351' },
+  ],
+} satisfies Partial<SpecConfig>;
+
+const warlockSim = {
+  specField: 'warlock',
+  specOptions: (raw: PlayerFightRaw) => ({
+    options: {
+      classOptions: {
+        ...demonsOf(raw),
+        armor: raw.fight.buffs.some((b) => b.name === 'Demon Armor' && b.uptimePct > 0) ? 'DemonArmor' : 'NoArmor',
+        curseOptions: curseOf(raw),
+        // Unknown from the log; the sim's default, a full Felcloth Bag.
+        soulShards: 32,
+      },
+    },
+  }),
+  aplFile: warlockAplFile,
+  whatIfs: warlockWhatIfs,
+  // The rotation keeps the assigned curse up itself, and Improved Shadow Bolt's Shadow Vulnerability.
+  selfProvided: ['Curse of the Elements', 'Curse of Recklessness', 'Curse of Weakness', 'Shadow Vulnerability'],
+  notes: [
+    'Talents come from the log; the rotation is one of WoWSims Forever’s five warlock builds, picked from them: Affliction with Wrack (or SM/Ruin without it), Demonology with Searing Pain (Fire Brand) or Shadow Bolt (Shadow Brand), or Destruction.',
+    'Your demon, Demon Armor and the curse you kept up (Elements, Recklessness or Weakness) come from the log. Bane of Doom is cast only when the fight lasts long enough for it to tick.',
+    'Demonic Sacrifice: WoW Forever’s log almost never shows its buff, so with the talent you’re simmed with the sim build’s sacrifice (the Imp for Affliction and Shadow Brand, the Succubus for Fire Brand), unless your DoT ticks on the kill were about 13% smaller than on your other boss fights in the log with the same consumables: then it wasn’t up.',
+  ],
+  knockOn: 'Shadow Trance, Decimation and mana',
+  distanceFromTarget: 20,
+  defaultRace: { horde: 'RaceOrc', alliance: 'RaceHuman' },
+} satisfies Partial<SpecConfig['sim']>;
+
+export const warlockAffliction: SpecConfig = {
+  ...warlockBase,
+  key: 'warlock-affliction',
+  specName: 'Affliction',
+  wcl: { classId: 10, specId: 1, actorType: 'Warlock' },
+  trackedCasts: tracked(['Wrack', 'Corruption', 'Bane of Agony']),
+  cooldowns: ['Amplify Curse', ...RACIALS, 'Restore Mana', ...TRINKETS],
+  uptimes: ['Shadow Trance'],
+  debuffUptimes: ['Corruption', 'Bane of Agony', 'Siphon Life'],
+  sim: { ...warlockSim },
+};
+
+export const warlockDemonology: SpecConfig = {
+  ...warlockBase,
+  key: 'warlock-demonology',
+  specName: 'Demonology',
+  wcl: { classId: 10, specId: 2, actorType: 'Warlock' },
+  trackedCasts: tracked(['Searing Pain', 'Soul Fire']),
+  cooldowns: [...RACIALS, 'Restore Mana', ...TRINKETS],
+  uptimes: ['Decimation'],
+  debuffUptimes: ['Immolate', 'Bane of Agony', 'Demonic Brand'],
+  sim: { ...warlockSim },
+};
+
+export const warlockDestruction: SpecConfig = {
+  ...warlockBase,
+  key: 'warlock-destruction',
+  specName: 'Destruction',
+  wcl: { classId: 10, specId: 3, actorType: 'Warlock' },
+  trackedCasts: tracked(['Conflagrate', 'Incinerate', 'Immolate']),
+  cooldowns: [...RACIALS, 'Restore Mana', ...TRINKETS],
+  uptimes: [],
+  debuffUptimes: ['Immolate', 'Bane of Agony'],
+  sim: { ...warlockSim },
+};

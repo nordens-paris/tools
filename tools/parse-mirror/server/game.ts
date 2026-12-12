@@ -1,112 +1,111 @@
-// Everything that depends on which game version the tool is pointed at, in one place. Switching
-// to another version (e.g. WoW Forever) should mostly be a new profile here plus GAME=<id> in .env.
-// Class and spec logic lives in server/specs/, the sim in WoWSims (one build per game version).
+// Everything that depends on the game version (WoW Forever) in one place: Warcraft Logs hosts, Wowhead path and
+// the bosses' level, armor and creature type. Class and spec logic lives in server/specs/, the sim in WoWSims
+// (github.com/wowsims/forever, built by npm run update-wowsims).
+
+export interface BossInfo {
+  level: number;
+  armor: number;
+  /** WoWSims MobType; matters for gear and talents that only work on some creature types. */
+  mobType: string;
+}
 
 export interface GameProfile {
   id: string;
   name: string;
-  /** Warcraft Logs site the reports, rankings and API live on. */
-  wclHost: string;
-  /** Warcraft Logs adds this to encounter IDs on some sites (Fresh: 50000). */
-  encounterIdOffset: number;
-  /** Wowhead path for item links and tooltips (wowhead.com/<path>/item=...). */
+  /** Warcraft Logs site for links and the profile page (where visitors find their v1 key). */
+  siteHost: string;
+  /** Host that serves report data through the v1 API. forever.warcraftlogs.com has no v1 API, but reports are
+   * shared between Warcraft Logs' classic sites, and the classic host serves Forever reports. */
+  reportHost: string;
+  /** Wowhead path for item and spell links (wowhead.com/<path>/item=...). */
   wowheadPath: string;
-  /** classic-armory.org "flavor" for talent lookups; undefined turns the armory off. */
-  armoryFlavor?: string;
-  boss: {
-    level: number;
-    defaultArmor: number;
-    /** Base armor by encounter ID (without the offset). */
-    armor: Record<number, number>;
-    /** WoWSims creature type by encounter ID; matters for gear like Mark of the Champion. */
-    mobType: Record<number, string>;
-  };
+  /** Raid bosses without their own entry: WoWSims' default raid target (sim/encounters). */
+  raidBoss: BossInfo;
+  /** Per encounter ID (Warcraft Logs' boss ID). */
+  bosses: Record<number, Partial<BossInfo> & { name: string }>;
 }
 
-// Boss armor is a fan-compiled table from https://legacy-wow.com/?p=402; anything not listed uses
-// WoWSims' default raid boss armor. Keyed by ID because non-English logs have localized names.
-const TBC_BOSSES: GameProfile['boss'] = {
-  level: 73,
-  defaultArmor: 7685,
-  armor: {
-    623: 7700, // Hydross the Unstable
-    624: 7700, // The Lurker Below
-    625: 7700, // Leotheras the Blind
-    626: 6200, // Fathom-Lord Karathress
-    627: 7700, // Morogrim Tidewalker
-    628: 6200, // Lady Vashj
-    730: 7700, // Al'ar
-    731: 8800, // Void Reaver
-    732: 6200, // High Astromancer Solarian
-    733: 6200, // Kael'thas Sunstrider
-    618: 6200, // Rage Winterchill
-    619: 6200, // Anetheron
-    620: 6200, // Kaz'rogal
-    621: 6200, // Azgalor
-    622: 6200, // Archimonde
-    601: 7700, // High Warlord Naj'entus
-    602: 7700, // Supremus
-    603: 7700, // Shade of Akama
-    604: 6200, // Teron Gorefiend
-    605: 7700, // Gurtogg Bloodboil
-    606: 7700, // Reliquary of Souls
-    607: 6200, // Mother Shahraz
-    608: 6200, // The Illidari Council
-    609: 7700, // Illidan Stormrage
-  },
-  mobType: {
-    623: 'MobTypeElemental', // Hydross
-    625: 'MobTypeDemon', // Leotheras
-    626: 'MobTypeHumanoid', // Karathress
-    628: 'MobTypeHumanoid', // Vashj
-    731: 'MobTypeMechanical', // Void Reaver
-    732: 'MobTypeHumanoid', // Solarian
-    733: 'MobTypeHumanoid', // Kael'thas
-    618: 'MobTypeUndead', // Rage Winterchill
-    619: 'MobTypeDemon', // Anetheron
-    620: 'MobTypeDemon', // Kaz'rogal
-    621: 'MobTypeDemon', // Azgalor
-    622: 'MobTypeDemon', // Archimonde
-    601: 'MobTypeHumanoid', // Naj'entus
-    602: 'MobTypeDemon', // Supremus
-    604: 'MobTypeUndead', // Teron Gorefiend
-    605: 'MobTypeDemon', // Gurtogg
-    607: 'MobTypeDemon', // Shahraz
-    608: 'MobTypeHumanoid', // Council
-    609: 'MobTypeDemon', // Illidan
+// Neither the logs nor WoWSims' database give a creature's level, armor or type. Raid bosses are level 63 with the
+// sim's default 3731 armor. Add each raid boss here by encounter ID once
+// Warcraft Logs lists it (scripts/dev/raid-encounters.ts prints them), with its mob type: the sim's bonuses against
+// undead, demons and other types (Mark of the Champion, Seal of the Dawn) only count when the target's type is set.
+const FOREVER: GameProfile = {
+  id: 'forever',
+  name: 'WoW Forever',
+  siteHost: 'forever.warcraftlogs.com',
+  reportHost: 'classic.warcraftlogs.com',
+  wowheadPath: 'forever',
+  raidBoss: { level: 63, armor: 3731, mobType: 'MobTypeUnknown' },
+  bosses: {
+    // Onyxia's Lair (Warcraft Logs zone 3001)
+    251084: { name: 'Onyxia', mobType: 'MobTypeDragonkin' },
+    // Hyjal Summit (3002) and Barrow Deeps (3003): each boss NPC's type from its Wowhead Forever tooltip
+    // (nether.wowhead.com/forever/tooltip/npc/<id>, 12 December 2026). Left out, so of no type: Time-Lost Battalion
+    // (3339: a Giant, a Humanoid and a Dragonkin), Sylvestris and Stormwraith (3340: a Humanoid and a Beast) and the
+    // Council of Thorns (3347), whose members the logs don't mark as bosses.
+    3337: { name: 'Bandalar, Summit Guardian', mobType: 'MobTypeHumanoid' },
+    3338: { name: 'Old Gloomlurker', mobType: 'MobTypeElemental' },
+    3341: { name: 'Priestess of the Eclipse', mobType: 'MobTypeHumanoid' },
+    3342: { name: "The Restoration of Ala'ro", mobType: 'MobTypeHumanoid' },
+    3343: { name: 'Tracker Stillwind', mobType: 'MobTypeHumanoid' },
+    3344: { name: 'Ancient of Decay', mobType: 'MobTypeElemental' },
+    3345: { name: 'Gharalis the Abyssal', mobType: 'MobTypeUndead' },
+    3346: { name: 'Kathris the Haunted', mobType: 'MobTypeUndead' },
+    3348: { name: 'Nythus the Dreambound', mobType: 'MobTypeDragonkin' },
+    3349: { name: 'The Wild King', mobType: 'MobTypeHumanoid' },
+    3483: { name: 'Well of Sorrow', mobType: 'MobTypeElemental' },
+    3484: { name: 'Amethrax', mobType: 'MobTypeGiant' },
+    3486: { name: 'Elder Tangleclaw', mobType: 'MobTypeHumanoid' },
+    3489: { name: 'Khalith the Dreadspinner', mobType: 'MobTypeBeast' },
+    3491: { name: 'Chillhowl', mobType: 'MobTypeBeast' },
   },
 };
 
-const PROFILES: Record<string, GameProfile> = {
-  'tbc-anniversary': {
-    id: 'tbc-anniversary',
-    name: 'TBC Anniversary',
-    wclHost: 'fresh.warcraftlogs.com',
-    encounterIdOffset: 50000,
-    wowheadPath: 'tbc',
-    armoryFlavor: 'tbc-anniversary',
-    boss: TBC_BOSSES,
+/**
+ * WoW Forever's raids, all opening 9 December 2026, by Warcraft Logs zone. The bosses are the game's own list
+ * (the raid achievements), not Warcraft Logs': its encounter IDs come when each raid opens.
+ */
+export const RAID_ZONES: Record<number, { name: string; size: number; bosses: string[] }> = {
+  3001: { name: 'Onyxia', size: 40, bosses: ['Onyxia'] },
+  3002: {
+    name: 'Hyjal Summit',
+    size: 20,
+    bosses: [
+      'Bandalar',
+      'Time-Lost Battalion',
+      'Old Gloomlurker',
+      'Kathris the Haunted',
+      'Elder Minderel',
+      'Council of Thorns',
+      'The Wild King',
+      'Ancient of Decay',
+      'Sylvestris Dusksong',
+      'Gharalis the Abyssal',
+      'Anara Chillwind',
+      'Tracker Stillwind',
+      'Nythus the Dreambound',
+    ],
   },
-  // Placeholder until WoW Forever's details are known: set WCL_HOST, check the encounter IDs,
-  // boss table and armory flavor, and point WOWSIMS_CLI at a matching WoWSims build.
-  forever: {
-    id: 'forever',
-    name: 'WoW Forever',
-    wclHost: 'fresh.warcraftlogs.com',
-    encounterIdOffset: 50000,
-    wowheadPath: 'tbc',
-    armoryFlavor: undefined,
-    boss: TBC_BOSSES,
+  3003: {
+    name: 'Barrow Deeps',
+    size: 10,
+    bosses: ['Chillhowl', 'Khalith the Dreadspinner', 'Amethrax', 'Ravus and Darlissa', 'Elder Tangleclaw', 'Well of Sorrow', "Del'lynar Songwood", 'Sonya Darkhallow'],
   },
 };
 
-const chosen = PROFILES[process.env.GAME ?? 'tbc-anniversary'];
-if (!chosen) throw new Error(`Unknown GAME "${process.env.GAME}". Known: ${Object.keys(PROFILES).join(', ')}`);
+export const game: GameProfile = { ...FOREVER, reportHost: process.env.WCL_HOST || FOREVER.reportHost };
 
-export const game: GameProfile = { ...chosen, wclHost: process.env.WCL_HOST || chosen.wclHost };
+/** Level, armor and creature type of a boss, for the sim. */
+export const bossInfo = (encounterId: number): BossInfo => ({
+  ...game.raidBoss,
+  ...game.bosses[encounterId],
+});
 
-/** Encounter ID without the site's offset. */
-export const baseEncounterId = (id: number) => (game.encounterIdOffset ? id % game.encounterIdOffset : id);
-
-/** What the web UI needs to know. */
-export const publicGameConfig = () => ({ id: game.id, name: game.name, wclHost: game.wclHost, wowheadPath: game.wowheadPath });
+/** What the web UI needs to know. No secrets here: this is served to anyone. */
+export const publicGameConfig = () => ({
+  id: game.id,
+  name: game.name,
+  wclHost: game.siteHost,
+  reportHost: game.reportHost,
+  wowheadPath: game.wowheadPath,
+});

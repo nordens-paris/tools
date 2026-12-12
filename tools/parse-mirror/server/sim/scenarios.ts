@@ -1,13 +1,14 @@
 // "What if" sims: the player's own setup, then swapping in what the top players had.
 import os from 'node:os';
 
+import { groupRows } from '../../shared/dpsGap.ts';
 import type { ConsumeUse, LuckSummary, SimPlayerResult, SimResult, SimScenarioResult } from '../../shared/types.ts';
 import type { StoredAnalysis } from '../analysis/analyze.ts';
 import { WCL_SLOTS, type PlayerFightRaw } from '../analysis/collect.ts';
-import { itemInfo } from '../data/db.ts';
+import { consumables, itemInfo } from '../data/db.ts';
 import { median, mostCommon } from '../analysis/stats.ts';
 
-import { bossArmor, buildRequest, encounterOf, environmentOf, raidAurasOf, setupFromRaw, unknownItems, type SimPlayerSetup } from './request.ts';
+import { bossArmor, buildRequest, encounterOf, environmentOf, raidAurasOf, setupFromRaw, unsimmedGear, type SimPlayerSetup } from './request.ts';
 import { buildEnvironment, withConsumablesFrom, withTopRaidBuffs, type SimEnvironment } from './environment.ts';
 import { abilityRows } from './abilities.ts';
 import { computeLuck, simRollRates } from './luck.ts';
@@ -18,10 +19,11 @@ import type { SimDps } from './runner.ts';
 /** Runs one WoWSims request: the command line tool on this machine, or a browser (browser.ts). */
 export type SimRun = (request: unknown) => Promise<SimDps>;
 
-// Rating per 1% crit / hit at level 70, and the WoWSims stat indexes they go in.
+// Rating per 1% crit / hit, and the WoWSims stat indexes they go in.
 const ROLL_STATS = {
-  melee: { crit: { stat: 21, perPct: 22.08 }, hit: { stat: 20, perPct: 15.77 } },
-  caster: { crit: { stat: 13, perPct: 22.08 }, hit: { stat: 12, perPct: 12.62 } },
+  // WoW Forever: one hit and one crit rating for melee and spells (stats 17 and 18), 10 and 14 per 1% at level 60.
+  melee: { crit: { stat: 18, perPct: 14 }, hit: { stat: 17, perPct: 10 } },
+  caster: { crit: { stat: 18, perPct: 14 }, hit: { stat: 17, perPct: 10 } },
 };
 // The command line tool spreads each sim's iterations over every core, but processes still
 // overlap their start-up and output, so a few run side by side. SIM_PARALLEL overrides it.
@@ -59,12 +61,15 @@ export async function runScenarios(
 
   const yourSetup = setupFromRaw(you, spec);
   const yourEnv = envOf(you);
-  const best = top.find((t) => t.combatant);
+  // Gear WoWSims doesn't have yet is left out of a player's sim; a weapon or more and their sim can't be compared.
+  const unsimmed = (raw: PlayerFightRaw) => unsimmedGear(raw.combatant?.gear ?? [], spec.wcl.actorType === 'Hunter');
+  // The gear what-if takes the best player whose gear the sim has all of (else at least their weapons).
+  const best = top.find((t) => t.combatant && !unsimmed(t).ids.length) ?? top.find((t) => t.combatant && !unsimmed(t).partial);
   const topConsumes = popularConsumes(top);
   const consumes = upgradeConsumes(you, topConsumes, popularFlags(top));
-  const topConsumeSources = top.map((t) => ({ buffs: t.fight.buffs, drums: t.consumes.drums, durationSec: t.fight.durationSec }));
+  const topConsumeSources = top.map((t) => ({ buffs: t.fight.buffs, durationSec: t.fight.durationSec }));
   const consumeEnv = withConsumablesFrom(yourEnv, topConsumeSources, durationSec);
-  // Drums and smokes are in both lists; keep the consume list's line for those.
+  // A buff in both lists keeps the consume list's line.
   const consumeEnvChanges = consumeEnv.detected
     .filter((d) => !yourEnv.detected.includes(d))
     .map((d) => d.replace(/ \(top 10(, )?/, ' (').replace(' ()', ''))
@@ -76,7 +81,7 @@ export async function runScenarios(
     // Their own class buffs (Trueshot Aura...) are left out, as for you: your sim gives you yours.
     top.map((t) => {
       const auras = raidAurasOf(t, spec);
-      return buildEnvironment(auras.buffs, auras.bossDebuffs, undefined, { consumableBuffs: you.fight.buffs, isbHitPct: t.fight.isbHitPct, shadowPriestDps: t.fight.partyShadowPriestDps, durationSec: t.fight.durationSec });
+      return buildEnvironment(auras.buffs, auras.bossDebuffs, { consumableBuffs: you.fight.buffs, durationSec: t.fight.durationSec, weaponTotems: auras.weaponTotems });
     }),
   );
 
@@ -103,7 +108,7 @@ export async function runScenarios(
       description: `Your gear, with the consumes most ${group.players} used added or swapped in. Consumes you used that they skip are kept.`,
       changes: [...consumes.changes, ...consumeEnvChanges],
       player: { ...yourSetup, consumes: consumes.list, flags: consumes.flags, conjuredId: consumes.conjuredId },
-      // Drums and stat-buff consumables like Power Core are applied through the environment.
+      // Consumable world buffs are applied through the environment.
       env: consumeEnv,
     },
     {
@@ -115,12 +120,19 @@ export async function runScenarios(
       env: raidBuffs.env,
     },
   ];
-  if (best) {
+  // Baseline: no group to swap anything in from, so your own setup is the one scenario.
+  if (group.mode === 'baseline') scenarios.splice(1);
+  else if (best) {
     scenarios.push(
       {
         key: 'gear',
-        label: `Rank ${best.fight.rank} gear`,
-        description: `${best.fight.name}'s gear (avg ilvl ${best.fight.avgItemLevel.toFixed(1)}) with your consumes and buffs.`,
+        // A rank is Warcraft Logs' only in the top 10; other groups are ordered by DPS, so they go by name.
+        label: group.mode === 'top' ? `Rank ${best.fight.rank} gear` : `${best.fight.name}'s gear`,
+        description:
+          `${best.fight.name}'s gear (avg ilvl ${best.fight.avgItemLevel.toFixed(1)}) with your consumes and buffs.` +
+          (top.some((t) => t.combatant && (t.fight.rank ?? 0) < (best.fight.rank ?? 0))
+            ? ` Better-placed players wear gear WoWSims doesn't have yet.`
+            : ''),
         changes: gearChanges(you, best),
         player: { ...yourSetup, gear: best.combatant!.gear },
       },
@@ -134,6 +146,8 @@ export async function runScenarios(
     );
   }
 
+  // Another rotation for your own setup (a hunter's full melee weave), after the group's what-ifs.
+  for (const w of spec.sim.whatIfs?.(you) ?? []) scenarios.push({ key: w.key, label: w.label, description: w.description, player: w.setup(yourSetup) });
   const players = [you, ...top].filter((raw) => raw.combatant);
   log(`Simming ${scenarios.length} scenarios, and execution and luck for ${players.length} players`);
   const baseline = sim(yourSetup);
@@ -155,10 +169,13 @@ export async function runScenarios(
         raw === you ? own : sim(setup, env, durationSec),
         baseline,
       ]);
-      if (raw !== you) groupValues.push({ own: own.values, onYourTime: onYourTime.values });
+      const gaps = unsimmed(raw);
+      if (raw !== you && !gaps.partial) groupValues.push({ own: own.values, onYourTime: onYourTime.values });
       return {
         name: raw.fight.name,
         rank: raw.fight.rank,
+        ...(gaps.ids.length ? { unsimmed: gaps.ids.map((id) => raw.fight.gear.find((g) => g.id === id)?.name ?? `item ${id}`) } : {}),
+        ...(gaps.partial ? { partialSim: true as const } : {}),
         actualDps: raw.fight.simComparableDps,
         simDps: own.avg,
         simDpsOnYourTime: onYourTime.avg,
@@ -201,10 +218,15 @@ export async function runScenarios(
     };
   });
 
+  if (group.mode === 'baseline') {
+    const mine = execution.find((e) => !e.rank);
+    if (mine) execution.push(simAsPlayer(mine));
+  }
+
   // Any systematic sim offset affects everyone equally; comparing against the top players'
   // median cancels it out. Same for the luck-adjusted version.
-  const topMedian = median(execution.filter((e) => e.rank).map((e) => e.executionPct));
-  const topMedianAdj = median(execution.filter((e) => e.rank).map((e) => e.luckAdjustedPct));
+  const topMedian = median(groupRows(execution).map((e) => e.executionPct));
+  const topMedianAdj = median(groupRows(execution).map((e) => e.luckAdjustedPct));
   for (const e of execution) {
     e.relativePct = topMedian ? (e.executionPct / topMedian) * 100 : 0;
     e.luckAdjustedPct = topMedianAdj ? (e.luckAdjustedPct / topMedianAdj) * 100 : 0;
@@ -218,16 +240,55 @@ export async function runScenarios(
     execution,
     notes: [
       `Raid buffs detected for you: ${yourEnv.detected.join(', ') || 'none'}.`,
-      `Your talents: ${you.fight.talentSource === 'armory' ? 'from the armory' : 'standard build (armory spec not found)'} (${you.fight.talents}).`,
+      `Your talents: ${you.fight.talentSource === 'log' ? 'from the log' : 'standard build with your split (no talent tree in the log)'} (${you.fight.talents}).`,
       ...spec.sim.notes,
-      ...players
-        .map((raw) => ({ name: raw.fight.name, gear: raw.fight.gear, ids: unknownItems(raw.combatant!.gear) }))
-        .filter((x) => x.ids.length)
-        .map((x) => `Left out of ${x.name}'s sim (not in WoWSims): ${x.ids.map((id) => x.gear.find((g) => g.id === id)?.name ?? `item ${id}`).join(', ')}.`),
+      ...execution
+        .filter((e) => e.unsimmed?.length)
+        .map(
+          (e) =>
+            `Left out of ${e.name}'s sim (not in WoWSims yet): ${e.unsimmed!.join(', ')}.` +
+            (e.partialSim ? (e.rank ? ' Too much to compare their sim, so they are left out of the group’s medians and scale.' : ' Your sim reads too low, so your execution and gaps are off.') : ''),
+        ),
       `Boss armor ${bossArmor(encounter.id)}; execute phase ${Math.round((encounter.executeProportion ?? 0.2) * 100)}% of the fight${encounter.executeProportion ? ' (from your first Execute)' : ' (assumed)'}.`,
       "No crit adjustment: the sim's crit matches real kills on average. Ranked parses are each player's best kill out of many, so they usually rolled well; the luck columns show how much.",
       'Luck includes knock-on effects: each player is simmed again with crit and hit set to what they actually rolled, and again with their trinket and enchant procs up as long as they were in the log.',
     ],
+  };
+}
+
+/**
+ * Baseline mode's stand-in for a group: your setup played as the sim plays it, so its real DPS is the sim's,
+ * with no luck. The gap tiles and Play by ability then show sim − you, split into play and luck.
+ */
+function simAsPlayer(you: SimPlayerResult): SimPlayerResult {
+  return {
+    name: 'Your sim',
+    rank: 1,
+    synthetic: true,
+    actualDps: you.simDps,
+    simDps: you.simDps,
+    simDpsOnYourTime: you.simDps,
+    durationSec: you.durationSec,
+    executionPct: 100,
+    relativePct: 0,
+    luckAdjustedPct: 100,
+    luck: {
+      ...you.luck,
+      luckDps: 0,
+      luckPct: 0,
+      directDps: 0,
+      knockOnDps: 0,
+      procLuckDps: 0,
+      procs: [],
+      critPct: you.luck.expectedCritPct,
+      critZ: 0,
+      avoidPct: you.luck.expectedAvoidPct,
+      estimateSeDps: 0,
+      ...(you.luck.expectedResistPct !== undefined ? { resistPct: you.luck.expectedResistPct, resistLuckDps: 0 } : {}),
+      abilities: [],
+    },
+    ...(you.noise ? { noise: { simSe: you.noise.simSe, gearSe: 0, killSe: 0 } } : {}),
+    abilities: you.abilities?.map((a) => ({ ...a, realDps: a.simDps, casts: a.simCasts, luckDps: 0 })),
   };
 }
 
@@ -302,33 +363,18 @@ async function luckOf(
 }
 
 /**
- * Your consumes with the top players' choices swapped in per category (and their engineering
- * items/scrolls added). Categories they don't use keep yours. A swap can still lose DPS (their
- * elixirs for your flask, say); the what-if then shows a loss.
+ * Your consumes with the top players' choices swapped in per category, and the elixirs, jujus and scrolls they
+ * use that you don't added (in WoW Forever a flask and elixirs stack). Categories they don't use keep yours.
  */
-const ELIXIRS: ConsumeUse['category'][] = ['Battle Elixir', 'Guardian Elixir'];
+const STACKING: ConsumeUse['category'][] = ['Elixir', 'Juju & Zanza', 'Scroll'];
 
 function upgradeConsumes(you: PlayerFightRaw, top: ConsumeUse[], flags: Pick<SimPlayerSetup, 'flags' | 'conjuredId'>) {
-  let list = [...you.consumes.list];
+  const list = [...you.consumes.list];
   const changes: string[] = [];
-  // A flask can't be combined with battle or guardian elixirs: switching one way drops the other.
-  const topFlask = top.find((c) => c.category === 'Flask');
-  const topElixirs = top.filter((c) => ELIXIRS.includes(c.category));
-  const myFlask = list.find((c) => c.category === 'Flask');
-  const myElixirs = list.filter((c) => ELIXIRS.includes(c.category));
-  if (topFlask && myElixirs.length && !myFlask) {
-    changes.push(`Elixirs: ${myElixirs.map((c) => c.name).join(' + ')} → ${topFlask.name}`);
-    list = [...list.filter((c) => !ELIXIRS.includes(c.category)), topFlask];
-  } else if (topElixirs.length && myFlask) {
-    changes.push(`Flask: ${myFlask.name} → ${topElixirs.map((c) => c.name).join(' + ')}`);
-    list = [...list.filter((c) => c !== myFlask), ...topElixirs.filter((c) => !list.some((x) => x.name === c.name))];
-  }
   for (const c of top) {
     if (list.some((x) => x.name === c.name)) continue;
-    if (c.category === 'Flask' && list.some((x) => ELIXIRS.includes(x.category))) continue;
-    if (ELIXIRS.includes(c.category) && list.some((x) => x.category === 'Flask')) continue;
-    // ID-based consumes replace yours in the same category; flag-based ones (sappers, scrolls) add.
-    const i = c.simId ? list.findIndex((x) => x.category === c.category && x.simId) : -1;
+    // One-per-kind consumes replace yours in the same category; stacking ones add.
+    const i = c.simId && !STACKING.includes(c.category) ? list.findIndex((x) => x.category === c.category && x.simId) : -1;
     changes.push(i >= 0 ? `${c.category}: ${list[i].name} → ${c.name}` : `${c.category}: + ${c.name}`);
     if (i >= 0) list[i] = c;
     else list.push(c);
@@ -336,7 +382,7 @@ function upgradeConsumes(you: PlayerFightRaw, top: ConsumeUse[], flags: Pick<Sim
   const merged = { ...you.consumes.flags };
   for (const [k, v] of Object.entries(flags.flags ?? {})) if (v) merged[k as keyof typeof merged] = true;
   if (!you.consumes.conjuredId && flags.conjuredId) {
-    const name = flags.conjuredId === 12662 ? 'Demonic/Dark Rune' : flags.conjuredId === 22788 ? 'Flame Cap' : `item ${flags.conjuredId}`;
+    const name = consumables.find((c) => c.id === flags.conjuredId)?.name ?? `item ${flags.conjuredId}`;
     if (!changes.some((c) => c.includes(name))) changes.push(`Conjured: + ${name}`);
   }
   return { list, changes, flags: merged, conjuredId: you.consumes.conjuredId ?? flags.conjuredId };
@@ -359,16 +405,11 @@ function popularConsumes(top: PlayerFightRaw[]): ConsumeUse[] {
   for (const cat of categories) {
     const playersWith = top.filter((t) => t.consumes.list.some((c) => c.category === cat)).length;
     if (playersWith < top.length / 2) continue;
-    // Flask or elixirs, whichever more of them used (they don't combine).
-    const flasked = top.filter((t) => t.consumes.list.some((c) => c.category === 'Flask')).length;
-    const elixired = top.filter((t) => t.consumes.list.some((c) => ELIXIRS.includes(c.category))).length;
-    if (cat === 'Flask' && elixired > flasked) continue;
-    if (ELIXIRS.includes(cat) && flasked >= elixired) continue;
-    // Flag-based consumes (scrolls, sappers...) are all listed; ID-based ones pick the most common.
+    // Stacking kinds (elixirs, jujus, scrolls): each one half of them used. Others: the most common choice.
     const uses = top.flatMap((t) => t.consumes.list.filter((c) => c.category === cat && c.simulated));
     const byId = uses.filter((c) => c.simId);
-    if (byId.length) out.push(mostCommon(byId, (c) => c.name)!);
-    for (const c of uses.filter((u) => !u.simId)) {
+    if (byId.length && !STACKING.includes(cat)) out.push(mostCommon(byId, (c) => c.name)!);
+    for (const c of STACKING.includes(cat) ? uses : uses.filter((u) => !u.simId)) {
       if (!out.some((o) => o.name === c.name) && top.filter((t) => t.consumes.list.some((x) => x.name === c.name)).length >= top.length / 2) {
         out.push(c);
       }

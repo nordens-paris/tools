@@ -15,6 +15,7 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 
 import { game } from '../game.ts';
+import { dropDungeonRuns, normalizeCombatantInfo } from './forever.ts';
 import type {
   WclCombatantInfo,
   WclEvent,
@@ -25,9 +26,10 @@ import type {
   WclTableAuras,
   WclTableEntries,
 } from './types.ts';
+import { rankingsFromV2, wclV2 } from './v2.ts';
 
 const CACHE_DIR = path.resolve('.cache/wcl');
-const RANKINGS_TTL_MS = 6 * 60 * 60 * 1000;
+export const RANKINGS_TTL_MS = 6 * 60 * 60 * 1000;
 /** Fight list of a report that ended less than this long ago: it may still be logging. */
 const LIVE_REPORT_MS = 12 * 60 * 60 * 1000;
 const LIVE_FIGHTS_TTL_MS = 5 * 60 * 1000;
@@ -65,10 +67,10 @@ export interface QuotaStatus {
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
-const cachePath = (key: string) => path.join(CACHE_DIR, crypto.createHash('sha1').update(key).digest('hex'));
+export const cachePath = (key: string) => path.join(CACHE_DIR, crypto.createHash('sha1').update(key).digest('hex'));
 
 /** A cached response: gzipped (event data shrinks about 10x), or plain JSON from older caches. */
-async function readCache<T>(base: string): Promise<{ data: T; mtimeMs: number } | undefined> {
+export async function readCache<T>(base: string): Promise<{ data: T; mtimeMs: number } | undefined> {
   for (const [ext, zipped] of [['.json.gz', true], ['.json', false]] as const) {
     try {
       const [stat, buf] = await Promise.all([fs.stat(base + ext), fs.readFile(base + ext)]);
@@ -81,7 +83,7 @@ async function readCache<T>(base: string): Promise<{ data: T; mtimeMs: number } 
 }
 
 /** Writes to a temp file and renames, so a concurrent read never sees half a file. */
-async function writeCache(base: string, data: unknown) {
+export async function writeCache(base: string, data: unknown) {
   await fs.mkdir(CACHE_DIR, { recursive: true });
   const tmp = `${base}.${process.pid}.${crypto.randomUUID()}.tmp`;
   await fs.writeFile(tmp, await gzip(JSON.stringify(data)));
@@ -117,7 +119,7 @@ const inflight = new Map<string, Promise<unknown>>();
 let active = 0;
 const queue: (() => void)[] = [];
 
-async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
+export async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
   if (active >= MAX_CONCURRENT) {
     await new Promise<void>((resolve) => queue.push(resolve));
   }
@@ -130,7 +132,7 @@ async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class WclClient {
   private keyId: string;
@@ -138,9 +140,9 @@ export class WclClient {
   constructor(
     private apiKey: string,
     // Dev scripts pass process.env.WCL_HOST, which may be unset; the game profile has the default.
-    private host: string = game.wclHost,
+    private host: string = game.reportHost,
   ) {
-    this.host ||= game.wclHost;
+    this.host ||= game.reportHost;
     if (!apiKey) throw new Error('WCL_API_KEY is not set (see .env.example)');
     this.keyId = crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
   }
@@ -264,7 +266,7 @@ export class WclClient {
     // that was now; a copy saved well after it is final.
     const list = this.get<WclFightsResponse>(`report/fights/${report}`, {}, (cached, savedAt) =>
       cached.end && savedAt - cached.end < LIVE_REPORT_MS ? LIVE_FIGHTS_TTL_MS : undefined,
-    );
+    ).then(dropDungeonRuns);
     list.catch(() => fightLists.delete(key));
     fightLists.delete(key);
     fightLists.set(key, { at: Date.now(), list });
@@ -274,7 +276,7 @@ export class WclClient {
   }
 
   table<T = WclTableEntries>(
-    view: 'damage-done' | 'damage-taken' | 'healing' | 'casts' | 'buffs' | 'debuffs',
+    view: 'damage-done' | 'damage-taken' | 'healing' | 'casts' | 'buffs' | 'debuffs' | 'resources',
     report: string,
     params: Record<string, string | number>,
   ) {
@@ -331,7 +333,7 @@ export class WclClient {
   /** Everyone's gear, stats and auras at the pull: one call for the whole raid. */
   async combatantInfos(report: string, start: number, end: number): Promise<(WclCombatantInfo & { sourceID: number })[]> {
     const events = await this.events('summary', report, start, Math.min(end, start + 1000), { filter: 'type="combatantinfo"' });
-    return events.filter((e) => e.type === 'combatantinfo') as (WclCombatantInfo & { sourceID: number })[];
+    return (events.filter((e) => e.type === 'combatantinfo') as (WclCombatantInfo & { sourceID: number })[]).map(normalizeCombatantInfo);
   }
 
   /** A guild's reports (newest first), with their start and end (epoch ms). Cached for an hour. */
@@ -343,8 +345,13 @@ export class WclClient {
     );
   }
 
-  /** A character's ranked kills; without a zone, Warcraft Logs uses the current raid tier. */
-  parses(name: string, server: string, region: string, zone?: number, metric: 'dps' | 'hps' = 'dps') {
+  /**
+   * A character's ranked kills; without a zone, Warcraft Logs uses the current raid tier. This and
+   * the two rankings lookups below go to the v2 API (v2.ts) when the game's rankings are only there.
+   * `report`: a report the character is in, where v2 finds WoW Forever's characters (v1 doesn't need it).
+   */
+  parses(name: string, server: string, region: string, zone?: number, metric: 'dps' | 'hps' = 'dps', report?: string): Promise<WclParse[]> {
+    if (rankingsFromV2()) return wclV2().parses(name, server, region, zone, metric, report);
     return this.get<WclParse[]>(
       `parses/character/${encodeURIComponent(name)}/${encodeURIComponent(server)}/${region}`,
       { metric, ...(zone ? { zone } : {}) },
@@ -353,7 +360,8 @@ export class WclClient {
   }
 
   /** Rankings, 100 per page (page 1 = ranks 1-100). */
-  rankings(encounterId: number, classId: number, specId: number, page = 1, metric: 'dps' | 'hps' = 'dps') {
+  rankings(encounterId: number, classId: number, specId: number, page = 1, metric: 'dps' | 'hps' = 'dps'): Promise<WclRankingsResponse> {
+    if (rankingsFromV2()) return wclV2().rankings(encounterId, classId, specId, page, metric);
     return this.get<WclRankingsResponse>(
       `rankings/encounter/${encounterId}`,
       { metric, class: classId, spec: specId, ...(page > 1 ? { page } : {}) },
@@ -362,7 +370,8 @@ export class WclClient {
   }
 
   /** Whole-raid rankings: fastest kills, or cleanest (least damage taken, fewest deaths). */
-  raidRankings(encounterId: number, metric: 'speed' | 'execution', page = 1) {
+  raidRankings(encounterId: number, metric: 'speed' | 'execution', page = 1): Promise<WclRaidRankingsResponse> {
+    if (rankingsFromV2()) return wclV2().raidRankings(encounterId, metric, page);
     return this.get<WclRaidRankingsResponse>(
       `rankings/encounter/${encounterId}`,
       { metric, ...(page > 1 ? { page } : {}) },

@@ -36,6 +36,11 @@ export interface HealerScoreInputs {
 export interface HealerScoreRef {
   /** Changes when the pool is rebuilt. */
   version: string;
+  /**
+   * The game the pool's kills are from. A TBC pool doesn't fit WoW Forever's level 60 healing (other spells, mana
+   * and damage taken), so the score, the healing split and the held-back check stay off until it's rebuilt.
+   */
+  game?: 'tbc' | 'forever';
   pool: string;
   /** Per spec: per metric, the context fit and the pool's adjusted values at every 2nd percentile. */
   specs: Record<
@@ -138,7 +143,11 @@ function percentile(v: number, q: number[]) {
  * The score for one kill, or undefined if the spec isn't in the pool or too little was measured.
  * `encounterId`: the boss, for its correction (a boss the pool doesn't have gets none).
  */
+/** Whether the pool fits the game: off for the TBC pool (see HealerScoreRef.game). */
+export const scoreReady = (ref: HealerScoreRef) => ref.game !== 'tbc';
+
 export function healerScore(s: HealerScoreInputs, ref: HealerScoreRef, encounterId?: number): HealerScore | undefined {
+  if (!scoreReady(ref)) return undefined;
   const spec = ref.specs[s.spec];
   if (!spec) return undefined;
   const parts: HealerScore['parts'] = {};
@@ -180,6 +189,7 @@ export interface HealingSplit {
 }
 
 export function healingSplit(healers: { name: string; spec: string; hps: number }[], ref: HealerScoreRef, encounterId?: number): HealingSplit | undefined {
+  if (!scoreReady(ref)) return undefined;
   const known = healers.filter((h) => ref.specs[h.spec] && h.hps > 0);
   // Two healers (Zul'Aman) split however the assignment says; three is the least to judge.
   if (known.length < 3) return undefined;
@@ -241,6 +251,7 @@ export function heldBack(
   ref: HealerScoreRef,
   usualIdleOf: (name: string) => number | undefined = () => undefined,
 ): HeldBack[] {
+  if (!scoreReady(ref)) return [];
   const shares = healingShares(fight.healers, ref);
   const rels = fight.healers.map((h) => ({ name: h.name, rel: (shares.get(h.name) ?? 0) / (usual(h.name) ?? Infinity) }));
   const out: HeldBack[] = [];

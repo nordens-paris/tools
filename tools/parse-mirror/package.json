@@ -1,8 +1,8 @@
 {
   "name": "parse-mirror",
-  "version": "0.4.0",
+  "version": "0.9.0",
   "private": true,
-  "description": "Sammenligner en spillers Warcraft Logs-kill med top 10 i samme spec, med WoWSims what-if-sims.",
+  "description": "Compares a player's Warcraft Logs kill with the top 10 of the same spec, with WoWSims what-if sims.",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,magenta \"npm:dev:server\" \"npm:dev:web\"",
@@ -13,6 +13,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
     "test": "tsx --test tests/*.test.ts",
     "check-threat": "tsx scripts/check-threat.ts",
+    "check-wowsims": "tsx scripts/check-wowsims.ts",
+    "update-wowsims": "node scripts/update-wowsims.mjs",
     "extract-wowsims": "node scripts/extract-wowsims-data.mjs"
   },
   "dependencies": {

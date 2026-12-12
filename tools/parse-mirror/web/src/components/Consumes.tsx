@@ -37,8 +37,6 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
     ...CONSUME_CATEGORIES.filter((c) => c !== 'Other').map((cat) => ({ label: cat as string, match: (c: { category: ConsumeCategory }) => c.category === cat })),
     ...otherNames.map((name) => ({ label: name, match: (c: { category: ConsumeCategory; name: string }) => c.category === 'Other' && otherKey(c.name) === name })),
   ];
-  const hasBoth = (cat: ConsumeCategory) => analysis.you.consumes.some((c) => c.category === cat);
-  const twoElixirs = hasBoth('Battle Elixir') && hasBoth('Guardian Elixir');
 
   const rows = groups.map(({ label, match }) => {
     const mine = analysis.you.consumes.filter(match);
@@ -52,7 +50,7 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
     let status: Status = 'none';
     // A scroll on a pet that isn't in the log may still have been used, so it's never "missing".
     const petScroll = label.startsWith('Pet: ');
-    if (!mine.length && common && !petScroll) status = label === 'Flask' && twoElixirs ? 'elixirs' : 'missing';
+    if (!mine.length && common && !petScroll) status = 'missing';
     else if (mine.length && shared) status = 'same';
     else if (mine.length && common) status = 'different';
     else if (mine.length) status = 'extra';
@@ -72,7 +70,7 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
           <div>
             <h2>Consumables</h2>
             <p className="sub">
-              Your consumables next to what {G.noun} used, differences first. Drums show up for everyone in the group. Items marked “not simmed” can't be modelled by WoWSims.
+              Your consumables next to what {G.noun} used, differences first. Items marked “not simmed” can't be modelled by WoWSims.
             </p>
           </div>
           <span className={`pill ${issues ? 'warn' : 'ok'}`}>{issues ? `${issues} to look at` : `Matches ${G.noun}`}</span>
@@ -81,7 +79,7 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
           <div className="consume-row consume-head">
             <div>Category</div>
             <div>You</div>
-            <div>{G.short === 'Top 10' ? `Top ${n}` : 'Peers'}</div>
+            <div>{G.short === 'Top 10' ? `Top ${n}` : G.short === 'Ref' ? 'Other logs' : 'Peers'}</div>
             <div>Used by</div>
             <div />
           </div>

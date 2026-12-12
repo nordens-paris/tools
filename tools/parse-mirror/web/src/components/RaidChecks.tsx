@@ -1,17 +1,15 @@
-// The officer checks on the whole-raid page: raid debuffs on the boss, gear problems and party
-// setup. The data comes from server/analysis/raidAudit.ts.
-import { useState } from 'react';
-
-import type { GearIssue, GuildSummary } from '../../../shared/types.ts';
+// The officer checks on the whole-raid page: raid buffs, raid debuffs on the boss and gear problems.
+// The data comes from server/analysis/raidAudit.ts.
+import type { GearIssue, GuildSummary, RaidUptimeRow } from '../../../shared/types.ts';
 import { QUALITY_CLASS, fmt, itemIcon, wowheadItem } from '../format.ts';
 import { Hint } from './Hint.tsx';
 
 export const shortBoss = (name: string) => name.replace(/^(High Warlord|The|Mother|Lady|Fathom-Lord|High Astromancer) /, '').split(' ')[0];
 export const classIcon = (icon: string) => itemIcon(`classicon_${icon.split('-')[0].toLowerCase()}`);
 
-export function PlayerName({ p, guessed }: { p: { name: string; icon: string }; guessed?: boolean }) {
+export function PlayerName({ p }: { p: { name: string; icon: string } }) {
   return (
-    <span className={`who ${guessed ? 'guessed' : ''}`}>
+    <span className="who">
       <img className="ic" src={classIcon(p.icon)} alt="" />
       <span className={`cls-${p.icon.split('-')[0]}`}>{p.name}</span>
     </span>
@@ -22,23 +20,50 @@ export const upClass = (u: number, target: number) => (u >= target ? 'up-ok' : u
 
 /** Raid debuffs on the boss: uptime per kill. */
 export function DebuffsPanel({ guild }: { guild: GuildSummary }) {
-  if (!guild.debuffs.length) return null;
+  return (
+    <UptimePanel
+      guild={guild}
+      rows={guild.debuffs}
+      title="Debuffs on the boss"
+      hint="Share of each kill the debuff was on the boss. Green is on target (Improved Shadow Bolt: 60%, it depends on warlocks' crits; the rest 90%). Low on every debuff for one boss usually means the boss couldn't be attacked for part of the fight."
+      sub="Uptime % per kill. These raise everyone's damage, so gaps cost the whole raid."
+      on="on the boss"
+    />
+  );
+}
+
+/** Raid buffs: share of the raid covered per kill. */
+export function RaidBuffsPanel({ guild }: { guild: GuildSummary }) {
+  return (
+    <UptimePanel
+      guild={guild}
+      rows={guild.raidBuffs ?? []}
+      title="Raid buffs"
+      hint="In WoW Forever buffs and totems reach the whole raid. Each number is the share of the players a buff helps that had it, times the share of the kill: Battle Shout, Trueshot Aura, Leader of the Pack and Blessing of Might count over physical DPS and tanks, Moonkin Aura over casters, Arcane Intellect and Blessing of Wisdom over mana users, the rest over everyone. Gaps are a missing class, a late rebuff or players out of an aura's range. Arcane Intellect, Fortitude, Mark of the Wild and the blessings are marked assumed: WoW Forever's log loses them after a death, so they count as up all fight when a mage, priest, druid or paladin was there (one blessing per paladin: Kings, then Might for physical players or Wisdom for casters; hunters get Kings, Wisdom, then Might, and Enhancement, Retribution and Feral Kings, Might, then Wisdom). Shaman totems aren't in the log, so they aren't here. Green is 90% or more."
+      sub="Coverage % per kill: who it helps, how much of the kill."
+      on="coverage"
+    />
+  );
+}
+
+function UptimePanel({ guild, rows, title, hint, sub, on }: { guild: GuildSummary; rows: RaidUptimeRow[]; title: string; hint: string; sub: string; on: string }) {
+  if (!rows.length) return null;
   return (
     <section className="panel">
       <div className="panel-head">
         <div>
           <h2>
-            Debuffs on the boss
-            <Hint text="Share of each kill the debuff was on the boss. Green is on target (Improved Shadow Bolt: 60%, it depends on warlocks' crits; the rest 90%). Low on every debuff for one boss usually means the boss couldn't be attacked for part of the fight (Shade of Akama, Reliquary of Souls)." />
+            {title}
+            <Hint text={hint} />
           </h2>
-          <p className="sub">Uptime % per kill. These raise everyone's damage, so gaps cost the whole raid.</p>
+          <p className="sub">{sub}</p>
         </div>
       </div>
       <div className="table-scroll">
         <table className="t guild compact">
           <thead>
             <tr>
-              <th>Debuff</th>
+              <th>{title === 'Raid buffs' ? 'Buff' : 'Debuff'}</th>
               {guild.bosses.map((b) => (
                 <th key={b.fight} className="num boss-col" title={b.name}>
                   {shortBoss(b.name).slice(0, 4)}
@@ -47,18 +72,23 @@ export function DebuffsPanel({ guild }: { guild: GuildSummary }) {
             </tr>
           </thead>
           <tbody>
-            {guild.debuffs.map((d) => (
+            {rows.map((d) => (
               <tr key={d.name}>
-                <td title={`${d.name}, from ${d.by}`}>
+                <td title={d.assumed ? `${d.name}, from ${d.by}: taken as up all fight, as the log loses it` : `${d.name}, from ${d.by}`}>
                   <span className="who">
                     <img className="ic" src={itemIcon(d.icon)} alt="" />
                     <span className="debuff-name">{d.name}</span>
+                    {d.assumed && <em className="muted"> assumed</em>}
                   </span>
                 </td>
                 {guild.bosses.map((b) => {
-                  const u = d.uptime[b.fight] ?? 0;
-                  return (
-                    <td key={b.fight} className={`num mono ${upClass(u, d.target)}`} title={`${d.name} on ${b.name}: ${fmt(u)}% (target ${d.target}%)`}>
+                  const u = d.uptime[b.fight];
+                  return u === undefined ? (
+                    <td key={b.fight} className="num mono muted" title={`${d.name} on ${b.name}: nobody it helps was there`}>
+                      –
+                    </td>
+                  ) : (
+                    <td key={b.fight} className={`num mono ${upClass(u, d.target)}`} title={`${d.name} ${on}, ${b.name}: ${fmt(u)}% (target ${d.target}%)`}>
                       {fmt(u)}
                     </td>
                   );
@@ -73,9 +103,9 @@ export function DebuffsPanel({ guild }: { guild: GuildSummary }) {
 }
 
 const ISSUE_ORDER: GearIssue['kind'][] = ['hit', 'enchant', 'socket', 'gem'];
-/** "Feet: 2 green gems" -> "2 green". */
+/** "Hit 6.0% of 8%" -> "Hit 6.0%/8%"; socket and gem issues are TBC's (WoW Forever has none). */
 const shortIssue = (i: GearIssue) =>
-  i.kind === 'hit' ? i.text.replace(/ \(with Totem of Wrath\)/, '').replace(/% of /, '/') : i.kind === 'enchant' ? 'enchant' : i.text.replace(/^.*: /, '').replace(/ (empty )?sockets?$/, ' socket').replace(/ gems?$/, '');
+  i.kind === 'hit' ? i.text.replace(/% of /, '/') : i.kind === 'enchant' ? 'enchant' : i.text.replace(/^.*: /, '').replace(/ (empty )?sockets?$/, ' socket').replace(/ gems?$/, '');
 
 /** One player's gear problems as small chips with the item's icon. */
 export function GearChips({ issues }: { issues: GearIssue[] }) {
@@ -97,7 +127,7 @@ export function GearChips({ issues }: { issues: GearIssue[] }) {
   );
 }
 
-/** Missing enchants, empty sockets, green gems and hit under the cap, per player. */
+/** Missing enchants and hit under the cap, per player. */
 export function GearPanel({ guild }: { guild: GuildSummary }) {
   const rows = guild.players.filter((p) => p.gearIssues.length).sort((a, b) => b.gearIssues.length - a.gearIssues.length || a.name.localeCompare(b.name));
   return (
@@ -106,9 +136,9 @@ export function GearPanel({ guild }: { guild: GuildSummary }) {
         <div>
           <h2>
             Gear check
-            <Hint text="From each player's gear on their latest kill. Enchants are checked on the slots everyone can enchant (not rings; ranged only for hunters). Hit is checked for the specs with a full analysis, with their standard talents, Draenei auras and Totem of Wrath when an Elemental shaman was in their party." />
+            <Hint text="From each player's gear on their latest kill. Enchants are checked on the slots everyone can enchant (not rings; ranged only for hunters). Hit is checked for the specs with a full analysis against a raid boss: hit rating on the gear, the talents from the log, and for melee the main hand's weapon skill." />
           </h2>
-          <p className="sub">{rows.length ? `${rows.length} of ${guild.players.length} players have something to fix.` : 'Everyone is enchanted and gemmed.'}</p>
+          <p className="sub">{rows.length ? `${rows.length} of ${guild.players.length} players have something to fix.` : 'Everyone is enchanted.'}</p>
         </div>
       </div>
       {rows.length > 0 && (
@@ -119,84 +149,6 @@ export function GearPanel({ guild }: { guild: GuildSummary }) {
               <GearChips issues={p.gearIssues} />
             </div>
           ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-/** Who was in which party on a kill, with drums and setup notes. */
-export function PartiesPanel({ guild }: { guild: GuildSummary }) {
-  const withNotes = guild.parties.filter((p) => p.groups.some((g) => g.notes.length));
-  const [fight, setFight] = useState(withNotes[0]?.fight ?? guild.parties[0]?.fight);
-  const kill = guild.parties.find((p) => p.fight === fight);
-  const player = (id: number) => guild.players.find((p) => p.source === id);
-  if (!kill) return null;
-  const guessed = kill.groups.flatMap((g) => g.guessed);
-  const role = (id: number) => {
-    const icon = player(id)?.icon ?? '';
-    return /^(Warrior-(Fury|Arms)|Rogue|Shaman-Enhancement|Druid-Feral|Paladin-Retribution|Hunter)/.test(icon) ? 0 : /^(Mage|Warlock|Priest-Shadow|Shaman-Elemental|Druid-Balance)/.test(icon) ? 1 : 2;
-  };
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <div>
-          <h2>
-            Parties
-            <Hint text="Worked out from what only reaches a party: the same drum use, Vampiric Touch mana, and party auras (paladin auras, Battle Shout, Moonkin Aura, Leader of the Pack…). Players with none of those are seated by guess, in the party with room that looks most like their role; setup notes only count the players we're sure of." />
-          </h2>
-          <p className="sub">
-            {withNotes.length ? `Setup notes on ${withNotes.length} of ${guild.parties.length} kills.` : `No setup problems found on ${guild.parties.length} kills.`} Melee want a shaman for Windfury, casters one for Wrath of Air.
-          </p>
-        </div>
-        <select value={fight} onChange={(e) => setFight(Number(e.target.value))} aria-label="Boss kill">
-          {guild.parties.map((p) => {
-            const boss = guild.bosses.find((b) => b.fight === p.fight);
-            const n = p.groups.reduce((s, g) => s + g.notes.length, 0);
-            return (
-              <option key={p.fight} value={p.fight}>
-                {boss?.name ?? p.fight}
-                {n ? ` · ${n} note${n > 1 ? 's' : ''}` : ''}
-              </option>
-            );
-          })}
-        </select>
-      </div>
-      <div className="party-grid">
-        {kill.groups.map((g, i) => (
-          <div key={i} className={`party-card ${g.notes.length ? 'flagged' : ''}`}>
-            <div className="party-head">
-              <span className="eyebrow">Group {i + 1}</span>
-              <span className={`drums ${g.drums ? '' : 'none'}`} title="Drums used in this party on this kill">
-                {g.drumIcon && <img className="ic sm" src={itemIcon(g.drumIcon)} alt="" />}
-                {g.drums}
-              </span>
-            </div>
-            <ul className="party-members">
-              {[...g.members]
-                .sort((a, b) => role(a) - role(b))
-                .map((id) => {
-                  const p = player(id);
-                  const guess = g.guessed.includes(id);
-                  return (
-                    <li key={id} title={guess ? 'Seated by guess: nothing in the log ties this player to a party' : undefined}>
-                      {p ? <PlayerName p={p} guessed={guess} /> : `#${id}`}
-                      {guess && <span className="guess-mark">?</span>}
-                    </li>
-                  );
-                })}
-            </ul>
-            {g.notes.map((n) => (
-              <div key={n} className="party-note">
-                {n}
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-      {guessed.length > 0 && (
-        <div className="muted small">
-          <span className="guess-mark">?</span> Couldn't be placed from the log, so seated by guess: {guessed.map((id) => player(id)?.name ?? `#${id}`).join(', ')}.
         </div>
       )}
     </section>

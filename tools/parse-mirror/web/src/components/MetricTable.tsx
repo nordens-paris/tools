@@ -21,12 +21,16 @@ export function MetricTable({ title, subtitle, rows, top }: Props) {
           {subtitle && <p className="sub">{subtitle}</p>}
         </div>
         <div className="legend">
-          <span>
-            <i className="sw" style={{ background: 'var(--range)' }} /> {G.short} range
-          </span>
-          <span>
-            <i className="sw" style={{ background: 'var(--fg-2)', width: 2 }} /> Median
-          </span>
+          {top.length > 0 && (
+            <>
+              <span>
+                <i className="sw" style={{ background: 'var(--range)' }} /> {G.short} range
+              </span>
+              <span>
+                <i className="sw" style={{ background: 'var(--fg-2)', width: 2 }} /> Median
+              </span>
+            </>
+          )}
           <span>
             <i className="sw" style={{ background: 'var(--accent)', borderRadius: '50%' }} /> You
           </span>
@@ -52,8 +56,10 @@ function MetricRowView({ row, top }: { row: MetricRow; top: PlayerFight[] }) {
   const scaleMax = Math.max(row.max, row.you, 1) * 1.08;
   const pos = (v: number) => `${(v / scaleMax) * 100}%`;
   const diff = row.you - row.median;
+  // Baseline mode has no group: no median or range, and nothing to colour you against.
+  const alone = !top.length;
   const tone =
-    row.higherIsBetter === null || Math.abs(diff) < Math.max(0.05 * row.median, 0.2)
+    alone || row.higherIsBetter === null || Math.abs(diff) < Math.max(0.05 * row.median, 0.2)
       ? 'neutral'
       : diff > 0 === row.higherIsBetter
         ? 'good'
@@ -71,12 +77,12 @@ function MetricRowView({ row, top }: { row: MetricRow; top: PlayerFight[] }) {
         {row.unit && <span className="unit">{row.unit}</span>}
       </div>
       <div className="num">
-        {fmt(row.median, digits)}
-        {row.unit && <span className="unit">{row.unit}</span>}
+        {alone ? '–' : fmt(row.median, digits)}
+        {!alone && row.unit && <span className="unit">{row.unit}</span>}
       </div>
       <div className="rangebar" title={tooltip}>
-        <div className="range" style={{ left: pos(row.min), width: `calc(${pos(row.max)} - ${pos(row.min)})` }} />
-        <div className="median-tick" style={{ left: pos(row.median) }} />
+        {!alone && <div className="range" style={{ left: pos(row.min), width: `calc(${pos(row.max)} - ${pos(row.min)})` }} />}
+        {!alone && <div className="median-tick" style={{ left: pos(row.median) }} />}
         <div className={`you-dot tone-${tone}`} style={{ left: pos(row.you) }} />
       </div>
     </div>

@@ -7,6 +7,12 @@ export interface WclFight {
   end_time: number;
   name: string;
   kill?: boolean;
+  /** Players in the fight (5 for a dungeon). */
+  size?: number;
+  /** Dungeon runs: the pulls in the run. A run isn't a boss fight (see dropDungeonRuns). */
+  dungeonPulls?: { boss: number }[];
+  /** The game's map ID (Hyjal Summit 2981), not Warcraft Logs' ranking zone: see rankingZoneOf. */
+  zoneID?: number;
 }
 
 export interface WclActor {
@@ -19,6 +25,12 @@ export interface WclActor {
   guid?: number;
   fights: { id: number }[];
 }
+
+/**
+ * A player, not a pet or an NPC on the raid's side. Friendly NPCs can be "Boss" actors (the Seven in Blackrock Depths
+ * turn friendly). Players Warcraft Logs has no class for are "Unknown": players, but nothing can be analyzed for them.
+ */
+export const isPlayer = (a: Pick<WclActor, 'type'>) => a.type !== 'Pet' && a.type !== 'NPC' && a.type !== 'Boss';
 
 export interface WclFightsResponse {
   title: string;
@@ -91,7 +103,16 @@ export interface WclCombatantInfo extends WclEvent {
   type: 'combatantinfo';
   faction: number;
   gear: WclGear[];
+  /** Points per talent tree (TBC-era logs). Forever logs leave it empty; normalizeCombatantInfo fills it in. */
   talents: { id: number }[];
+  /** Forever: talents as game TraitNodeEntry IDs and ranks. */
+  talentTree?: { id: number; rank: number; nodeID?: number }[];
+  /** The WoWSims talent string, from talentTree (normalizeCombatantInfo). */
+  talentsString?: string;
+  /** talentTree IDs not in data/wowsims/talent-entries.json. */
+  unknownTalents?: number[];
+  /** Forever: a class ID (the same for every spec of a class), not a spec. */
+  specID?: number;
   auras: { ability: number; name?: string; source?: number; icon?: string }[];
   hitSpell?: number;
   hitMelee?: number;
@@ -108,8 +129,9 @@ export interface WclRanking {
   duration: number;
   reportID: string;
   fightID: number;
-  serverName: string;
-  regionName: string;
+  /** Missing for an anonymous player (hidden). */
+  serverName?: string;
+  regionName?: string;
   guildName?: string;
   itemLevel?: number;
   hidden?: boolean;
@@ -138,8 +160,8 @@ export interface WclRaidRanking {
   ranged: number;
   size: number;
   guildName?: string;
-  serverName: string;
-  regionName: string;
+  serverName?: string;
+  regionName?: string;
 }
 
 export interface WclRaidRankingsResponse {
@@ -162,7 +184,14 @@ export interface WclParse {
   startTime: number;
   /** Item level on the kill. */
   ilvlKeyOrPatch?: number;
-  /** Rank among all parses of the spec on this boss, and how many there are. */
+  /**
+   * Rank among all parses of the spec on this boss, and how many there are, when the kill was ranked: Warcraft Logs
+   * locks the percentile in then, and shows that one.
+   */
   rank?: number;
   outOf?: number;
+  /** The same against today's parses, which today's rankings list is made of (v2 only). */
+  today?: { percentile: number; rank: number; outOf: number };
+  /** Warcraft Logs hasn't worked out the percentile yet (fresh rankings): `percentile` is a placeholder 0. */
+  pending?: boolean;
 }
