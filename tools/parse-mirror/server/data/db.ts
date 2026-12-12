@@ -52,7 +52,7 @@ export const ENCHANT_SLOTS = ['Head', 'Shoulder', 'Back', 'Chest', 'Wrist', 'Han
 /** Whether an item in a slot can take an enchant anyone would want (not a held-in-off-hand item). */
 export const enchantable = (slot: string, id: number) => ENCHANT_SLOTS.includes(slot) && !(slot === 'Off Hand' && itemInfo(id)?.w === 5);
 
-export { spellName } from './spellNames.ts';
+export { fixedSpellName, spellName } from './spellNames.ts';
 export { gearStats, simItemId } from './gear.ts';
 export const itemInfo = (id: number) => items[simItemId(id)];
 export const enchantInfo = (effectId: number) => enchants[effectId];

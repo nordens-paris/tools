@@ -14,7 +14,7 @@ import { dpsSpecFor } from './analyze.ts';
 import { isPending, optionalParses, parseOf, percentileOf } from './characters.ts';
 import { applyRoleRows, roleRowsOn } from './raidRoles.ts';
 import { isTanking } from './tank/data.ts';
-import { NOT_DPS, consumesAt, debuffsFor, diedAt, fetchRaidEvents, gearIssues, playerRaidBuffs, potionsUsed, raidDebuffs } from './raidAudit.ts';
+import { NOT_DPS, consumesAt, debuffsFor, diedAt, fetchRaidEvents, gearIssues, iconByTalents, playerRaidBuffs, potionsUsed, raidDebuffs } from './raidAudit.ts';
 import { flasksAtPulls } from './flasks.ts';
 import { longBuffEvents, longBuffUptimes } from './longBuffs.ts';
 import { reportZones } from '../wcl/forever.ts';
@@ -91,6 +91,7 @@ export async function raidSummary(client: WclClient, report: string, source: num
     perBoss.map((b) => ({ start: b.fight.start_time, end: b.fight.end_time, info: b.infos.find((i) => i.sourceID === source) })),
     longEvents,
     source,
+    iconByTalents(icon, perBoss.map((b) => b.infos.find((i) => i.sourceID === source)).findLast((i) => i)),
   );
 
   const bosses = perBoss.map((b, i): RaidBoss => {

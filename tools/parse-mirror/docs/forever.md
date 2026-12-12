@@ -120,8 +120,12 @@ an unknown field can be seen.
   combatant info; else a flask event at most 2 hours before the pull; else the Stamina against the player's other
   pulls, net of the gear, when Intellect and Spirit match (so Kings or Gift of the Wild didn't change): the same as on
   a pull with a known new flask is that flask, and 30 more (33 with Kings) than on a pull with an old flask is a new
-  one. The rated stats at the pull leave out the 2 %, so a new flask seen only in the Stamina has no name ("the log
-  doesn't say which"), and the sim can't have it. The raid and guild pages and the analysis use it; the analysis
+  one. The rated stats at the pull leave out the 2 %, so a new flask seen only in the Stamina is the one the player
+  used elsewhere in the log, else a guess by spec, marked "(guessed)" (`likelyNaturalFlask`: Accuracy for casters,
+  Swiftness for healers, Aggression for the rest). The sim gets the guess. A class icon without its spec gives no
+  guess: that flask has no name and the sim can't have it. The game calls Swiftness's buff (1293743) "Flask of
+  Natural Accuracy"; `spellName` and `fixedSpellName` (`server/data/spellNames.ts`) fix it. The raid and guild pages
+  and the analysis use it; the analysis
   fetches the other pulls' combatant info only when no flask is in sight. The sim grants the 2 % only when the
   encounter's `zoneId` is one of those raids, so `bossInfo` (`server/game.ts`) sends Hyjal Summit (16597) or the
   Barrow Deeps (16871) by encounter ID.

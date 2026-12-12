@@ -34,18 +34,19 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
   );
   const flaskEvents = await longEvents;
   // Each player's flask per kill, from all their kills together.
-  const flasksOf = (id: number) => {
+  const flasksOf = (id: number, icon: string) => {
     const theirs = perBoss.filter((b) => b.infos.some((i) => i.sourceID === id));
     const flasks = flasksAtPulls(
       theirs.map((b) => ({ start: b.fight.start_time, end: b.fight.end_time, info: b.infos.find((i) => i.sourceID === id) })),
       flaskEvents,
       id,
+      iconByTalents(icon, latestInfo(id)?.infos.find((i) => i.sourceID === id)),
     );
     return new Map(theirs.map((b, i) => [b.fight.id, flasks[i]]));
   };
-  const flasks = new Map(players.map((p) => [p.id, flasksOf(p.id)]));
   // Gear is checked on each player's latest kill.
   const latestInfo = (id: number) => [...perBoss].reverse().find((b) => b.infos.some((i) => i.sourceID === id));
+  const flasks = new Map(players.map((p) => [p.id, flasksOf(p.id, p.icon)]));
 
   // Look up one player first: once their server's region is known, everyone else on it needs
   // only one request.

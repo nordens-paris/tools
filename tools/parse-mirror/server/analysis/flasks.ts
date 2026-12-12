@@ -23,19 +23,38 @@ export function flaskFromLog(events: WclEvent[], target: number, start: number, 
 }
 
 /**
- * A player's flask on a pull. `how`: the pull's combatant info, a flask event elsewhere in the log, or the Stamina
- * (see flasksAtPulls). `id` 0 is a new flask the log can't name.
+ * A player's flask on a pull. `how`: the pull's combatant info, a flask event elsewhere in the log, the Stamina
+ * (see flasksAtPulls), or the Stamina and a guess by role of which new flask it was. `id` 0 is a new flask the log
+ * can't name and the role doesn't guess.
  */
 export interface Flask {
   id: number;
   name: string;
   icon?: string;
-  how: 'pull' | 'log' | 'stamina';
+  how: 'pull' | 'log' | 'stamina' | 'guess';
 }
 
 /** WoW Forever's Flasks of Natural Accuracy, Aggression, Precision and Swiftness: +30 Stamina, and 2 % in its raids. */
 const NATURAL_FLASKS = new Set([1293740, 1293741, 1293742, 1293743]);
 const NATURAL_STAMINA = 30;
+const NATURAL_FLASK_ICONS: Record<number, string> = { 1293740: 'inv_potionc_5', 1293741: 'inv_potionc_1', 1293742: 'inv_potionc_3', 1293743: 'inv_potionc_4' };
+
+/**
+ * The new flask a player of this spec most likely drank, for one the log shows only in the Stamina: Natural Accuracy
+ * (hit) for casters, Swiftness (haste: more casts) for healers, Aggression (crit) for everyone else. A class icon
+ * without its spec ("Priest") gives no guess.
+ */
+export function likelyNaturalFlask(playerIcon: string): Flask | undefined {
+  const id = /^(Priest-(Holy|Discipline)|Paladin-Holy|Druid-Restoration|Shaman-Restoration)$/.test(playerIcon)
+    ? 1293743
+    : /^(Mage|Warlock|Priest-Shadow|Druid-Balance|Shaman-Elemental)/.test(playerIcon)
+      ? 1293740
+      : /^(Warrior|Rogue|Hunter)|^(Paladin-(Retribution|Protection)|Druid-(Feral|Guardian)|Shaman-Enhancement)$/.test(playerIcon)
+        ? 1293741
+        : undefined;
+  return id ? { id, name: `${spellName(id, '')} (guessed)`, icon: NATURAL_FLASK_ICONS[id], how: 'guess' } : undefined;
+}
+
 export const UNNAMED_NATURAL_FLASK: Flask = {
   id: 0,
   name: "Flask of Natural Accuracy, Aggression, Precision or Swiftness (the log doesn't say which)",
@@ -99,11 +118,12 @@ export async function pullsOf(client: Pick<WclReader, 'events'>, report: string,
  * 2. a flask event in the whole log (flaskFromLog), shown when the log sends the player's auras again;
  * 3. the Stamina, against the player's other pulls (net of the gear, see extraStamina): the same as on a pull with a
  *    known new flask is that flask; 30 more (33 with Blessing of Kings) than on a pull with an old flask, which gives
- *    no Stamina, is a new flask: the one the log shows for the player elsewhere, or one it can't name. That is how
- *    a player who drank a new flask before the log and an old one later shows. The rated stats at the pull leave out
- *    the new flasks' 2 %, so they can't tell which.
+ *    no Stamina, is a new flask: the one the log shows for the player elsewhere, else the likeliest for their spec
+ *    (likelyNaturalFlask, from `playerIcon`), else one it can't name. That is how a player who drank a new flask
+ *    before the log and an old one later shows. The rated stats at the pull leave out the new flasks' 2 %, so they
+ *    can't tell which.
  */
-export function flasksAtPulls(pulls: PullInfo[], events: WclEvent[], target: number): (Flask | undefined)[] {
+export function flasksAtPulls(pulls: PullInfo[], events: WclEvent[], target: number, playerIcon = ''): (Flask | undefined)[] {
   const known = pulls.map((p): Flask | undefined => {
     const aura = p.info?.auras?.find((a) => FLASK_BUFF_IDS.includes(a.ability));
     if (aura) return { id: aura.ability, name: spellName(aura.ability, aura.name ?? ''), icon: aura.icon?.replace(/\.jpg$/, ''), how: 'pull' };
@@ -121,7 +141,7 @@ export function flasksAtPulls(pulls: PullInfo[], events: WclEvent[], target: num
     const same = against.find((a) => NATURAL_FLASKS.has(a.flask.id) && Math.abs(a.stamina) <= a.tolerance);
     if (same) return { ...same.flask, how: 'stamina' };
     const more = against.some((a) => !NATURAL_FLASKS.has(a.flask.id) && [NATURAL_STAMINA, NATURAL_STAMINA * 1.1].some((d) => Math.abs(a.stamina - d) <= a.tolerance));
-    if (more) return named ? { ...named, how: 'stamina' } : UNNAMED_NATURAL_FLASK;
+    if (more) return named ? { ...named, how: 'stamina' } : (likelyNaturalFlask(playerIcon) ?? UNNAMED_NATURAL_FLASK);
     return undefined;
   });
 }

@@ -77,6 +77,8 @@ export function consumesAt(info: Info | undefined, playerIcon: string, flask?: F
   }).list;
   // A new flask seen only in the Stamina: the log doesn't say which one.
   if (flask && !flask.id && !found.some((c) => c.category === 'Flask')) found.push({ category: 'Flask', name: flask.name, icon: flask.icon, simulated: false });
+  // A guessed flask keeps "(guessed)" in its name (see likelyNaturalFlask).
+  if (flask?.how === 'guess') for (const c of found) if (c.category === 'Flask') c.name = flask.name;
   const has = (...categories: string[]) => found.some((c) => categories.includes(c.category));
   return {
     // WoW Forever: a flask and elixirs stack. Elixirs without a flask are half of it.

@@ -1,7 +1,7 @@
 // Gathers everything we need about one player in one fight from Warcraft Logs.
 import type { AbilityCasts, AuraUptime, CooldownUse, GearItem, PetSummary, PlayerFight } from '../../shared/types.ts';
 import { FLASK_BUFF_IDS, PET_SCROLL_IDS, detectConsumes, tempEnchantName, type DetectedConsumes } from '../data/consumes.ts';
-import { enchantInfo, enchantLabel, enchantable, gemInfo, itemInfo, spellName } from '../data/db.ts';
+import { enchantInfo, enchantLabel, enchantable, fixedSpellName, gemInfo, itemInfo, spellName } from '../data/db.ts';
 import { talentRank } from '../data/talents.ts';
 import { GEAR_SLOT, bonusSkill, bossDodgePct, dualWields, gearHitRating, specialMissPct, spellMissPct } from './weaponSkill.ts';
 import { bossInfo } from '../game.ts';
@@ -788,7 +788,7 @@ async function collectFight(
 
   const toUptime = (a: WclAura, total: number): AuraUptime => ({
     id: a.guid,
-    name: a.name,
+    name: fixedSpellName(a.guid, a.name),
     icon: a.abilityIcon,
     uptimePct: total ? Math.min(100, (a.totalUptime / total) * 100) : 0,
     uses: a.totalUses,
@@ -807,7 +807,7 @@ async function collectFight(
   // is only listed with the consumes; the sim can't have it.
   const logFlask = [...tableBuffs.map((b) => b.id), ...(combatant?.auras ?? []).map((a) => a.ability)].some((id) => FLASK_BUFF_IDS.includes(id))
     ? undefined
-    : await pullsOf(client, report, fights, source, actor.name).then((own) => flasksAtPulls(own.pulls, longEvents, source)[own.fightIds.indexOf(fight.id)]);
+    : await pullsOf(client, report, fights, source, actor.name).then((own) => flasksAtPulls(own.pulls, longEvents, source, `${spec.className}-${spec.specName}`)[own.fightIds.indexOf(fight.id)]);
   const flaskBuff: AuraUptime[] = logFlask?.id ? [{ id: logFlask.id, name: logFlask.name, icon: logFlask.icon, uptimePct: 100, uses: 0, bands: [[0, (end - start) / 1000]] }] : [];
   const buffs = [...tableBuffs, ...flaskBuff, ...fromTicks, ...raidTotems(fights, fight, source, logEvents, windfuryHits, { physical: !spec.caster, mana: !/^(Warrior|Rogue)/.test(actor.icon) })]
     .sort((a, b) => b.uptimePct - a.uptimePct);
@@ -913,6 +913,8 @@ async function collectFight(
     damage: damage.entries.map((e) => e.name),
   });
   if (logFlask && !logFlask.id) consumes.list.push({ category: 'Flask', name: logFlask.name, icon: logFlask.icon, simulated: false });
+  // A guessed flask keeps "(guessed)" in its name (see likelyNaturalFlask).
+  if (logFlask?.how === 'guess') for (const c of consumes.list) if (c.category === 'Flask' && c.simId) c.name = logFlask.name;
 
   const racialCast = casts.find((c) => RACIALS[c.name]);
   const racialDamage = damage.entries.find((e) => DAMAGE_RACIALS[e.name]);

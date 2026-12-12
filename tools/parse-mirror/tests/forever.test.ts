@@ -938,8 +938,13 @@ test("WoW Forever's new flasks: from a flask event elsewhere in the log, or from
     ['Flask of Natural Aggression', 'stamina'],
   ]);
   // A new flask drunk before the log and never logged, then Flask of the Titans: 33 Stamina more (30, and Kings).
-  const jeg = flasksAtPulls([pull(1_000_000, 375), pull(8_000_000, 342, { flask: 17626 })], [], 3);
-  assert.deepEqual(jeg.map((f) => f?.id), [0, 17626]);
+  const jeg = [pull(1_000_000, 375), pull(8_000_000, 342, { flask: 17626 })];
+  assert.deepEqual(flasksAtPulls(jeg, [], 3).map((f) => f?.id), [0, 17626]);
+  // Which one, guessed by spec: crit for a Fury warrior, hit for a mage, haste for a healer; a bare class, no guess.
+  assert.deepEqual(flasksAtPulls(jeg, [], 3, 'Warrior-Fury')[0], { id: 1293741, name: 'Flask of Natural Aggression (guessed)', icon: 'inv_potionc_1', how: 'guess' });
+  assert.equal(flasksAtPulls(jeg, [], 3, 'Mage-Frost')[0]?.id, 1293740);
+  assert.equal(flasksAtPulls(jeg, [], 3, 'Priest-Holy')[0]?.name, 'Flask of Natural Swiftness (guessed)');
+  assert.equal(flasksAtPulls(jeg, [], 3, 'Priest')[0]?.id, 0);
   // Kings missing on the later pull moves Intellect too: no flask read from that.
   assert.deepEqual(flasksAtPulls([pull(1_000_000, 375), pull(8_000_000, 341, { flask: 17626, intellect: 80 })], [], 3)[0], undefined);
   // The sim gives the new flasks their 2 % in Hyjal Summit and the Barrow Deeps only.
