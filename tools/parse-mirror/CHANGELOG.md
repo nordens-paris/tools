@@ -21,7 +21,7 @@ three Rogue specs, Enhancement and Elemental Shaman, Retribution Paladin, Feral 
 - **Raid kills** from Hyjal Summit, Barrow Deeps and Onyxia, compared with the top 10 of Warcraft Logs' rankings,
   which opened with the raids on 9 December. Every Boss actor of a council fight counts as the boss (Bandalar's
   five, the Time-Lost Battalion's three), and so does Sylvestris Dusksong, whom the log types as an NPC. The
-  landing page's examples are raid kills. Dungeon runs aren't boss fights: they're left out of the boss lists, also
+  landing page's examples are kills from the guild's own Hyjal Summit raid. Dungeon runs aren't boss fights: they're left out of the boss lists, also
   in reports that mix them with raid kills. (Before the raids opened, dungeon boss pulls were analyzed as a test
   mode; it's gone.)
 - **The Windows package asks for a Warcraft Logs v2 client** besides the v1 key: WoW Forever's rankings and

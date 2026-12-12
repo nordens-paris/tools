@@ -44,31 +44,32 @@ export const HEALERS = [
   { className: 'Druid', specName: 'Restoration' },
 ];
 
-/** Example fights on the landing page: raid kills (fight and source in the URL), and a whole log. */
+/** Example fights on the landing page, from the guild's own Hyjal Summit raid (10 December 2026): raid kills (fight and
+ * source in the URL), and the whole log. */
 export const EXAMPLES: { label: string; url: string; icon: string }[] = [
   {
-    label: 'Jacob Xaxa · Fury · Gharalis the Abyssal',
-    url: 'https://forever.warcraftlogs.com/reports/RJzQWtFX8yCr6vTG?fight=23&type=damage-done&source=17',
+    label: 'Prime Prime · Fury · Bandalar, Summit Guardian',
+    url: 'https://forever.warcraftlogs.com/reports/3HBhDn19wpJMdrc6?fight=1&type=damage-done&source=1',
     icon: specIcon('Warrior', 'Fury'),
   },
   {
-    label: 'Twisted Bb · Retribution · Gharalis the Abyssal',
-    url: 'https://forever.warcraftlogs.com/reports/RJzQWtFX8yCr6vTG?fight=23&type=damage-done&source=2',
-    icon: specIcon('Paladin', 'Retribution'),
+    label: 'Kimjong Jonas · Frost · Gharalis the Abyssal',
+    url: 'https://forever.warcraftlogs.com/reports/3HBhDn19wpJMdrc6?fight=37&type=damage-done&source=28',
+    icon: specIcon('Mage', 'Frost'),
   },
   {
-    label: 'Dog Noodle · Arcane · Old Gloomlurker',
-    url: 'https://forever.warcraftlogs.com/reports/RJzQWtFX8yCr6vTG?fight=9&type=damage-done&source=9',
-    icon: specIcon('Mage', 'Arcane'),
+    label: 'Dotty Mcnutty · Affliction · Gharalis the Abyssal',
+    url: 'https://forever.warcraftlogs.com/reports/3HBhDn19wpJMdrc6?fight=37&type=damage-done&source=32',
+    icon: specIcon('Warlock', 'Affliction'),
   },
   {
-    label: 'Joerogan Experience · Marksmanship · Well of Sorrow',
-    url: 'https://forever.warcraftlogs.com/reports/wAPd921GjWkZYbfq?fight=58&type=damage-done&source=27',
+    label: 'Smed Forever · Marksmanship · Old Gloomlurker',
+    url: 'https://forever.warcraftlogs.com/reports/3HBhDn19wpJMdrc6?fight=30&type=damage-done&source=18',
     icon: specIcon('Hunter', 'Marksmanship'),
   },
   {
-    label: 'Goated Hyjal Raid · whole log',
-    url: 'https://forever.warcraftlogs.com/reports/RJzQWtFX8yCr6vTG',
+    label: 'Nordens Paris · Hyjal Summit · whole log',
+    url: 'https://forever.warcraftlogs.com/reports/3HBhDn19wpJMdrc6',
     icon: specIcon('Warrior', 'Fury'),
   },
 ];

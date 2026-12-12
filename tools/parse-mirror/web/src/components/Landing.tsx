@@ -54,7 +54,7 @@ export function Landing({ onAnalyze, onRaid, onGuild, onProgress, loading }: Pro
         <h1>{APP_NAME}</h1>
       </div>
       <p className="lede">
-        Paste a log to see how you did on every boss, or a single boss to see what better players of your spec do differently and what it's worth in DPS. Until Warcraft Logs ranks WoW Forever, you're compared with other logs of the boss, or with the sim of your own gear.
+        Paste a log to see how you did on every boss, or a single boss to see what better players of your spec do differently and what it's worth in DPS. On a boss nobody has a ranked kill on yet, you're compared with other logs of it, or with the sim of your own gear.
       </p>
       <div className="preview-note" role="note">
         <span className="preview-tag">Preview</span>
