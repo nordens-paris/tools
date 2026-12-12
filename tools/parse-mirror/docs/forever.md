@@ -113,6 +113,18 @@ an unknown field can be seen.
   On top of that, `assumedClassBuffs` takes them as up all fight whenever a class that brings them is in the kill
   (mage, priest, druid; one blessing per paladin in `blessingOrder`: Kings, then Might or Wisdom by role, Kings, Wisdom, Might for a hunter and Kings, Might, Wisdom for Enhancement, Retribution and Feral; Forever has no Salvation), as the log
   still loses some. The raid and guild pages mark these "assumed".
+- **The new flasks:** combatant info lists the old flasks but not WoW Forever's Flasks of Natural Accuracy,
+  Aggression, Precision and Swiftness (30 Stamina, and 2 % hit, crit, less dodge and parry, or haste in Hyjal Summit
+  and the Barrow Deeps). The log shows one only now and then, when it sends the player's own auras again (an apply
+  together with their stance). `flasksAtPulls` in `server/analysis/flasks.ts` takes, per pull: a flask in the
+  combatant info; else a flask event at most 2 hours before the pull; else the Stamina against the player's other
+  pulls, net of the gear, when Intellect and Spirit match (so Kings or Gift of the Wild didn't change): the same as on
+  a pull with a known new flask is that flask, and 30 more (33 with Kings) than on a pull with an old flask is a new
+  one. The rated stats at the pull leave out the 2 %, so a new flask seen only in the Stamina has no name ("the log
+  doesn't say which"), and the sim can't have it. The raid and guild pages and the analysis use it; the analysis
+  fetches the other pulls' combatant info only when no flask is in sight. The sim grants the 2 % only when the
+  encounter's `zoneId` is one of those raids, so `bossInfo` (`server/game.ts`) sends Hyjal Summit (16597) or the
+  Barrow Deeps (16871) by encounter ID.
 - **Pre-pull potions:** Warcraft Logs' events start at the pull, so a potion drunk before it has no cast. Its buff is
   in the combatant info at the pull (Greater Stoneshield, 17540, the same ID as the cast), and `potionsUsed` in
   `raidAudit.ts` counts it as "(pre-pull)" unless the cast is logged in the first 3 s.

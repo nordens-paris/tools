@@ -15,6 +15,7 @@ import { isPending, optionalParses, parseOf, percentileOf } from './characters.t
 import { applyRoleRows, roleRowsOn } from './raidRoles.ts';
 import { isTanking } from './tank/data.ts';
 import { NOT_DPS, consumesAt, debuffsFor, diedAt, fetchRaidEvents, gearIssues, playerRaidBuffs, potionsUsed, raidDebuffs } from './raidAudit.ts';
+import { flasksAtPulls } from './flasks.ts';
 import { longBuffEvents, longBuffUptimes } from './longBuffs.ts';
 import { reportZones } from '../wcl/forever.ts';
 import { median } from './stats.ts';
@@ -85,7 +86,14 @@ export async function raidSummary(client: WclClient, report: string, source: num
   const allDebuffs = raidDebuffs(kills, new Map(perBoss.map((b) => [b.fight.id, b.debuffs])), players).filter((d) => wanted.includes(d.name));
   const pulledAt = (f: (typeof kills)[number]) => (fights.start ?? 0) + f.start_time;
 
-  const bosses = perBoss.map((b): RaidBoss => {
+  // The flask on each kill, from all of them together (see flasks.ts).
+  const flasks = flasksAtPulls(
+    perBoss.map((b) => ({ start: b.fight.start_time, end: b.fight.end_time, info: b.infos.find((i) => i.sourceID === source) })),
+    longEvents,
+    source,
+  );
+
+  const bosses = perBoss.map((b, i): RaidBoss => {
     const f = b.fight;
     const durationSec = (f.end_time - f.start_time) / 1000;
     const dpsOf = (id: number) => (durationSec ? (b.damage.entries.find((e) => e.id === id)?.total ?? 0) / durationSec : 0);
@@ -110,6 +118,7 @@ export async function raidSummary(client: WclClient, report: string, source: num
       consumes: consumesAt(
         b.infos.find((i) => i.sourceID === source),
         actor.icon,
+        flasks[i],
       ),
       potions: potionsUsed(b.events, source, b.infos.find((i) => i.sourceID === source), b.fight.start_time),
       ...diedAt(b.events, b.fight, source),

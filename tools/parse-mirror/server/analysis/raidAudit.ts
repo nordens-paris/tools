@@ -2,7 +2,8 @@
 // Built from what the raid summary fetches anyway (combatant info), plus two calls per boss kill (the boss debuff
 // table, and one event query for potions) and the buff tables for raid buffs.
 import type { GearIssue, GuildFight, GuildSummary, RaidBoss, RaidUptimeRow } from '../../shared/types.ts';
-import { POTIONS as POTION_INFO, consumableById, detectConsumes } from '../data/consumes.ts';
+import type { Flask } from './flasks.ts';
+import { FLASK_BUFF_IDS, POTIONS as POTION_INFO, consumableById, detectConsumes } from '../data/consumes.ts';
 import { ENCHANT_SLOTS, enchantable, itemInfo, spellName } from '../data/db.ts';
 import { closestTalentPreset } from '../sim/request.ts';
 import { specForIcon, specNameFor } from '../specs/index.ts';
@@ -60,15 +61,22 @@ export function iconByTalents(icon: string, info?: Info) {
   return tree ? `${icon}-${tree}` : icon;
 }
 
-/** Flask/elixirs, food, weapon oil and scrolls at the pull. Missing when the player was out of range. */
-export function consumesAt(info: Info | undefined, playerIcon: string): Consumes | undefined {
+/**
+ * Flask/elixirs, food, weapon oil and scrolls at the pull. Missing when the player was out of range. `flask` is the
+ * pull's flask from flasksAtPulls, for when the combatant info lists none: it doesn't list WoW Forever's new flasks.
+ */
+export function consumesAt(info: Info | undefined, playerIcon: string, flask?: Flask): Consumes | undefined {
   if (!info) return undefined;
+  const auras: { id: number; name: string; icon?: string }[] = (info.auras ?? []).map((a) => ({ id: a.ability, name: spellName(a.ability, a.name ?? ''), icon: a.icon?.replace(/\.jpg$/, '') }));
+  if (flask?.id && !auras.some((a) => FLASK_BUFF_IDS.includes(a.id))) auras.push(flask);
   const found = detectConsumes({
-    buffs: (info.auras ?? []).map((a) => ({ id: a.ability, name: spellName(a.ability, a.name ?? ''), icon: a.icon?.replace(/\.jpg$/, '') })),
+    buffs: auras,
     casts: [],
     mhTempEnchant: info.gear?.[15]?.temporaryEnchant,
     ohTempEnchant: info.gear?.[16]?.temporaryEnchant,
   }).list;
+  // A new flask seen only in the Stamina: the log doesn't say which one.
+  if (flask && !flask.id && !found.some((c) => c.category === 'Flask')) found.push({ category: 'Flask', name: flask.name, icon: flask.icon, simulated: false });
   const has = (...categories: string[]) => found.some((c) => categories.includes(c.category));
   return {
     // WoW Forever: a flask and elixirs stack. Elixirs without a flask are half of it.

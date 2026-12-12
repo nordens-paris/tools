@@ -1,4 +1,5 @@
 import type { AuraUptime } from '../../shared/types.ts';
+import { FLASK_BUFF_IDS } from '../data/consumes.ts';
 import type { WclReader } from '../wcl/reader.ts';
 import type { WclEvent, WclFightsResponse } from '../wcl/types.ts';
 
@@ -20,11 +21,11 @@ export const LONG_BUFFS: { name: string; ids: number[] }[] = [
 const LONG_BUFF_IDS = LONG_BUFFS.flatMap((b) => b.ids);
 const groupOf = (id: number) => LONG_BUFFS.find((b) => b.ids.includes(id));
 
-/** The report's events of the long class buffs, the whole log: one player's (by name), or everyone's. One request. */
+/** The report's events of the long class buffs and flasks, the whole log: one player's (by name), or everyone's. One request. */
 export async function longBuffEvents(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, name?: string) {
   const reportEnd = Math.max(0, ...fights.fights.map((f) => f.end_time));
   const who = name ? `target.name="${name.replace(/"/g, '\\"')}" and ` : '';
-  return client.events('buffs', report, 0, reportEnd, { filter: `${who}ability.id in (${LONG_BUFF_IDS.join(', ')})` });
+  return client.events('buffs', report, 0, reportEnd, { filter: `${who}ability.id in (${[...LONG_BUFF_IDS, ...FLASK_BUFF_IDS].join(', ')})` });
 }
 
 /**

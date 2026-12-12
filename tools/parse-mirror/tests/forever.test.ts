@@ -918,3 +918,32 @@ test("a kill's missing Demonic Sacrifice shows in its DoT ticks against the play
   const s = w.setup({ specOptions: { options: { classOptions: { summon: 'Succubus', sacrificedDemon: 'NoSummon' } } } } as unknown as SimPlayerSetup);
   assert.deepEqual((s.specOptions as { options: { classOptions: object } }).options.classOptions, { summon: 'NoSummon', sacrificedDemon: 'Imp' });
 });
+
+test("WoW Forever's new flasks: from a flask event elsewhere in the log, or from the Stamina", async () => {
+  const { flasksAtPulls } = await import('../server/analysis/flasks.ts');
+  const { bossInfo } = await import('../server/game.ts');
+  const aggression = (timestamp: number) => ({ timestamp, type: 'applybuff', sourceID: 3, targetID: 3, ability: { guid: 1293741, name: 'Flask of Natural Aggression', type: 1, abilityIcon: 'inv_potionc_1.jpg' } }) as unknown as WclEvent;
+  // Trinkets without Stamina, Intellect or Spirit (Blackhand's Breadth, Heart of Wyrmthalak), swapped between pulls.
+  const gear = (trinket: number) => [{ id: 0 }, { id: trinket }] as never;
+  const pull = (start: number, stamina: number, opts: { flask?: number; intellect?: number; trinket?: number } = {}) => ({
+    start,
+    end: start + 100_000,
+    info: { gear: gear(opts.trinket ?? 13965), auras: opts.flask ? [{ ability: opts.flask }] : [], stamina, intellect: opts.intellect ?? 88, spirit: 135 },
+  });
+  // As in 3HBhDn19wpJMdrc6: the flask shows once, between two pulls; the Stamina is the same on all of them.
+  const prime = flasksAtPulls([pull(1_000_000, 356), pull(4_500_000, 356), pull(14_000_000, 356, { trinket: 22321 })], [aggression(4_400_000)], 3);
+  assert.deepEqual(prime.map((f) => [f?.name, f?.how]), [
+    ['Flask of Natural Aggression', 'stamina'],
+    ['Flask of Natural Aggression', 'log'],
+    ['Flask of Natural Aggression', 'stamina'],
+  ]);
+  // A new flask drunk before the log and never logged, then Flask of the Titans: 33 Stamina more (30, and Kings).
+  const jeg = flasksAtPulls([pull(1_000_000, 375), pull(8_000_000, 342, { flask: 17626 })], [], 3);
+  assert.deepEqual(jeg.map((f) => f?.id), [0, 17626]);
+  // Kings missing on the later pull moves Intellect too: no flask read from that.
+  assert.deepEqual(flasksAtPulls([pull(1_000_000, 375), pull(8_000_000, 341, { flask: 17626, intellect: 80 })], [], 3)[0], undefined);
+  // The sim gives the new flasks their 2 % in Hyjal Summit and the Barrow Deeps only.
+  assert.equal(bossInfo(3345).zoneId, 16597);
+  assert.equal(bossInfo(3491).zoneId, 16871);
+  assert.equal(bossInfo(251084).zoneId, undefined);
+});

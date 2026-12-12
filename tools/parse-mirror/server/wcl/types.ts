@@ -114,6 +114,10 @@ export interface WclCombatantInfo extends WclEvent {
   /** Forever: a class ID (the same for every spec of a class), not a spec. */
   specID?: number;
   auras: { ability: number; name?: string; source?: number; icon?: string }[];
+  /** Stamina, Intellect and Spirit at the pull, buffs included. */
+  stamina?: number;
+  intellect?: number;
+  spirit?: number;
   hitSpell?: number;
   hitMelee?: number;
   hitRanged?: number;

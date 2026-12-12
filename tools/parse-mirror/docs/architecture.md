@@ -157,7 +157,8 @@ need to change.
    - *Gear:* enchants on the slots everyone can enchant, and hit for the supported specs with
      the talents from the log (WoW Forever has no sockets or gems).
    - *Flask:* "full" (a flask), "half" (elixirs but no flask) or "none". Forever lets a flask and elixirs stack, so
-     the sim takes all of them.
+     the sim takes all of them. The new Natural flasks aren't in the combatant info: `flasksAtPulls` (`flasks.ts`)
+     finds them from a flask event elsewhere in the log or from the Stamina (see docs/forever.md).
 
 ### Raid buffs and totems
 

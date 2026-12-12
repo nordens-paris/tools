@@ -1,6 +1,6 @@
 // Gathers everything we need about one player in one fight from Warcraft Logs.
 import type { AbilityCasts, AuraUptime, CooldownUse, GearItem, PetSummary, PlayerFight } from '../../shared/types.ts';
-import { PET_SCROLL_IDS, detectConsumes, tempEnchantName, type DetectedConsumes } from '../data/consumes.ts';
+import { FLASK_BUFF_IDS, PET_SCROLL_IDS, detectConsumes, tempEnchantName, type DetectedConsumes } from '../data/consumes.ts';
 import { enchantInfo, enchantLabel, enchantable, gemInfo, itemInfo, spellName } from '../data/db.ts';
 import { talentRank } from '../data/talents.ts';
 import { GEAR_SLOT, bonusSkill, bossDodgePct, dualWields, gearHitRating, specialMissPct, spellMissPct } from './weaponSkill.ts';
@@ -13,6 +13,7 @@ import { armoryRace } from '../armory/race.ts';
 import type { WclClient } from '../wcl/client.ts';
 import { wclV2 } from '../wcl/v2.ts';
 import { FREE_MANA_DEBUFFS, freeManaOf, isBossEnemy, normalizeCombatantInfo } from '../wcl/forever.ts';
+import { flasksAtPulls, pullsOf } from './flasks.ts';
 import { assumedClassBuffs, longBuffEvents, longBuffUptimes, withAssumedBuffs, withLongBuffs } from './longBuffs.ts';
 import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclFightsResponse, WclTableAuras, WclTableEntry } from '../wcl/types.ts';
 
@@ -801,7 +802,14 @@ async function collectFight(
   const tableBuffs = withAssumedBuffs(withLongBuffs(buffsTable.auras.map((a) => toUptime(a, buffsTable.totalTime)), longBuffs), assumed);
   // Ticks of a blessing or totem the buff table already has (older logs, other servers) aren't added twice.
   const fromTicks = manaTicksAsBuffs(logEvents, source, start, end).filter((t) => !tableBuffs.some((b) => b.name === t.name || (t.id === MANA_TIDE ? b.name.startsWith('Mana Tide') : WISDOM_IDS.includes(b.id))));
-  const buffs = [...tableBuffs, ...fromTicks, ...raidTotems(fights, fight, source, logEvents, windfuryHits, { physical: !spec.caster, mana: !/^(Warrior|Rogue)/.test(actor.icon) })]
+  // WoW Forever's combatant info doesn't list the new flasks: flasks.ts finds them elsewhere in the log, for the whole
+  // fight, from the player's other pulls (one more request, only without a flask in sight). One it can't name (id 0)
+  // is only listed with the consumes; the sim can't have it.
+  const logFlask = [...tableBuffs.map((b) => b.id), ...(combatant?.auras ?? []).map((a) => a.ability)].some((id) => FLASK_BUFF_IDS.includes(id))
+    ? undefined
+    : await pullsOf(client, report, fights, source, actor.name).then((own) => flasksAtPulls(own.pulls, longEvents, source)[own.fightIds.indexOf(fight.id)]);
+  const flaskBuff: AuraUptime[] = logFlask?.id ? [{ id: logFlask.id, name: logFlask.name, icon: logFlask.icon, uptimePct: 100, uses: 0, bands: [[0, (end - start) / 1000]] }] : [];
+  const buffs = [...tableBuffs, ...flaskBuff, ...fromTicks, ...raidTotems(fights, fight, source, logEvents, windfuryHits, { physical: !spec.caster, mana: !/^(Warrior|Rogue)/.test(actor.icon) })]
     .sort((a, b) => b.uptimePct - a.uptimePct);
   // Boss debuffs keep when they were up, for the sim's debuff windows.
   const bossDebuffs = bossDebuffsTable.auras
@@ -904,6 +912,7 @@ async function collectFight(
     ohTempEnchant: oh?.temporaryEnchant,
     damage: damage.entries.map((e) => e.name),
   });
+  if (logFlask && !logFlask.id) consumes.list.push({ category: 'Flask', name: logFlask.name, icon: logFlask.icon, simulated: false });
 
   const racialCast = casts.find((c) => RACIALS[c.name]);
   const racialDamage = damage.entries.find((e) => DAMAGE_RACIALS[e.name]);

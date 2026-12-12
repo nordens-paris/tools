@@ -11,12 +11,16 @@ import { isPlayer } from '../wcl/types.ts';
 import { optionalParses, parseOf, percentileOf } from './characters.ts';
 import { NOT_DPS, consumesAt, fetchRaidEvents, iconByTalents, gearIssues, potionsUsed, raidBuffCoverage, raidBuffRows, raidDebuffs } from './raidAudit.ts';
 import { reportZones } from '../wcl/forever.ts';
+import { flasksAtPulls } from './flasks.ts';
+import { longBuffEvents } from './longBuffs.ts';
 
 export async function guildSummary(client: WclClient, report: string): Promise<GuildSummary> {
   const fights = await client.fights(report);
   const kills = fights.fights.filter((f) => f.boss && f.kill);
   const players = fights.friendlies.filter((a) => isPlayer(a) && kills.some((k) => a.fights.some((f) => f.id === k.id)));
 
+  // Flask events from the whole log, for the new flasks combatant info doesn't list (see flasksAtPulls). One request.
+  const longEvents = longBuffEvents(client, report, fights);
   const perBoss = await Promise.all(
     kills.map(async (f) => {
       const inFight = players.filter((p) => p.fights.some((x) => x.id === f.id));
@@ -28,6 +32,18 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
       return { fight: f, damage, ...extra, buffCoverage };
     }),
   );
+  const flaskEvents = await longEvents;
+  // Each player's flask per kill, from all their kills together.
+  const flasksOf = (id: number) => {
+    const theirs = perBoss.filter((b) => b.infos.some((i) => i.sourceID === id));
+    const flasks = flasksAtPulls(
+      theirs.map((b) => ({ start: b.fight.start_time, end: b.fight.end_time, info: b.infos.find((i) => i.sourceID === id) })),
+      flaskEvents,
+      id,
+    );
+    return new Map(theirs.map((b, i) => [b.fight.id, flasks[i]]));
+  };
+  const flasks = new Map(players.map((p) => [p.id, flasksOf(p.id)]));
   // Gear is checked on each player's latest kill.
   const latestInfo = (id: number) => [...perBoss].reverse().find((b) => b.infos.some((i) => i.sourceID === id));
 
@@ -65,7 +81,7 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
                 {
                   dps: durationSec ? total / durationSec : 0,
                   percentile: percentileOf(parseOf(parses.get(p.id) ?? [], fights, b.fight)),
-                  consumes: consumesAt(b.infos.find((i) => i.sourceID === p.id), p.icon),
+                  consumes: consumesAt(b.infos.find((i) => i.sourceID === p.id), p.icon, flasks.get(p.id)?.get(b.fight.id)),
                   potions: potionsUsed(b.events, p.id, b.infos.find((i) => i.sourceID === p.id), b.fight.start_time),
                 },
               ];
