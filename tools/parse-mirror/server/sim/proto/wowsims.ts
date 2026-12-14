@@ -19,7 +19,7 @@ export type BulkRankingStep = 'BulkRankingStepUnknown' | 'BulkRankingStepError' 
 export type Class = 'ClassUnknown' | 'ClassWarrior' | 'ClassPaladin' | 'ClassHunter' | 'ClassRogue' | 'ClassPriest' | 'ClassShaman' | 'ClassMage' | 'ClassWarlock' | 'ClassDruid' | 'ClassExtra1' | 'ClassExtra2' | 'ClassExtra3' | 'ClassExtra4' | 'ClassExtra5' | 'ClassExtra6' | number;
 export type ConsumableType = 'ConsumableTypeUnknown' | 'ConsumableTypePotion' | 'ConsumableTypeFlask' | 'ConsumableTypeFood' | 'ConsumableTypeScroll' | 'ConsumableTypeExplosive' | 'ConsumableTypeImbue' | 'ConsumableTypeOther' | 'ConsumableTypeHerb' | 'ConsumableTypeBandage' | 'ConsumableTypeDevice' | 'ConsumableTypeElixir' | 'ConsumableTypeConjured' | 'ConsumableTypeWeaponImbue' | number;
 export type ContentPhase = 'ContentPhaseNone' | 'ContentPhase1' | 'ContentPhaseUnknown' | number;
-export type CreatureFamily = 'CreatureFamilyUnknown' | 'CreatureFamilyNaga' | 'CreatureFamilySatyr' | 'CreatureFamilyAquatic' | 'CreatureFamilyEarthElemental' | 'CreatureFamilyFireElemental' | 'CreatureFamilyMountainGiant' | 'CreatureFamilySwine' | 'CreatureFamilyPlant' | 'CreatureFamilyTroll' | 'CreatureFamilyOrc' | 'CreatureFamilyOgre' | 'CreatureFamilyWolf' | 'CreatureFamilyWorgen' | 'CreatureFamilyMurloc' | 'CreatureFamilyFurbolg' | 'CreatureFamilyDwarf' | 'CreatureFamilyDinosaur' | 'CreatureFamilySerpentine' | number;
+export type CreatureFamily = 'CreatureFamilyUnknown' | 'CreatureFamilyNaga' | 'CreatureFamilySatyr' | 'CreatureFamilyAquatic' | 'CreatureFamilyEarthElemental' | 'CreatureFamilyFireElemental' | 'CreatureFamilyMountainGiant' | 'CreatureFamilySwine' | 'CreatureFamilyPlant' | 'CreatureFamilyTroll' | 'CreatureFamilyOrc' | 'CreatureFamilyOgre' | 'CreatureFamilyWolf' | 'CreatureFamilyWorgen' | 'CreatureFamilyMurloc' | 'CreatureFamilyFurbolg' | 'CreatureFamilyDwarf' | 'CreatureFamilyDinosaur' | 'CreatureFamilySerpentine' | 'CreatureFamilyElf' | number;
 export type DpsWarriorSpec = 'DpsWarriorSpecNone' | 'DpsWarriorSpecFury' | 'DpsWarriorSpecArms' | number;
 export type DungeonDifficulty = 'DifficultyUnknown' | 'DifficultyDungeon' | 'DifficultyRaid' | number;
 export type EarthTotem = 'NoEarthTotem' | 'EarthElementalTotem' | 'TremorTotem' | 'EarthbindTotem' | 'StrengthOfEarthTotem' | number;
@@ -1801,6 +1801,7 @@ export interface PlayerStats {
 export interface PresetEncounter {
   path?: string;
   targets?: PresetTarget[];
+  healingModel?: HealingModel;
 }
 export interface PresetTarget {
   path?: string;
@@ -2719,6 +2720,7 @@ export interface Target {
   secondTankIndex?: number;
   disabledAtStart?: boolean;
   targetInputs?: TargetInput[];
+  creatureMeleeDamageMod?: number;
 }
 export interface TargetedActionMetrics {
   unitIndex?: number;

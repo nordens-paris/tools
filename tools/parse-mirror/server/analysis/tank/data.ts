@@ -19,14 +19,21 @@ export interface TankFightData {
   done: WclEvent[];
   /** The tank's buffs with bands (when each was up). */
   buffs: WclTableAuras;
-  /** Debuffs the tank kept on enemies, with bands. */
+  /** Debuffs on enemies from everyone, with bands: one warrior's Thunder Clap slows the boss for every tank. */
   bossDebuffs: WclTableAuras;
+  /** The tank's own debuffs on enemies, for those each player stacks separately (OWN_DEBUFFS); druids only. */
+  ownDebuffs?: WclTableAuras;
   /**
    * A peer's fight, fetched without the raid-wide events: their share of the boss's melee comes
    * from the melee-taken table instead, and who else the boss hit isn't known.
    */
   lite?: { swingShare: number };
 }
+
+/** Debuffs that are each player's own: two druids' Lacerates stack separately, so only the tank's count. */
+export const OWN_DEBUFFS = ['Lacerate'];
+const ownDebuffsOf = (client: WclReader, report: string, s: number, e: number, tank: WclActor) =>
+  tank.type === 'Druid' ? client.bossDebuffs(report, s, e, tank.name) : Promise.resolve(undefined);
 
 export async function fetchTankFight(client: WclReader, report: string, fightId: number, source: number, fights?: WclFightsResponse): Promise<TankFightData> {
   const fl = fights ?? (await client.fights(report));
@@ -35,21 +42,22 @@ export async function fetchTankFight(client: WclReader, report: string, fightId:
   const tank = fl.friendlies.find((a) => a.id === source);
   if (!tank) throw new Error(`Player ${source} not found in report ${report}`);
   const [s, e] = [fight.start_time, fight.end_time];
-  const [raid, done, table, bossDebuffs] = await Promise.all([
+  const [raid, done, table, bossDebuffs, ownDebuffs] = await Promise.all([
     fetchHealerFight(client, report, fightId, fl),
     client.events('damage-done', report, s, e, { sourceid: source }, FIELDS),
     client.buffs(report, s, e, source),
-    client.bossDebuffs(report, s, e, tank.name),
+    client.bossDebuffs(report, s, e),
+    ownDebuffsOf(client, report, s, e, tank),
   ]);
   const ownCasts = (raid.casts as WclEvent[]).filter((x) => x.sourceID === source);
   const buffs = await withHeldAuras(client, report, s, e, tank, table, raid.combatants.find((c) => c.sourceID === source), ownCasts);
-  gameNames(fl, [done], [buffs, bossDebuffs]);
+  gameNames(fl, [done], [buffs, bossDebuffs, ...(ownDebuffs ? [ownDebuffs] : [])]);
   const encounter = fl.fights.find((f) => f.id === fightId)?.boss ?? 0;
   const enemies = (fl.enemies ?? [])
     .filter((a) => a.fights.some((f) => f.id === fightId))
     .map((a) => ({ ...a, boss: isBossEnemy(a, encounter) }))
     .sort((a, b) => Number(b.boss) - Number(a.boss));
-  return { raid, tank, enemies, done, buffs, bossDebuffs };
+  return { raid, tank, enemies, done, buffs, bossDebuffs, ownDebuffs };
 }
 
 /**
@@ -65,7 +73,7 @@ export async function fetchTankFightLite(client: WclReader, report: string, figh
   const [s, e] = [fight.start_time, fight.end_time];
   const range = { start: s, end: e };
   const quoted = tank.name.replace(/"/g, '\\"');
-  const [taken, done, log, deaths, table, bossDebuffs, melee] = await Promise.all([
+  const [taken, done, log, deaths, table, bossDebuffs, ownDebuffs, melee] = await Promise.all([
     client.events('damage-taken', report, s, e, { sourceid: tank.id }, FIELDS),
     client.events('damage-done', report, s, e, { sourceid: tank.id }, FIELDS),
     // Casts, heals, rage and mana gains (threat) and combatant info in one request; by name, as source.id
@@ -73,13 +81,14 @@ export async function fetchTankFightLite(client: WclReader, report: string, figh
     client.events('summary', report, s, e, { filter: `type="combatantinfo" or (source.name="${quoted}" and type in ("cast", "begincast", "heal")) or (target.name="${quoted}" and type="resourcechange")` }, FIELDS),
     client.events('deaths', report, s, e, {}, FIELDS),
     client.buffs(report, s, e, tank.id),
-    client.bossDebuffs(report, s, e, tank.name),
+    client.bossDebuffs(report, s, e),
+    ownDebuffsOf(client, report, s, e, tank),
     client.table<{ entries: (ActorTableEntry & { sources?: { name: string; total: number; type: string }[] })[] }>('damage-taken', report, { ...range, abilityid: 1 }),
   ]);
   const combatants = (log.filter((x) => x.type === 'combatantinfo' && x.timestamp <= s + 1000) as unknown as HealerFightData['combatants']).map(normalizeCombatantInfo);
   const casts = log.filter((x) => (x.type === 'cast' || x.type === 'begincast') && x.sourceID === tank.id && x.ability?.guid !== 1);
   const buffs = await withHeldAuras(client, report, s, e, tank, table, combatants.find((c) => c.sourceID === tank.id), casts);
-  gameNames(fl, [taken, done, log, deaths], [buffs, bossDebuffs]);
+  gameNames(fl, [taken, done, log, deaths], [buffs, bossDebuffs, ...(ownDebuffs ? [ownDebuffs] : [])]);
   const players = fl.friendlies.filter((a) => isPlayer(a) && a.fights.some((f) => f.id === fightId));
   const raid: HealerFightData = {
     report,
@@ -101,7 +110,7 @@ export async function fetchTankFightLite(client: WclReader, report: string, figh
     .filter((a) => a.fights.some((f) => f.id === fightId))
     .map((a) => ({ ...a, boss: isBossEnemy(a, encounter) }))
     .sort((a, b) => Number(b.boss) - Number(a.boss));
-  return { raid, tank, enemies, done, buffs, bossDebuffs, lite: { swingShare: bossMeleeShare(melee.entries, tank.id, encounter) } };
+  return { raid, tank, enemies, done, buffs, bossDebuffs, ownDebuffs, lite: { swingShare: bossMeleeShare(melee.entries, tank.id, encounter) } };
 }
 
 /** Stances and forms a tank holds the whole fight (and the DPS ones a warrior or druid swaps to). */

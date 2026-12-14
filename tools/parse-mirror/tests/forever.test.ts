@@ -945,10 +945,44 @@ test("WoW Forever's new flasks: from a flask event elsewhere in the log, or from
   assert.equal(flasksAtPulls(jeg, [], 3, 'Mage-Frost')[0]?.id, 1293740);
   assert.equal(flasksAtPulls(jeg, [], 3, 'Priest-Holy')[0]?.name, 'Flask of Natural Swiftness (guessed)');
   assert.equal(flasksAtPulls(jeg, [], 3, 'Priest')[0]?.id, 0);
+  // As in ZKt16XzCqGBwY4bm: no flask named anywhere, 33 Stamina more after the first kill. A wipe without Kings
+  // (Intellect lower too) can't be compared with either.
+  const later = flasksAtPulls([pull(1_000_000, 323), pull(4_000_000, 356), pull(6_000_000, 324, { intellect: 80 }), pull(8_000_000, 356)], [], 3, 'Warrior-Fury');
+  assert.deepEqual(later.map((f) => f?.id), [undefined, 1293741, undefined, 1293741]);
+  assert.deepEqual(later.map((f) => f?.how), [undefined, 'guess', undefined, 'guess']);
+  // The same Stamina all night, nothing to compare with, and stats the Stamina model can't explain: unseen.
+  assert.deepEqual(flasksAtPulls([pull(1_000_000, 337), pull(4_000_000, 337)], [], 3, 'Rogue-Subtlety'), [undefined, undefined]);
+  // A food's Stamina on one pull and not the other: those two can't be compared.
+  const fed = (p: ReturnType<typeof pull>) => ({ ...p, info: { ...p.info, auras: [{ ability: 1248406 }] } });
+  assert.deepEqual(flasksAtPulls([pull(1_000_000, 323), fed(pull(4_000_000, 356))], [], 3, 'Warrior-Fury'), [undefined, undefined]);
   // Kings missing on the later pull moves Intellect too: no flask read from that.
   assert.deepEqual(flasksAtPulls([pull(1_000_000, 375), pull(8_000_000, 341, { flask: 17626, intellect: 80 })], [], 3)[0], undefined);
   // The sim gives the new flasks their 2 % in Hyjal Summit and the Barrow Deeps only.
   assert.equal(bossInfo(3345).zoneId, 16597);
   assert.equal(bossInfo(3491).zoneId, 16871);
   assert.equal(bossInfo(251084).zoneId, undefined);
+});
+
+test('a new flask from the Stamina alone: what the player would have without one', async () => {
+  const { newFlaskByStamina } = await import('../server/analysis/stamina.ts');
+  // A human rogue with no gear under Kings, Mark of the Wild, Fortitude, Arcane Intellect and Divine Spirit:
+  // Stamina (75 + 16 + 70 + 30) × 1.1 with a new flask, (75 + 16 + 70) × 1.1 without.
+  const info = (stamina: number, auras: number[] = []) => ({ gear: [], auras: auras.map((ability) => ({ ability })), stamina, intellect: 90, spirit: 128 }) as never;
+  assert.equal(newFlaskByStamina(info(210), 'Rogue'), 'new');
+  assert.equal(newFlaskByStamina(info(177), 'Rogue'), 'none');
+  // Nothing the model knows gives 195: no answer. Nor in bear form (Heart of the Wild's Stamina).
+  assert.equal(newFlaskByStamina(info(195), 'Rogue'), undefined);
+  assert.equal(newFlaskByStamina(info(210, [9634]), 'Druid'), undefined);
+  // With a Scroll of Stamina IV and a Lung Juice Cocktail, Mol'dar's Moxie (15 % Stamina) is worth a flask: tried
+  // only on a player the log shows it on, where it leaves no answer.
+  assert.equal(newFlaskByStamina(info(255, [12178, 10668]), 'Rogue'), 'new');
+  assert.equal(newFlaskByStamina(info(255, [12178, 10668]), 'Rogue', new Set(['moxie'])), undefined);
+});
+
+test('long kills get fewer sim iterations, for the same noise', async () => {
+  const { iterationsFor } = await import('../server/sim/scenarios.ts');
+  assert.equal(iterationsFor(200, 2500), 2500);
+  assert.equal(iterationsFor(300, 2500), 2500);
+  assert.equal(iterationsFor(800, 2500), 938);
+  assert.equal(iterationsFor(10_000, 2500), 250);
 });

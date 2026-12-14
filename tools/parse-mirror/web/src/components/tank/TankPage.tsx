@@ -420,7 +420,7 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
           <div className="panel-head">
             <div>
               <h2>Debuffs on the boss</h2>
-              <p className="sub">Your uptime of the debuffs you keep on the enemy, next to the peers. Demoralizing Shout/Roar and Thunder Clap make every hit on you smaller or slower; another tank or warrior may keep them up instead.</p>
+              <p className="sub">Uptime of the debuffs a tank keeps on the enemy, from anyone in the raid (it doesn't matter who applied them), next to the peers; Lacerate only counts your own. Demoralizing Shout/Roar and Thunder Clap make every hit on you smaller or slower.</p>
             </div>
           </div>
           <table className="t">

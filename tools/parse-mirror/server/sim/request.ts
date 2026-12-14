@@ -433,7 +433,8 @@ export function buildRequest(opts: {
           mobType: boss.mobType as never,
           stats,
           swingSpeed: opts.tank?.swingSpeed ?? 2,
-          // WoWSims' default raid boss (sim/encounters/register_all.go, 6260 since 1.0.34). Tank sims fit it from the log.
+          // Only tank sims have the boss swing at the player, and they fit it from the log (sim/tank.ts); the rest
+          // keep WoWSims' raid boss of 1.0.34 to 1.0.51 (sim/encounters/register_all.go).
           minBaseDamage: opts.tank?.minBaseDamage ?? 6260,
           ...(opts.tank?.dualWield ? { dualWield: true } : {}),
           // Tank sims: the boss starts on the player (index 0 in raid.tanks); otherwise untanked.

@@ -69,7 +69,8 @@ The command line sim (`bin/wowsimcli`) is used by dev scripts and when the serve
 ### The Windows package for the guild
 
 Guildmates without technical know-how run Parse Mirror locally with a ready package: `parse-mirror-windows.zip`
-under a `parse-mirror-v*` release in `nordens-paris/tools`. It has two files at the top, **Start Parse
+under a `parse-mirror-v*` release in `nordens-paris/tools`; [install.md](install.md) is the step-by-step guide for
+them. It has two files at the top, **Start Parse
 Mirror** and **Update Parse Mirror**, and the tool itself in `app/`, with `wowsim.wasm.gz` and
 the command line sim `bin/wowsimcli.exe` (sims on the pc's own cores).
 
@@ -104,7 +105,7 @@ The scripts are saved as UTF-8 with BOM; otherwise Windows PowerShell shows non-
 | `ROLES_NEED_OWN_KEY` | `true`: healer and tank analyses and their panels only run with the visitor's own key, so they don't spend the server's hourly budget. Set in `render.yaml`; off locally. The old name `HEALERS_NEED_OWN_KEY` also works |
 | `SIM_MODE` | `browser` (default) or `cli` (WoWSims on the server; needs `WOWSIMS_CLI`) |
 | `WCL_HOST` | The site v1 report data is fetched from (default `classic.warcraftlogs.com`, which also reads WoW Forever logs) |
-| `SIM_ITERATIONS` | Iterations per sim (default 2500) |
+| `SIM_ITERATIONS` | Iterations per sim on kills up to 5 minutes (default 2500); longer kills get fewer in proportion, for the same noise (`iterationsFor` in `server/sim/scenarios.ts`) |
 | `SIM_PARALLEL` | Sims side by side with `cli` (default: cores minus one, at most 8) |
 | `VISITOR_LOOKUPS_PER_HOUR` | Lookups per hour per visitor on the server's key (default 60, 0 = no limit). With their own key there's no limit |
 | `MAX_ANALYSES` | Analyses kept in memory (default 50) |

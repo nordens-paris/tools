@@ -6,8 +6,8 @@
 //
 // The boss swings like it did in your raid (sim/request.ts BossMelee): the median time between its
 // swings on your raid's main tank, and its average hit before armor, turned back into WoWSims'
-// numbers: hit = minBaseDamage × (1.25 + 0.00052 × attack power) on average (core/attack.go
-// EnemyWeaponDamage with a 0.5 damage spread), with the boss's 320 attack power lowered by
+// numbers: hit = minBaseDamage × (1.25 + 0.00102 × attack power) on average (core/attack.go
+// EnemyWeaponDamage with a 0.5 damage spread and no creature melee mod; 0.00052 before WoWSims 1.0.52), with the boss's 320 attack power lowered by
 // Demoralizing Shout (rank 5 at level 60: 204, core/spelldata 11556) as much as it was up, and Thunder
 // Clap's slower attacks (−20% melee haste, swings 1.2× as long) taken out of the swing time.
 // WoWSims then applies its own debuffs: the warrior and bear rotations keep Demoralizing Shout/Roar
@@ -34,7 +34,7 @@ const OPENER_SEC = 10;
  */
 const MAX_ITERATIONS = 1000;
 const BOSS_AP = 320;
-const AP_COEFFICIENT = 0.00052;
+const AP_COEFFICIENT = 0.00102;
 const DEMO_SHOUT_AP = 204;
 const THUNDER_CLAP_SLOW = 1.2;
 const REGULAR = 'TristateEffectRegular';

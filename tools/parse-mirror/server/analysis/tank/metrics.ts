@@ -9,7 +9,7 @@ import { CAT_FORM_MULT, type ThreatRule, type TankSpec, tankSpecFor } from '../.
 import type { WclAura } from '../../wcl/types.ts';
 import noThreatIds from '../../../data/wowsims/no-threat.json' with { type: 'json' };
 import { FightModel, type LogEvent } from '../healer/model.ts';
-import { bossMeleeShare, bossMeleeSwingShare, type TankFightData } from './data.ts';
+import { OWN_DEBUFFS, bossMeleeShare, bossMeleeSwingShare, type TankFightData } from './data.ts';
 
 /** Warcraft Logs hit types. */
 const HIT = { miss: 0, hit: 1, crit: 2, block: 4, glancing: 6, dodge: 7, parry: 8, immune: 10, resist: 14, crush: 15 } as const;
@@ -227,12 +227,15 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
     })
     .filter((m): m is NonNullable<typeof m> => !!m);
 
-  // Debuffs they kept on the enemy, by the spec's list.
-  const debTotal = data.bossDebuffs.totalTime || totalMs;
+  // The spec's debuffs on the enemy, by the spec's list: from anyone (another warrior's Thunder Clap counts), but
+  // only the tank's own for those each player stacks separately (OWN_DEBUFFS).
   const bossDebuffs = spec.bossDebuffs
-    .map((name) => data.bossDebuffs.auras.find((a) => a.name === name))
-    .filter((a): a is WclAura => !!a)
-    .map((a) => ({ name: a.name, icon: a.abilityIcon, uptime: uptimeOf(a, debTotal) }));
+    .map((name) => {
+      const table = OWN_DEBUFFS.includes(name) ? data.ownDebuffs : data.bossDebuffs;
+      const a = table?.auras.find((x) => x.name === name);
+      return a && { name: a.name, icon: a.abilityIcon, uptime: uptimeOf(a, table!.totalTime || totalMs) };
+    })
+    .filter((a): a is NonNullable<typeof a> => !!a);
 
   // Casts: cooldowns, threat drops, taunts.
   const casts = model.casts.filter((e) => e.sourceID === id && e.type === 'cast' && e.ability);

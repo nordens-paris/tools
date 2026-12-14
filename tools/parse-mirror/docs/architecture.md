@@ -158,8 +158,9 @@ need to change.
      the talents from the log (WoW Forever has no sockets or gems).
    - *Flask:* "full" (a flask), "half" (elixirs but no flask) or "none". Forever lets a flask and elixirs stack, so
      the sim takes all of them. The new Natural flasks aren't in the combatant info: `flasksAtPulls` (`flasks.ts`)
-     finds them from a flask event elsewhere in the log or from the Stamina, with a guess by spec of which one when
-     the log never names it (see docs/forever.md).
+     finds them from a flask event elsewhere in the log or from the Stamina (against what the player would have
+     without one, `stamina.ts`, and against their other pulls), with a guess by spec of which one when the log never
+     names it (see docs/forever.md).
 
 ### Raid buffs and totems
 
@@ -256,12 +257,14 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
 
 1. **`data.ts`** reuses the healer analysis's raid-wide data (who the boss hit, every kind of outcome,
    casts, deaths, combatant info) and fetches 3 more calls per tank: their damage (threat), their buffs
-   with bands (when they were up) and their debuffs on the boss. For peers `fetchTankFightLite` only fetches
+   with bands (when they were up) and the debuffs on the boss from anyone (another warrior's Thunder Clap
+   slows the boss for every tank). Druids get a fourth, their own debuffs, for Lacerate, which stacks per
+   druid (`OWN_DEBUFFS`). For peers `fetchTankFightLite` only fetches
    the tank's own data (about 8 calls). `isTanking` decides with the melee-taken table (spec icons)
    whether `/api/analyze` should give a tank or healer analysis. A bear off-tanking adds can have the cat's
    `Druid-Feral` icon there; it counts when it took a fifth of the melee and was in bear form (`inBearForm`).
    - With `hostility=1`, `sourceid` is read as an enemy's id, so "debuffs this player put on the boss"
-     are fetched with the filter `source.name="…"` (`source.id` doesn't work in tables). That also fixed
+     (a druid's Lacerate) are fetched with the filter `source.name="…"` (`source.id` doesn't work in tables). That also fixed
      the DPS analysis's own debuff rows, which used to always be empty.
    - A stance or form held from before the pull isn't in the buff table; `withHeldAuras` adds it from
      combatant info, or for a warrior without one from `startingStance` (`server/analysis/stance.ts`). A paladin's
@@ -310,8 +313,8 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   took in the log (`healingModel`), so health-based cooldowns aren't used on every pull.
 - The boss: the median of the time between swings (for two weapons: to the swing after next), divided by Thunder
   Clap's slow by its uptime in your raid; `minBaseDamage` = average hit before armor ÷ (1.25 +
-  0.00052 × attack power), with the boss's attack power lowered by Demoralizing Shout by uptime
-  (`core/attack.go` `EnemyWeaponDamage`). WoWSims applies its own debuffs: the warrior and
+  0.00102 × attack power; 0.00052 before WoWSims 1.0.52), with the boss's attack power lowered by
+  Demoralizing Shout by uptime (`core/attack.go` `EnemyWeaponDamage`, no creature melee mod). WoWSims applies its own debuffs: the warrior and
   bear rotations keep Demoralizing Shout/Roar and Thunder Clap up; for paladins they're added
   if someone else had them up at least half the time.
 - Per tank two sims (the whole fight and the 10 s opener) and two gear swaps for you; at most 1,000 iterations

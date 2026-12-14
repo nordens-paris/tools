@@ -9,6 +9,36 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.2 (14 December 2026) · Windows package
+
+### New
+
+- **Install guide** for the Windows package, for people without technical know-how: download, start, and how to get
+  the Warcraft Logs key and client, step by step, with what to do when something goes wrong
+  ([docs/install.md](docs/install.md)).
+
+### Fixed
+
+- **Tank debuffs count from anyone.** Thunder Clap, Demoralizing Shout/Roar, Sunder Armor, Faerie Fire and the
+  Judgements on the boss now show their uptime from the whole raid, not only the tank's own: another warrior's
+  Thunder Clap slows the boss just as well. Lacerate still counts only your own, as each druid's stacks separately.
+- **New flasks the log never names** now show, also one kept all night. A pull's Stamina, Intellect and Spirit are
+  checked against what the player would have without one, from the sim's numbers: class, race, gear, own buffs and
+  talents, with the raid's buffs, the race and random item suffixes tried both ways. A pull gets an answer only when
+  every way agrees; tested on 2,451 pulls with a flask the log named, it never called a new flask wrongly. Pulls
+  without a known flask are also compared with each other, so 30 more Stamina after a kill than before it is a new
+  flask.
+- **Stamina food no longer passes for a new flask** between two pulls: pulls are compared only when the player's
+  own Stamina, Intellect and Spirit buffs match.
+- **Faster sims on long kills.** Past 5 minutes the sims use fewer iterations, in proportion to the kill's length:
+  each iteration of a long kill averages over more time, so the noise stays the same. An 800 s Onyxia kill's sims
+  took a third of the time.
+
+### Changed
+
+- **WoWSims Forever 1.0.52.** Its bosses now swing with a larger attack power share, so the tank sims' boss fit
+  uses the new number.
+
 ## v0.9.1 (12 December 2026)
 
 ### Fixed

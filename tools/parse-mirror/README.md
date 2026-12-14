@@ -336,7 +336,8 @@ many tanks and a kill time close to yours, who didn't die. Tank parses aren't us
   can't get them; bears always get some (some bosses don't crush at all).
 - **Active mitigation:** not just Holy Shield/Shield Block uptime, but the share of hits that landed
   while it was up, and how many crushing blows came while it was down. Also stance/form,
-  time in Cat Form, and debuffs on the boss (Demoralizing Shout/Roar, Thunder Clap, Lacerate).
+  time in Cat Form, and debuffs on the boss (Demoralizing Shout/Roar, Thunder Clap: from anyone in the raid;
+  Lacerate: your own).
 - **Threat:** threat per second and in the first 5, 10 and 20 seconds, computed with WoWSims' threat values
   (stance, form, talents and Righteous Fury included; rage, mana and your own heals count, as in WoWSims Forever).
   All three tank specs use WoWSims Forever's values.
@@ -457,6 +458,9 @@ everyone alike doesn't count against you.
 
 ## Run it yourself
 
+**Just want to use it on your Windows pc?** Follow the [install guide](docs/install.md): download, double-click,
+paste a key and a client from Warcraft Logs. No technical know-how needed.
+
 Sims run in the visitor's browser (WoWSims as WebAssembly), so the server is small and can be hosted
 for free. Details, and how to host the site for free on Render, are in [docs/operations.md](docs/operations.md).
 
@@ -480,6 +484,7 @@ anywhere else. Maintained by Darkfade.
 
 | Document | Contents |
 |---|---|
+| [docs/install.md](docs/install.md) | Installing Parse Mirror on a Windows pc, step by step, keys included |
 | [docs/operations.md](docs/operations.md) | Installation, setup and free hosting (Render step by step) |
 | [CHANGELOG.md](CHANGELOG.md) | Everything that changed, version by version |
 | [docs/architecture.md](docs/architecture.md) | How it fits together: Warcraft Logs client, analysis, sim, web |
