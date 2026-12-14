@@ -242,12 +242,12 @@ function tankFindings(you: TankMetrics, peers: TankMetrics[], spec: TankSpec): T
   const demo = m((t) => t.bossDebuffs.find((d) => d.name.startsWith('Demoralizing'))?.uptime ?? 0);
   const yourDemo = you.bossDebuffs.find((d) => d.name.startsWith('Demoralizing'))?.uptime ?? 0;
   if (demo !== null && you.role === 'main' && demo >= 0.6 && yourDemo < demo - 0.25) {
-    out.push({ severity: 'medium', tab: 'Mitigation', title: `Demoralizing ${you.className === 'Druid' ? 'Roar' : 'Shout'} on the boss ${pct(yourDemo)}, peers ${pct(demo)}`, detail: 'It lowers the boss’s attack power, so every hit on you is smaller (unless another warrior or druid keeps it up).' });
+    out.push({ severity: 'medium', tab: 'Mitigation', title: `Demoralizing ${you.className === 'Druid' ? 'Roar' : 'Shout'} on the boss ${pct(yourDemo)}, peers ${pct(demo)}`, detail: 'It lowers the boss’s attack power, so every hit on you is smaller. This is its uptime from anyone in the raid.' });
   }
   const tc = m(debuff('Thunder Clap'));
   const yourTc = debuff('Thunder Clap')(you);
   if (you.className === 'Warrior' && tc !== null && yourTc !== null && tc >= 0.5 && yourTc < tc - 0.25) {
-    out.push({ severity: 'medium', tab: 'Mitigation', title: `Thunder Clap on the boss ${pct(yourTc)}, peers ${pct(tc)}`, detail: 'Thunder Clap slows the boss’s attacks: fewer swings on you.' });
+    out.push({ severity: 'medium', tab: 'Mitigation', title: `Thunder Clap on the boss ${pct(yourTc)}, peers ${pct(tc)}`, detail: 'Thunder Clap slows the boss’s attacks: fewer swings on you. This is its uptime from anyone in the raid.' });
   }
   // Near-deaths without a cooldown.
   if (you.nearDeaths >= 2 && !you.cooldowns.length) {

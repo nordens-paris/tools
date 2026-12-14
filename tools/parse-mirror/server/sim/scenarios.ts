@@ -29,6 +29,14 @@ const ROLL_STATS = {
 // overlap their start-up and output, so a few run side by side. SIM_PARALLEL overrides it.
 export const CLI_PARALLEL = Number(process.env.SIM_PARALLEL) || Math.max(1, Math.min(8, os.cpus().length - 1));
 
+/**
+ * Iterations for a kill of this length. One iteration of a long kill averages over more time: its DPS spreads with
+ * one over the square root of the length (a rogue's sim, 2500 iterations: 35 DPS on 210 s, 18 on 800 s). So past
+ * 5 minutes, fewer iterations give the same noise as `iterations` do on 5 minutes, and the sims take that much less
+ * time (an 800 s Onyxia kill: 940 iterations, 2.7 times faster).
+ */
+export const iterationsFor = (durationSec: number, iterations: number) => Math.max(250, Math.round(iterations * Math.min(1, 300 / durationSec)));
+
 /** Wraps an async function so at most `limit` calls run at once; the rest wait in call order. */
 export function limited<A, T>(fn: (arg: A) => Promise<T>, limit: number): (arg: A) => Promise<T> {
   let active = 0;
@@ -56,6 +64,8 @@ export async function runScenarios(
   const { spec, you, top } = stored;
   const group = stored.result.comparison;
   const durationSec = you.fight.durationSec;
+  // One count for every sim of the analysis: noise.ts pairs their iterations.
+  iterations = iterationsFor(durationSec, iterations);
   const encounter = encounterOf(you);
   const envOf = (raw: PlayerFightRaw) => environmentOf(raw, spec);
 

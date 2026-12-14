@@ -117,10 +117,27 @@ an unknown field can be seen.
   Aggression, Precision and Swiftness (30 Stamina, and 2 % hit, crit, less dodge and parry, or haste in Hyjal Summit
   and the Barrow Deeps). The log shows one only now and then, when it sends the player's own auras again (an apply
   together with their stance). `flasksAtPulls` in `server/analysis/flasks.ts` takes, per pull: a flask in the
-  combatant info; else a flask event at most 2 hours before the pull; else the Stamina against the player's other
-  pulls, net of the gear, when Intellect and Spirit match (so Kings or Gift of the Wild didn't change): the same as on
-  a pull with a known new flask is that flask, and 30 more (33 with Kings) than on a pull with an old flask is a new
-  one. The rated stats at the pull leave out the 2 %, so a new flask seen only in the Stamina is the one the player
+  combatant info; else a flask event at most 2 hours before the pull; else the Stamina, two ways:
+  - **Against a model** (`newFlaskByStamina`, `server/analysis/stamina.ts`): the Stamina, Intellect and Spirit the
+    player would have without a new flask, from the sim's own numbers (`data/wowsims/stat-sources.json`, written by
+    the extract script): class base stats, race offsets and multipliers, gear and enchants, the player's own auras
+    (elixirs, scrolls, Well Fed) and talents (Toughness, Demonic Embrace...). What the log doesn't say is tried both
+    ways: the race, each random suffix an item could have rolled ("of the Bear"; the log names the item only), the
+    other players' Kings, Mark of the Wild, Fortitude, Arcane Intellect and Divine Spirit (the combatant info lists
+    only the player's own auras), a Well Fed's value, and the flask. Intellect and Spirit pin down what Stamina
+    shares with them. A pull gets an answer only when every way that fits agrees. Blood Pact, Songflower, Spirit of
+    Zandalar and Mol'dar's Moxie are tried only on players the log shows them on somewhere (they come with the long
+    buff request), as each one alone can pass for a flask. No answer for a druid in bear form (Heart of the Wild's
+    Stamina) or gear the sim doesn't have. Where a player's pulls then disagree, a pull's answer stands only if its
+    Stamina also steps by a flask against a pull with the other answer: a new gear set can fit a flask by chance.
+    Checked against 2,451 pulls whose flask the log named (an old flask, or a new one), hidden for the test, in our
+    raids and eight top logs: no false new flask, and 15 of the 20 new ones found.
+  - **Against the player's other pulls**, net of the gear, when Intellect and Spirit and the player's own stat auras
+    match (so Kings, Gift of the Wild or a Stamina food didn't change): the same as on a pull with a new flask is that
+    flask, and 30 more (33 with Kings) than on a pull without one is a new one, also between two pulls with no
+    known flask.
+
+  The rated stats at the pull leave out the 2 %, so a new flask seen only in the Stamina is the one the player
   used elsewhere in the log, else a guess by spec, marked "(guessed)" (`likelyNaturalFlask`: Accuracy for casters,
   Swiftness for healers, Aggression for the rest). The sim gets the guess. A class icon without its spec gives no
   guess: that flask has no name and the sim can't have it. The game calls Swiftness's buff (1293743) "Flask of

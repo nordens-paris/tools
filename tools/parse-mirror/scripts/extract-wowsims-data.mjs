@@ -250,6 +250,95 @@ for (const cls of ['warrior', 'warlock', 'mage', 'priest', 'rogue', 'hunter', 's
   fs.writeFileSync(path.join(out, 'talents', `${cls}.json`), JSON.stringify(trees));
 }
 
+// What makes up a player's Stamina, Intellect and Spirit (in that order), for spotting a new flask the log doesn't
+// name (server/analysis/stamina.ts): each class's base stats and each race's offsets (sim/core/base_stats.go) and
+// multipliers (sim/core/racials.go), every aura and talent that adds to them or multiplies them (the generated spell
+// data at level 60, talents per rank from their curves), Heart of the Wild's Stamina in bear form, and the random
+// suffixes an item can roll (the log names the item, not its suffix).
+{
+  const STAT = { Stamina: 0, Intellect: 1, Spirit: 2 };
+  const goStats = (body) => {
+    const v = [0, 0, 0];
+    for (const [, k, n] of body.matchAll(/stats\.(\w+):\s*(-?[\d.]+)/g)) if (k in STAT) v[STAT[k]] = Number(n);
+    return v;
+  };
+  const baseText = fs.readFileSync(path.join(src, 'sim/core/base_stats.go'), 'utf8');
+  const goMap = (name) => baseText.match(new RegExp(`var ${name} = map\\[proto\\.\\w+\\]stats\\.Stats\\{([\\s\\S]*?)\\n\\}`))[1];
+  const classBase = Object.fromEntries(
+    [...goMap('ClassBaseStats').matchAll(/proto\.Class_Class(\w+):\s*\{([^}]*)\}/g)].filter(([, k]) => k !== 'Unknown').map(([, k, b]) => [k, goStats(b)]),
+  );
+  const races = Object.fromEntries(
+    [...goMap('RaceOffsets').matchAll(/proto\.Race_Race(\w+):\s*(?:stats\.Stats)?\{([^}]*)\}/g)].filter(([, k]) => k !== 'Unknown').map(([, k, b]) => [k, { offset: goStats(b), mult: [1, 1, 1] }]),
+  );
+  const racials = fs.readFileSync(path.join(src, 'sim/core/racials.go'), 'utf8');
+  for (const [, cases, body] of racials.matchAll(/case ((?:proto\.Race_Race\w+(?:, )?)+):([\s\S]*?)(?=\n\tcase |\n\t\}|\n\tdefault:)/g))
+    for (const [, k, x] of body.matchAll(/character\.MultiplyStat\(stats\.(\w+), ([\d.]+)\)/g))
+      if (k in STAT) for (const [, race] of cases.matchAll(/proto\.Race_Race(\w+)/g)) if (races[race]) races[race].mult[STAT[k]] *= Number(x);
+
+  const text = fs.existsSync(spellData) ? fs.readFileSync(spellData, 'utf8') : '';
+  const curves = {};
+  for (const [, id, rows] of text.matchAll(/^\t(\d+):\s*\{(\{[\d., {}-]*\})\},?\s*$/gm))
+    curves[id] = [...rows.matchAll(/\{([^{}]*)\}/g)].map(([, r]) => r.split(',').filter((x) => x.trim()).map(Number));
+  // The game files' stat order: Strength, Agility, Stamina, Intellect, Spirit (-1 is all five).
+  const CLIENT = { 2: 0, 3: 1, 4: 2 };
+  const num = (line, k) => Number(line.match(new RegExp(`\\b${k}: (-?[\\d.]+)`))?.[1] ?? 0);
+  const effects = {};
+  for (const [line, id, index, aura] of text.matchAll(/\{ID: \d+, SpellID: (\d+)(?:, Index: (\d+))?, [^\n]*Aura: dbcenums\.(A_MOD_STAT|A_MOD_TOTAL_STAT_PERCENTAGE|A_MOD_PERCENT_STAT),[^\n]*/g)) {
+    const baseLevel = num(line, 'BaseLevel');
+    const maxLevel = num(line, 'MaxLevel');
+    const value = num(line, 'BasePoints') + (baseLevel ? num(line, 'PPL') * Math.max(0, Math.min(60, maxLevel || 60) - baseLevel) : 0);
+    const misc = num(line, 'Misc');
+    const mask = num(line, 'Misc2');
+    // A stat mask in the second misc value names the stats, where there is one (sim/core/spelldata TotalStatPercentStats).
+    const stats = aura !== 'A_MOD_STAT' && mask ? [0, 1, 2, 3, 4].filter((i) => mask & (1 << i)) : misc === -1 ? [0, 1, 2, 3, 4] : [misc];
+    for (const s of stats) if (s in CLIENT) (effects[id] ??= []).push({ index: Number(index ?? 0), kind: aura === 'A_MOD_STAT' ? 'f' : 'p', stat: CLIENT[s], value });
+  }
+  const sum = (list, kind, valueOf = (e) => e.value) => {
+    const v = [0, 0, 0];
+    for (const e of list) if (e.kind === kind) v[e.stat] += valueOf(e);
+    return v.some(Boolean) ? v : undefined;
+  };
+  const auras = {};
+  for (const [id, list] of Object.entries(effects)) {
+    const f = sum(list, 'f');
+    const p = sum(list, 'p');
+    if (f || p) auras[id] = { ...(f && { f }), ...(p && { p }) };
+  }
+  const talents = {};
+  for (const cls of ['warrior', 'warlock', 'mage', 'priest', 'rogue', 'hunter', 'shaman', 'druid', 'paladin']) {
+    const file = path.join(out, 'talents', `${cls}.json`);
+    if (!fs.existsSync(file)) continue;
+    for (const tree of JSON.parse(fs.readFileSync(file, 'utf8')))
+      for (const t of tree.talents) {
+        const list = effects[t.spellId];
+        if (!list) continue;
+        const rank = (n) => (e) => curves[t.spellId]?.[e.index]?.[n - 1] ?? e.value;
+        const ranks = Array.from({ length: t.maxPoints }, (_, i) => sum(list, 'p', rank(i + 1)) ?? [0, 0, 0]);
+        if (ranks.some((r) => r.some(Boolean))) (talents[cls[0].toUpperCase() + cls.slice(1)] ??= {})[t.name] = ranks;
+      }
+  }
+  // Heart of the Wild's second effect, a dummy the bear forms carry (sim/druid/talents_restoration.go).
+  const bearStamina = curves[17003]?.[1];
+
+  const suffixById = new Map(db.randomSuffixes.map((r) => [r.id, r.stats]));
+  const suffixes = {};
+  for (const it of db.items) {
+    if (!it.randomSuffixOptions?.length) continue;
+    const points = it.scalingOptions?.['0']?.randPropPoints ?? 0;
+    const options = new Map();
+    for (const id of it.randomSuffixOptions) {
+      const st = suffixById.get(id) ?? [];
+      // Stat indices 2, 3 and 13: Stamina, Intellect and Spirit. Rounded both ways, as the game's rounding isn't known.
+      for (const round of [Math.floor, Math.round]) {
+        const v = [2, 3, 13].map((i) => round(((st[i] ?? 0) * points) / 10000));
+        options.set(v.join(), v);
+      }
+    }
+    suffixes[it.id] = [...options.values()];
+  }
+  write('stat-sources.json', { classBase, races, auras, talents, bearStamina, suffixes });
+}
+
 console.log(
   `Wrote ${Object.keys(items).length} items, ${Object.keys(enchants).length} enchants, ${consumables.length} consumables, ` +
     `${Object.keys(procs).length} procs, ${Object.keys(spellNames).length} spell names to ${out}`,
