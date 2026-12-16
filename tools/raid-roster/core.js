@@ -423,6 +423,8 @@ function optimizeType(raids, typeCfg, ctx) {
   const rids = raids.map(rd => rd.rid);
   const PREF = raids.length > 1 ? (Number(W.teamPref) || 0) : 0;
   for (const rd of raids) for (const [pid, l] of Object.entries(rd.locks || {})) if (l === 'in' && !keptIn[pid]) keptIn[pid] = rd.rid;
+  // Taken off the bench by an officer: plays in one of the raids, weighed like Never bench.
+  const playing = new Set(raids.flatMap(rd => Object.entries(rd.locks || {}).filter(([, l]) => l === 'play').map(([pid]) => pid)));
 
   const prep = raids.map(rd => {
     const av = rd.dayId ? availability(week, rd.dayId, players) : new Map();
@@ -431,7 +433,7 @@ function optimizeType(raids, typeCfg, ctx) {
     const addCand = (pid, info) => {
       const pl = players[pid] || {};
       const pref = prefTeam(pl, rids);
-      const base = playerValue(pl, info.st, debt(pid), W) - relCost(pid) + (pl.noBench ? NEVER_BENCH_BONUS : 0) - (PREF && pref && pref !== rd.rid ? PREF : 0);
+      const base = playerValue(pl, info.st, debt(pid), W) - relCost(pid) + (pl.noBench || playing.has(pid) ? NEVER_BENCH_BONUS : 0) - (PREF && pref && pref !== rd.rid ? PREF : 0);
       const opts = info.opts.map(o => {
         let mask = 0;
         rules.forEach((ru, k) => { if (ruleMatches(ru, o.c, o.s)) mask |= 1 << k; });
@@ -646,9 +648,13 @@ function planWeek(week, ctx) {
   const dayIds = Object.entries(week.days || {}).filter(([, d]) => d).sort((a, b) => a[1].date.localeCompare(b[1].date)).map(([id]) => id);
   if (!dayIds.length) return [];
   const byType = {};
-  for (const r of settings.raids) (byType[r.type] ||= []).push(r);
+  // Later days of a raid are planned once the first day's roster is known, below.
+  for (const r of settings.raids) if (!parentDef(settings, r)) (byType[lockKey(settings, r)] ||= []).push(r);
+  const conts = settings.raids.filter(r => parentDef(settings, r) && settings.types[r.type]);
+  const contDay = def => { const raid = (week.raids || {})[def.id]; const d = raid && (raid.pinDay || raid.dayId); return d && dayIds.includes(d) ? d : null; };
   const typeOptions = {};
-  for (const [type, defs] of Object.entries(byType)) {
+  for (const [, defs] of Object.entries(byType)) {
+    const type = defs[0].type;
     const typeCfg = settings.types[type];
     if (!typeCfg) continue;
     const pins = defs.map(d => (week.raids && week.raids[d.id] && week.raids[d.id].pinDay) || null);
@@ -676,13 +682,72 @@ function planWeek(week, ctx) {
     combos = next;
   }
   const maxPer = settings.maxRaidsPerDay || 99;
+  // A later day keeps the day an officer picked for it, and must come after the day it continues.
+  const order = id => dayIds.indexOf(id);
   combos = combos.filter(c => {
+    const assign = { ...c.assign };
+    for (const def of conts) if (contDay(def)) assign[def.id] = contDay(def);
     const per = {};
-    for (const d of Object.values(c.assign)) per[d] = (per[d] || 0) + 1;
-    return Object.values(per).every(x => x <= maxPer);
+    for (const d of Object.values(assign)) per[d] = (per[d] || 0) + 1;
+    return Object.values(per).every(x => x <= maxPer)
+      && conts.every(def => !assign[def.id] || !assign[parentDef(settings, def).id] || order(assign[def.id]) > order(assign[parentDef(settings, def).id]));
   });
   combos.sort((a, b) => b.value - a.value);
-  return combos.slice(0, 3);
+  const top = combos.slice(0, 3);
+  for (const c of top) {
+    if (!conts.length) break;
+    const w = { ...week, raids: { ...(week.raids || {}) } };
+    for (const [rid, ros] of Object.entries(c.rosters)) w.raids[rid] = { ...(w.raids[rid] || {}), dayId: c.assign[rid], roster: ros, groups: [] };
+    for (const def of conts) {
+      const day = contDay(def);
+      if (!day || !w.raids[parentDef(settings, def).id] || !w.raids[parentDef(settings, def).id].dayId) continue;
+      w.raids[def.id] = { ...(w.raids[def.id] || {}), dayId: day };
+      const ros = planContinuation(w, def, ctx);
+      w.raids[def.id].roster = ros;
+      c.assign[def.id] = day;
+      c.rosters[def.id] = ros;
+    }
+  }
+  return top;
+}
+
+// ---------- Raids over several days ----------
+// A raid can continue another raid of the same size, e.g. "20-man day 2" when the 20-man needs a second
+// evening to clear. It must come after that raid in Settings. It is not a new lockout: it keeps the
+// players from the day before and only fills the spots of those who cannot come.
+function parentDef(settings, def) {
+  if (!def || !def.continues) return null;
+  const i = settings.raids.indexOf(def), j = settings.raids.findIndex(r => r.id === def.continues);
+  return j >= 0 && j < i && settings.raids[j].type === def.type ? settings.raids[j] : null;
+}
+// Raids with the same key split their players between them. A later day is never split from anything.
+function lockKey(settings, def) { return parentDef(settings, def) ? 'cont|' + def.id : def.type; }
+function sameLockout(settings, def) { const k = lockKey(settings, def); return settings.raids.filter(r => lockKey(settings, r) === k); }
+function firstDayDef(settings, def) { let d = def, p; while ((p = parentDef(settings, d))) d = p; return d; }
+// Who played the day before: the recorded attendance when there is one, else its roster.
+function previousDayPlayers(week, settings, def) {
+  const parent = parentDef(settings, def);
+  if (!parent) return [];
+  const att = (week.attendance || {})[parent.id];
+  return att && (att.present || []).length ? att.present.slice() : ((week.raids || {})[parent.id] || {}).roster ? week.raids[parent.id].roster.map(e => e.p) : [];
+}
+// Locks for a later day: the day before's players who signed up for this day stay in, players in the
+// other raids of the lockout stay out. An officer's own lock on this raid wins.
+function continuationLocks(week, settings, players, def) {
+  const raid = (week.raids || {})[def.id] || {};
+  const locks = {};
+  const first = firstDayDef(settings, def);
+  for (const o of sameLockout(settings, first)) if (o.id !== first.id) for (const e of ((week.raids || {})[o.id] || {}).roster || []) locks[e.p] = 'out';
+  const av = raid.dayId ? availability(week, raid.dayId, players) : new Map();
+  for (const p of previousDayPlayers(week, settings, def)) if (av.has(p) && AVAILABLE.has(av.get(p).st)) locks[p] = 'in';
+  for (const [p, l] of Object.entries(raid.locks || {})) if (l) locks[p] = l;
+  return locks;
+}
+function planContinuation(week, def, ctx) {
+  const raid = (week.raids || {})[def.id];
+  if (!raid || !raid.dayId) return [];
+  const res = optimizeType([{ rid: def.id, dayId: raid.dayId, locks: continuationLocks(week, ctx.settings, ctx.players, def) }], ctx.settings.types[def.type], { ...ctx, week, type: def.type });
+  return res.rosters[def.id] || [];
 }
 
 // ---------- Coverage, groups, bench ----------
@@ -769,7 +834,7 @@ function placePaladins(roster, groups, healGroup) {
 
 function sameTypeRaids(settings, rid) {
   const def = settings.raids.find(r => r.id === rid);
-  return def ? settings.raids.filter(r => r.type === def.type && r.id !== rid).map(r => r.id) : [];
+  return def ? sameLockout(settings, def).filter(r => r.id !== rid).map(r => r.id) : [];
 }
 
 // Bench = everyone available that day who is not playing this raid or another raid of the same lockout.
@@ -901,7 +966,7 @@ function explainBench(week, rid, settings, players, weeks) {
         const short = l => l.replace(/\s*\(.*\)\s*/, '');
         const canBring = ru => info.opts.some(o => ruleMatches(ru, o.c, o.s));
         const held = notAbove.map(e => {
-          if (locks[e.p] === 'in') return `${name(e.p, e.c)} (kept in by an officer)`;
+          if (locks[e.p] === 'in' || locks[e.p] === 'play') return `${name(e.p, e.c)} (kept in by an officer)`;
           if ((players[e.p] || {}).noBench) return `${name(e.p, e.c)} (never bench)`;
           const c = carries(e).filter(l => !canBring(settings.buffs.find(ru => ru.label === l)));
           return c.length ? `${name(e.p, e.c)} (${c.map(short).join(', ')})` : null;
@@ -978,7 +1043,7 @@ function sharedBench(week, settings, rid) {
   const raid = week.raids && week.raids[rid];
   const def = settings.raids.find(r => r.id === rid);
   if (!raid || !raid.dayId || !def) return { show: true, with: [rid] };
-  const group = settings.raids.filter(r => r.type === def.type && week.raids[r.id] && week.raids[r.id].dayId && week.days && week.days[week.raids[r.id].dayId] && (week.raids[r.id].roster || []).length).map(r => r.id);
+  const group = sameLockout(settings, def).filter(r => week.raids[r.id] && week.raids[r.id].dayId && week.days && week.days[week.raids[r.id].dayId] && (week.raids[r.id].roster || []).length).map(r => r.id);
   if (group.length < 2 || !group.includes(rid)) return { show: true, with: [rid] };
   return { show: group[group.length - 1] === rid, with: group };
 }
@@ -1104,5 +1169,6 @@ if (typeof module !== 'undefined') {
   module.exports = {
     CLASSES, DEFAULT_SETTINGS, withDefaults, spreadKey, isoWeek, weekName, weekSpan, parseRaidHelper, parseRaidHelperMany, splitJsonObjects, benchByTurn, guessChar, nameKey, availability, playerOpts, optimizeType, planWeek,
     makeGroups, coverage, roleCounts, benchFor, attendanceCellOf, lastTeams, prefTeam, awayOn, benchStats, charName, teamCore, reliability, UNRELIABLE_POINTS, explainBench, benchCandidates, sharedBench, sharedBenchList, benchDayTag, benchLabel, benchHistory, playerValue, isDesignatedTank, exportAddon, exportDiscord, parseAttendance, resetOf, addDays, benchDebt, withMemo,
+    parentDef, lockKey, sameLockout, firstDayDef, previousDayPlayers, continuationLocks, planContinuation,
   };
 }

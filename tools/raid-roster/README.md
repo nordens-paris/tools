@@ -89,11 +89,23 @@ Raids af samme størrelse er samme lockout: ingen kommer med i begge 10-mænd. O
 - **Dag:** rullemenuen øverst flytter raidet til en anden dag eller tager det af planen (**Not scheduled**). Vælger du en dag for et tomt raid, fyldes det med det samme.
 - **Mærkerne** viser antal spillere, rollerne (rød, hvis tanks eller healere ikke passer), dækkede buffs og hvem der sidst rettede raidet. Buff-listen viser hver buff med flueben eller kryds; hold musen over for at se, hvem der giver den.
 - **Mangler en buff**, som en på bænken kan give, står det under mærkerne, med et hint om at trykke **Re-optimize** eller fjerne en officers valg.
-- **Re-optimize** vælger rosteret igen på den nuværende dag (for lockouten: begge 10-mænd) og beholder de spillere, en officer har placeret.
+- **Re-optimize** vælger rosteret igen på den nuværende dag (for lockouten: begge 10-mænd) og beholder de spillere, en officer har placeret. Bliver rosteret det samme, står der "Nothing changed". Har raidet en senere dag, bygges den om ud fra det nye roster.
 - **Explain** åbner "Why this roster": tanks og healere med begrundelse (fast tank, off-spec, holdt inde), hvilke buffs der mangler og hvorfor (ingen tilgængelig, spiller i den anden 10-mand, holdt ude eller på bænken), off-specs, officerernes valg, hvor meget af holdet der er det samme som sidst, hvorfor hver bænkspiller sidder over, og hvem der er væk eller har meldt fra. **Copy for Discord** kopierer det hele som tekst.
 - **Re-sort groups** laver grupperne om ud fra rosteret uden at ændre, hvem der er med.
 - **Clear picks (… kept in, … kept out)** fjerner alle officerernes valg i raidet, så optimeringen bestemmer frit igen (to klik).
 - **Off-spec:** en spec i gul/amber betyder, at spilleren er med på sin anden spec.
+
+### Raid over flere dage
+
+Når 20-manden skal bruge mere end én aften, så tilføj et raid under Settings → **Raids each week** (fx "20-man day 2", størrelse 20) og sæt det til **Later day of 20-man**. Det skal stå under 20-manden på listen.
+
+- Vælg dagen for dag 2 i raidets rullemenu, når det er en uge, hvor I skal bruge den. Står den på **Not scheduled**, planlægges den ikke. Dag 2 skal ligge efter 20-manden.
+- Dag 2 er samme lockout som 20-manden. Den beholder alle fra 20-manden, der har tilmeldt sig dag 2, og fylder kun de pladser ud, hvor nogen ikke kan. Er fremmødet for 20-manden registreret, bruges det i stedet for rosteret.
+- Spillere fra 10-mændene kan godt fylde hullerne, da 10-mændene er en anden lockout.
+- Dag 2 har sin egen bænk og **Decide the bench**. En officer kan stadig holde en spiller ude af dag 2.
+- **Explain** viser under "From 20-man", hvor mange der spiller igen, hvem der er fyldt på, og hvem der ikke er med.
+- At spille dag 2 tæller som at spille i ugens 20-mands-lockout i bænk-rotationen.
+- En dag 3 sættes til **Later day of 20-man day 2**.
 
 ![20-manden med buffs, grupper og bænk](images/raid-20-man.png)
 
@@ -114,7 +126,7 @@ Melee fyldes på i rækkefølgen Rogue, Druid, Paladin, Shaman, Warrior. Af hens
 
 ### Flyt spillere
 
-- **Træk og slip** spillere mellem grupper, bænken og de to 10-mænd. Slipper du en spiller oven på en anden, bytter de plads. Den, du flytter ind, bliver låst i raidet (hængelås-ikon), og den, du flytter på bænken, holdes ude, så Re-optimize respekterer det.
+- **Træk og slip** spillere mellem grupper, bænken og de to 10-mænd. Slipper du en spiller oven på en anden, bytter de plads. Den, du flytter ind, bliver låst i raidet (hængelås-ikon), og den, du flytter på bænken, holdes ude, så Re-optimize respekterer det. Flytter du en spiller ind på en dag, de ikke kan, får du en advarsel, raidet viser en rød linje med hvem og hvorfor, og tjeklisten under This week bliver rød.
 - **Klik på en spiller** (eller Tab hen til dem og tryk Enter) for en bjælke nederst med:
   - **spec:** hvilken af deres specs de spiller i raidet
   - **G1, G2 …, Bench:** flyt til en gruppe eller på bænken
@@ -122,7 +134,7 @@ Melee fyldes på i rækkefølgen Rogue, Druid, Paladin, Shaman, Warrior. Af hens
   - **Player card:** åbner spillerkortet (se nedenfor)
 
   Esc lukker bjælken.
-- **Ikoner på spillerne:** hængelås = holdt inde af en officer, **tank** = fast tank, **maybe**/**late** = tilmeldt tentative/late, **bench** = tilmeldt som bænk, **Wed only** = kun tilmeldt nogle af lockoutens dage, rødt **!** = upålidelig de sidste 8 uger (se Pålidelighed). Hold musen over en spiller for spec, buffs og hvorfor de evt. sidder over.
+- **Ikoner på spillerne:** hængelås = holdt inde af en officer, **tank** = fast tank, **maybe**/**late** = tilmeldt tentative/late, **bench** = tilmeldt som bænk, **Wed only** = kun tilmeldt nogle af lockoutens dage, rødt **not signed**/**absent**/**away** = står på rosteret, men er ikke tilmeldt dagen, har meldt fra eller er væk ifølge fraværskalenderen, rødt **!** = upålidelig de sidste 8 uger (se Pålidelighed). Hold musen over en spiller for spec, buffs og hvorfor de evt. sidder over.
 
 ### Ændrede tilmeldinger
 
@@ -143,7 +155,7 @@ Under hvert raid (for 10-mændene: én for hele lockouten) kan officeren selv v�
   - **DPS i bænk-rækkefølge**: #1 står først for tur til at sidde over. Dem, der er de eneste med en buff, kommer sidst.
 - **If benched** viser, hvad raidet mister, hvis spilleren sidder over ("Last …"), eller "Safe to bench". For dem på bænken står der, hvad de ville tilføje.
 - Derudover ses bænk de sidste 8 uger (udfyldt = bænket), fremmøde i procent, parse og tilmeldingsstatus.
-- **Apply bench** holder de afkrydsede ude af alle lockoutens raids og bygger rosterne om. **Reset** glemmer krydserne. Bjælken advarer, hvis bænken koster en buff eller rolle, går imod Never bench, eller hvis der er sat for mange eller for få.
+- **Apply bench** holder de afkrydsede ude af alle lockoutens raids og bygger rosterne om. Fjerner du krydset ved en, der sad over, skal de spille i et af lockoutens raids (hængelås-ikon, vægter som Never bench), og optimeringen vælger en anden til bænken. **Clear picks** fjerner det igen. **Reset** glemmer krydserne. Bjælken advarer, hvis bænken koster en buff eller rolle, går imod Never bench, eller hvis der er sat for mange eller for få.
 
 ![Decide the bench med buff-tavlen og bænk-rækkefølgen](images/decide-the-bench.png)
 
@@ -267,7 +279,7 @@ Alle ændringer på tværs af uger (rosters, flyt, bænk, tilmeldinger, import, 
 - **Buff priority:** listen over buffs, øverst vigtigst. Hver linje har navn, klasse, specs (tom = alle specs) og **Need** (hvor mange af den klasse/spec der skal til, fx 2 for "2nd Paladin"). Pilene ændrer rækkefølgen, **Add buff** tilføjer en.
 - **Raid sizes and roles:** for 20- og 10-mand: størrelse, antal tanks (inkl. off-tank) og healere min/maks/mål.
 - **Team name:** holdets navn, som står i topbjælken og på roster-billedet.
-- **Raids each week:** raidene med navn og størrelse. Raids af samme størrelse deler lockout. **Max raids per day** og **Default raid days** for nye uger.
+- **Raids each week:** raidene med navn og størrelse. Raids af samme størrelse deler lockout. **Later day of …** gør et raid til en senere aften af et andet raid (se Raid over flere dage). **Max raids per day** og **Default raid days** for nye uger.
 - **Optimizer weights:** hvor meget hvert hensyn vejer, når DPS-pladserne fordeles (roller og buffs går altid forud):
 
 | Vægt | Betydning |

@@ -504,7 +504,7 @@ function renderPlan(w) {
           return `<div class="rline"><b>${esc(def.name)}</b><span class="pill ${ros.length === size ? '' : 'warn'} mono">${ros.length}/${size}</span><span class="pill ${okN === cov.length ? 'ok' : 'warn'}">${okN}/${cov.length} buffs</span></div>${miss.length ? `<div class="miss">Missing: ${esc(miss.join(', '))}</div>` : ''}`;
         }).join('')}</div>`).join('');
       return `<div class="opt ${k === 0 ? 'best' : ''}"><div class="row spread"><b>${k === 0 ? 'Recommended' : 'Alternative ' + k}</b><button class="${k === 0 ? 'primary' : ''} sm" data-act="use-plan" data-k="${k}">Use this plan</button></div>${lines}</div>`;
-    }).join('')}</div>` : '<div class="empty">No plan fits the raids-per-day limit. Add a raid day or raise the limit in Settings.</div>';
+    }).join('')}</div>` : `<div class="empty">No plan fits the raids-per-day limit${S.settings.raids.some(r => parentDef(S.settings, r)) ? ', or a later day of a raid is on a day before the raid itself' : ''}. Add a raid day, raise the limit in Settings${S.settings.raids.some(r => parentDef(S.settings, r)) ? ' or move the later day' : ''}.</div>`;
   }
   const pinText = pinned.length ? ` Pinned: ${pinned.map(r => esc(r.name) + ' on ' + esc(fmtDay(w.days[w.raids[r.id].pinDay].date))).join(', ')}.` : '';
   return `
@@ -513,6 +513,21 @@ function renderPlan(w) {
         `${pinned.length ? '<button data-act="unpin-all">Unpin days</button>' : ''}<button class="primary" data-act="suggest">${ICON.spark} Suggest plan</button>`)}
       ${cards}
     </section>`;
+}
+
+// Why a player cannot play on this day ('' when they can): not signed up, signed up absent, or away.
+function notFreeWhy(w, dayId, pid) {
+  if (!dayId) return '';
+  const info = availability(w, dayId, S.players).get(pid);
+  if (info && AVAILABLE.has(info.st)) return '';
+  const day = w.days && w.days[dayId] ? fmtDay(w.days[dayId].date) : 'that day';
+  return info ? (info.away ? `away on ${day}` : `signed up absent on ${day}`) : `not signed up for ${day}`;
+}
+// Roster players who cannot play on the raid's day: [[pid, why]].
+function notFreeInRoster(w, rid) {
+  const raid = (w.raids || {})[rid];
+  if (!raid || !raid.dayId) return [];
+  return (raid.roster || []).map(e => [e.p, notFreeWhy(w, raid.dayId, e.p)]).filter(([, why]) => why);
 }
 
 function chipHtml(w, rid, pid, entry, opts) {
@@ -525,8 +540,11 @@ function chipHtml(w, rid, pid, entry, opts) {
   const st = av ? av.st : null;
   const buffs = entry ? S.settings.buffs.filter(ru => ruleMatches(ru, entry.c, entry.s)).map(ru => ru.label) : [];
   const sel = S.sel && S.sel.rid === rid && S.sel.pid === pid;
+  const nf = entry && raid ? notFreeWhy(w, raid.dayId, pid) : '';
   const tags = [];
+  if (nf) tags.push(`<span class="tag bad" title="${esc(capFirst(nf))}">${nf.startsWith('away') ? 'away' : nf.startsWith('signed') ? 'absent' : 'not signed'}</span>`);
   if (lock === 'in') tags.push(`<span title="Kept here by an officer">${ICON.lock}</span>`);
+  if (lock === 'play') tags.push(`<span title="Taken off the bench by an officer, so they play">${ICON.lock}</span>`);
   const def = raidDef(rid);
   if (entry && entry.r === 'Tank' && def && isDesignatedTank(p, def.type)) tags.push('<span class="tag acc" title="Designated tank for this raid size">tank</span>');
   if (st === 'tentative' || st === 'late') tags.push(`<span class="tag warn">${st === 'late' ? 'late' : 'maybe'}</span>`);
@@ -535,17 +553,18 @@ function chipHtml(w, rid, pid, entry, opts) {
   if (rw) tags.push(rw);
   if (entry && p.cls && entry.c !== p.cls && charOf(pid, entry.c) !== charOf(pid)) tags.push(`<span class="tag" title="Alt of ${esc(charOf(pid))}">alt</span>`);
   if (opts && opts.dayTag) tags.push(`<span class="tag" title="Only signed up for some of this lockout's raid days">${esc(opts.dayTag)}</span>`);
-  const title = `${charOf(pid)}: ${s || ''} ${c || ''}${entry && entry.off ? ' (off-spec)' : ''}${buffs.length ? '\nBrings: ' + buffs.join(', ') : ''}${!st && entry ? '\nNot signed up for this day' : ''}${opts && opts.why ? '\n' + opts.why : ''}`;
-  return `<div class="chip c-${esc(c)} ${entry && entry.off ? 'off' : ''} ${entry && !st ? 'unavail' : ''} ${sel ? 'sel' : ''}" draggable="true" tabindex="0" role="button" data-pid="${pid}" data-rid="${rid}" title="${esc(title)}">${classIcon(c, s)}<span class="nm">${esc(charOf(pid, c))}</span><span class="sp">${esc(shortSpec(s || ''))}</span><span class="ic">${tags.join('')}</span></div>`;
+  const title = `${charOf(pid)}: ${s || ''} ${c || ''}${entry && entry.off ? ' (off-spec)' : ''}${buffs.length ? '\nBrings: ' + buffs.join(', ') : ''}${nf ? '\n' + capFirst(nf) : ''}${opts && opts.why ? '\n' + opts.why : ''}`;
+  return `<div class="chip c-${esc(c)} ${entry && entry.off ? 'off' : ''} ${nf ? 'unavail' : ''} ${sel ? 'sel' : ''}" draggable="true" tabindex="0" role="button" data-pid="${pid}" data-rid="${rid}" title="${esc(title)}">${classIcon(c, s)}<span class="nm">${esc(charOf(pid, c))}</span><span class="sp">${esc(shortSpec(s || ''))}</span><span class="ic">${tags.join('')}</span></div>`;
 }
 
 // Raids of one size share players and a bench, so two or more of them render as one lockout card.
 function renderRaids(w) {
   const seen = new Set();
   return S.settings.raids.map(def => {
-    if (seen.has(def.type)) return '';
-    seen.add(def.type);
-    const defs = S.settings.raids.filter(r => r.type === def.type);
+    const key = lockKey(S.settings, def);
+    if (seen.has(key)) return '';
+    seen.add(key);
+    const defs = sameLockout(S.settings, def);
     return defs.length > 1 ? renderLockout(w, defs) : renderRaid(w, def);
   }).join('');
 }
@@ -588,6 +607,10 @@ function renderRaid(w, def, sub) {
   const days = dayList(w);
   const daySel = `<select data-act="raid-day" data-rid="${def.id}" id="day-${def.id}" aria-label="Raid day"><option value="">Not scheduled</option>${days.map(([did, d]) => `<option value="${did}" ${raid && raid.dayId === did ? 'selected' : ''}>${esc(fmtDay(d.date))}</option>`).join('')}</select>`;
   const tag = sub ? 'div' : 'section', cls = sub ? 'subraid' : 'raid';
+  const parent = parentDef(S.settings, def);
+  if (parent && (!raid || !raid.dayId || !w.days[raid.dayId])) {
+    return `<${tag} class="${cls}" id="raid-${def.id}"><div class="head"><h3>${esc(def.name)}</h3>${daySel}</div><div class="body"><div class="empty">Later day of ${esc(parent.name)}. Pick a day if ${esc(parent.name)} needs another evening: it keeps ${esc(parent.name)}'s players who signed up that day and fills the rest from that day's signups.</div></div></${tag}>`;
+  }
   if (!raid || !raid.dayId || !w.days[raid.dayId]) {
     if (sub) return `<div class="subraid" id="raid-${def.id}"><div class="head"><h3>${esc(def.name)}</h3>${daySel}</div><div class="sr-empty"><div class="empty">Not planned yet. Use Suggest plan, or pick a day to fill it.</div></div></div>`;
     return `<${tag} class="${cls}" id="raid-${def.id}"><div class="head"><h3>${esc(def.name)}</h3>${daySel}</div><div class="body"><div class="empty">Not planned yet. Use Suggest plan, or pick a day to fill it.</div></div></${tag}>`;
@@ -607,6 +630,7 @@ function renderRaid(w, def, sub) {
     <${tag} class="${cls}" id="raid-${def.id}">
       <div class="head">
         <h3>${esc(def.name)}</h3>${daySel}
+        ${parent ? `<span class="pill acc" title="Same lockout as ${esc(parent.name)}: it keeps ${esc(parent.name)}'s players who signed up for this day (or who were there, once attendance is recorded) and fills the other spots.">Later day of ${esc(parent.name)}</span>` : ''}
         ${raid.pinDay ? `<span class="pill acc" title="You picked this day yourself, so Suggest plan keeps the raid on it and only moves unpinned raids. Use Unpin days under Plan the week to release it.">${ICON.pin} Pinned</span>` : ''}
         <span class="pill ${roster.length === typeCfg.size ? '' : 'warn'} mono">${roster.length}/${typeCfg.size}</span>
         <span class="pill ${roleOk ? '' : 'bad'}" title="${roleOk ? 'Role count of this roster' : `Needs ${typeCfg.tanks} tanks and ${typeCfg.healMin}–${typeCfg.healMax} healers`}">${rc.Tank} tanks · ${rc.Healer} healers · ${rc.Melee} melee · ${rc.Ranged} ranged</span>
@@ -631,13 +655,18 @@ function renderRaid(w, def, sub) {
         <div class="acts">${(() => {
           const lk = Object.values(raid.locks || {}).filter(Boolean);
           if (!lk.length) return '';
-          const nIn = lk.filter(v => v === 'in').length, nOut = lk.length - nIn;
+          const nIn = lk.filter(v => v === 'in' || v === 'play').length, nOut = lk.length - nIn;
           const what = [nIn ? `${nIn} kept in` : '', nOut ? `${nOut} kept out` : ''].filter(Boolean).join(', ');
           return `<button class="sm ghost" data-act="clear-locks" data-rid="${def.id}" title="Officer picks: ${what}. Re-optimize and Suggest plan always follow them. Clear them to let the optimizer choose freely again.">${S.confirm === 'locks-' + def.id ? 'Confirm: clear picks' : `Clear picks (${what})`}</button>`;
         })()}<button class="sm" data-act="explain" data-rid="${def.id}" title="Why the roster looks like this, ready to paste on Discord">Explain</button><button class="sm" data-act="regroup" data-rid="${def.id}">Re-sort groups</button>${sub ? '' : `<button class="sm" data-act="reopt" data-rid="${def.id}" title="Re-pick the roster on its current day, keeping players an officer placed">Re-optimize</button>`}</div>
       </div>
       ${sub ? '' : '<div class="body">'}
         ${sub ? '<div class="sr-notes">' : ''}<input id="note-${def.id}" class="rnote" data-act="note" data-k="${def.id}" value="${esc((w.notes || {})[def.id] || '')}" placeholder="Note for ${esc(def.name)} (officers only)" aria-label="Note for ${esc(def.name)}">${renderChanges(w, def)}
+        ${(() => {
+          const nf = notFreeInRoster(w, def.id);
+          if (!nf.length) return '';
+          return `<div class="small" style="color:var(--bad)"><b>${nf.length === 1 ? '1 player' : nf.length + ' players'} on the roster cannot come:</b> ${esc(nf.map(([p, why]) => `${charOf(p)} (${why})`).join(', '))}. Move them to the bench, or ${nf.some(([p]) => (raid.locks || {})[p] === 'in') ? 'clear their pick and ' : ''}press Re-optimize.</div>`;
+        })()}
         ${(() => {
           const av = availability(w, raid.dayId, S.players);
           const lines = cov.filter(c => !c.ok).map(c => {
@@ -1154,7 +1183,7 @@ function drawRoster(w) {
   for (const def of defs) {
     if (placed.has(def.id)) continue;
     placed.add(def.id);
-    const mate = groupsOf(def) <= 2 ? defs.find(d => !placed.has(d.id) && d.type === def.type && groupsOf(d) <= 2) : null;
+    const mate = groupsOf(def) <= 2 ? defs.find(d => !placed.has(d.id) && lockKey(S.settings, d) === lockKey(S.settings, def) && groupsOf(d) <= 2) : null;
     if (mate) placed.add(mate.id);
     rows.push(mate ? [def, mate] : [def]);
   }
@@ -1477,7 +1506,7 @@ function renderSelbar() {
     ${entry ? `<select id="sel-spec" data-act="sel-spec" aria-label="Spec">${opts.map((o, i) => `<option value="${i}" ${o.c === entry.c && o.s === entry.s ? 'selected' : ''}>${esc(o.s)} ${esc(o.c)}${o.off ? ' (off-spec)' : ''}</option>`).join('')}</select>` : ''}
     <div class="seg">${Array.from({ length: nG }, (_, i) => `<button class="sm" data-act="sel-move" data-zone="g${i}" ${inGroup === i ? 'disabled' : ''}>G${i + 1}</button>`).join('')}${entry ? '<button class="sm" data-act="sel-move" data-zone="bench">Bench</button>' : ''}</div>
     <select id="sel-lock" data-act="sel-lock" title="What Re-optimize may do with this player" aria-label="Re-optimize rule">
-      <option value="" ${!lock ? 'selected' : ''}>Optimizer decides</option><option value="in" ${lock === 'in' ? 'selected' : ''}>Keep in this raid</option><option value="out" ${lock === 'out' ? 'selected' : ''}>Keep out of this raid</option>
+      <option value="" ${!lock ? 'selected' : ''}>Optimizer decides</option><option value="in" ${lock === 'in' ? 'selected' : ''}>Keep in this raid</option><option value="out" ${lock === 'out' ? 'selected' : ''}>Keep out of this raid</option>${lock === 'play' ? '<option value="play" selected>Plays (taken off the bench)</option>' : ''}
     </select>
     <button class="sm" data-act="card" data-pid="${pid}">Player card</button>
     <button class="ghost sm" data-act="sel-close" style="margin-left:auto">Close</button>
@@ -1621,7 +1650,8 @@ function raidPatch(cur, next) {
 function commitRaids(w, msg, note, rebuilt) {
   const before = (S.weeks[w.id] && S.weeks[w.id].raids) || {};
   const changed = Object.keys(w.raids).filter(rid => raidSig(before[rid]) !== raidSig(w.raids[rid]));
-  if (!changed.length) return;
+  // Re-optimize or a plan that gives the same rosters: say so, or the button looks broken.
+  if (!changed.length) { if (rebuilt) toast('Nothing changed: these are already the rosters the optimizer picks with the current picks and signups.'); return; }
   const patch = {};
   for (const rid of changed) {
     const raid = w.raids[rid];
@@ -1671,10 +1701,27 @@ function reoptimize(rid, base, msg) {
   const w = base || clone(week());
   w.raids ||= {};
   const def = raidDef(rid);
-  const defs = S.settings.raids.filter(r => r.type === def.type && w.raids[r.id] && w.raids[r.id].dayId);
+  const later = parentDef(S.settings, def);
+  const defs = later ? [def].filter(d => w.raids[d.id] && w.raids[d.id].dayId) : sameLockout(S.settings, def).filter(r => w.raids[r.id] && w.raids[r.id].dayId);
   if (!defs.length) { toast('Pick a day for the raid first.'); return; }
-  const res = optimizeType(defs.map(d => ({ rid: d.id, dayId: w.raids[d.id].dayId, locks: w.raids[d.id].locks || {} })), S.settings.types[def.type], { ...ctx(), week: w, type: def.type });
-  applyRosters(w, res.rosters, null, msg || `Re-optimized ${defs.map(d => d.name).join(' and ')}.`);
+  const rosters = later ? { [rid]: planContinuation(w, def, { ...ctx(), week: w }) }
+    : optimizeType(defs.map(d => ({ rid: d.id, dayId: w.raids[d.id].dayId, locks: w.raids[d.id].locks || {} })), S.settings.types[def.type], { ...ctx(), week: w, type: def.type }).rosters;
+  const names = defs.map(d => d.name).concat(replanLaterDays(w, rosters));
+  applyRosters(w, rosters, null, msg || `Re-optimized ${names.join(' and ')}.`);
+}
+
+// Later days of these raids start again from the new rosters. Adds their rosters; returns their names.
+function replanLaterDays(w, rosters) {
+  const names = [];
+  for (const c of S.settings.raids) {
+    const p = parentDef(S.settings, c);
+    if (!p || !(p.id in rosters) || !w.raids[c.id] || !w.raids[c.id].dayId || !w.days[w.raids[c.id].dayId]) continue;
+    w.raids[p.id] = { ...(w.raids[p.id] || {}), roster: rosters[p.id] };
+    rosters[c.id] = planContinuation(w, c, { ...ctx(), week: w });
+    w.raids[c.id] = { ...w.raids[c.id], roster: rosters[c.id] };
+    names.push(c.name);
+  }
+  return names;
 }
 
 // The officer's bench pick: benched players are kept out, everyone else in, then specs and groups are redone.
@@ -1683,13 +1730,16 @@ function applyBench(rid) {
   if (!draft) return;
   const w = clone(week());
   const bc = benchCandidates(w, rid, S.settings, S.players, S.weeks);
-  // Benched players are kept out of every raid of the lockout; anyone un-benched loses an old keep-out.
-  // Nobody is forced in, so the optimizer still decides who plays which raid around the bench.
+  // Benched players are kept out of every raid of the lockout. Players taken off the bench must play in one
+  // of them, or the optimizer could pick them again for the spots still open. The optimizer still decides
+  // which raid they play, and who sits in the spots nobody was ticked for.
+  const wasBenched = new Set(bc.rows.filter(r => !r.entry).map(r => r.p));
   for (const r0 of bc.rids) {
     const raid = w.raids[r0];
     raid.locks ||= {};
     for (const r of bc.rows) {
       if (draft.has(r.p)) raid.locks[r.p] = 'out';
+      else if (wasBenched.has(r.p)) raid.locks[r.p] = 'play';
       else if (raid.locks[r.p] === 'out') raid.locks[r.p] = null;
     }
   }
@@ -1767,7 +1817,8 @@ function moveChip(fromRid, pid, toRid, zone, targetPid) {
   }
   if (S.sel && S.sel.pid === pid) S.sel = { rid: toRid, pid };
   const where = zone === 'bench' ? 'the bench' : `group ${Number(zone.slice(1)) + 1}`;
-  commitRaids(w, null, `Moved ${charOf(pid)} to ${where} in ${raidDef(toRid).name}${targetPid && zone !== 'bench' ? `, swapping with ${charOf(targetPid)}` : ''}`);
+  const nf = zone === 'bench' ? '' : notFreeWhy(w, raid.dayId, pid);
+  commitRaids(w, nf ? `Warning: ${charOf(pid)} is ${nf}, but is now in ${raidDef(toRid).name}.` : null, `Moved ${charOf(pid)} to ${where} in ${raidDef(toRid).name}${targetPid && zone !== 'bench' ? `, swapping with ${charOf(targetPid)}` : ''}`);
 }
 
 function setSpec(rid, pid, idx) {
@@ -1898,8 +1949,16 @@ function explainRoster(w, rid) {
       return `${n} is on the bench, as a higher buff or role would be lost`;
     }).join('; ')}`;
   }));
+  const parent = parentDef(S.settings, def);
+  if (parent) {
+    const prev = previousDayPlayers(w, S.settings, def);
+    const kept = roster.filter(e => prev.includes(e.p)).length;
+    const fresh = roster.filter(e => !prev.includes(e.p)).map(nm);
+    const missing = prev.filter(p => !roster.some(e => e.p === p)).map(p => charOf(p));
+    add(`From ${parent.name}`, [`${kept} of ${prev.length} play again`, fresh.length ? `Filled in: ${fresh.join(', ')}` : '', missing.length ? `Not here: ${missing.join(', ')}` : ''].filter(Boolean));
+  }
   add('Off-specs', roster.filter(e => e.off && e.r !== 'Tank' && e.r !== 'Healer').map(e => `${nm(e)} plays ${e.s} ${e.c}, their second spec`));
-  const keptIn = roster.filter(e => locks[e.p] === 'in').map(nm);
+  const keptIn = roster.filter(e => locks[e.p] === 'in' || locks[e.p] === 'play').map(nm);
   const keptOut = Object.entries(locks).filter(([, v]) => v === 'out').map(([p]) => charOf(p));
   add('Officer picks', [keptIn.length ? `Kept in: ${keptIn.join(', ')}` : '', keptOut.length ? `Kept out: ${keptOut.join(', ')}` : ''].filter(Boolean));
   if (others.length) {
@@ -1961,7 +2020,9 @@ function renderChecklist(w) {
     const tc = S.settings.types[def.type] || { size: 0 };
     const rc = roleCounts(raid.roster || []);
     const rolesOk = rc.Tank === tc.tanks && rc.Healer >= tc.healMin && rc.Healer <= tc.healMax;
-    if (signupChanges(w, def.id)) it('warn', `${def.name}: signups changed`, 'Signups changed since the roster was made', go);
+    const nfr = notFreeInRoster(w, def.id);
+    if (nfr.length) it('bad', `${def.name}: ${nfr.length} cannot come`, `On the roster but ${nfr.map(([p, why]) => `${charOf(p)} is ${why}`).join(', ')}`, go);
+    else if (signupChanges(w, def.id)) it('warn', `${def.name}: signups changed`, 'Signups changed since the roster was made', go);
     else if ((raid.roster || []).length !== tc.size || !rolesOk) it('warn', `${def.name}: ${(raid.roster || []).length}/${tc.size}`, rolesOk ? 'The roster is not full' : 'Tanks or healers are off', go);
     else it('ok', def.name, 'Planned and full', go);
   }
@@ -1977,7 +2038,7 @@ function renderChecklist(w) {
   const allPast = planned.length && planned.every(p => p.date < today);
   it(w.status === 'final' ? 'ok' : allPast ? 'warn' : 'todo', w.status === 'final' ? 'Final' : 'Mark final', 'Final weeks count towards bench fairness', 'data-act="goto-share"');
   const done = items.filter(i => i.state === 'ok').length;
-  const mark = { ok: ICON.check, warn: '!', todo: '○' };
+  const mark = { ok: ICON.check, warn: '!', bad: '!', todo: '○' };
   return `<div class="checks">
     <div class="row spread"><span class="eyebrow">This week</span><span class="small muted">${done} of ${items.length} done</span></div>
     <div class="checklist">${items.map(i => `<${i.act ? 'button' : 'span'} class="ck ${i.state}" ${i.act || ''} title="${esc(i.title)}"><span class="m">${mark[i.state]}</span>${esc(i.label)}</${i.act ? 'button' : 'span'}>`).join('')}</div>
@@ -2139,13 +2200,13 @@ function renderCard() {
 
 // ---------- Players view ----------
 // Raids that share their size with another raid, so players are split between them.
-const teamRaids = () => S.settings.raids.filter(r => S.settings.raids.some(o => o !== r && o.type === r.type));
+const teamRaids = () => S.settings.raids.filter(r => sameLockout(S.settings, r).length > 1);
 function teamOptions(cur) {
   return `<option value="">None</option>${teamRaids().map(r => `<option value="${r.id}" ${r.id === cur ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}`;
 }
 // A roster's players with a team preference in this lockout: how many, and those in the other raid.
 function teamPrefs(roster, def) {
-  const rids = S.settings.raids.filter(r => r.type === def.type).map(r => r.id);
+  const rids = sameLockout(S.settings, def).map(r => r.id);
   const inLockout = roster.filter(e => prefTeam(S.players[e.p], rids));
   return { wanted: inLockout.length, away: inLockout.filter(e => S.players[e.p].teamPref !== def.id) };
 }
@@ -2318,7 +2379,10 @@ function renderSettings() {
   const typeRows = Object.entries(st.types).map(([t, c]) => `
     <tr><td><b>${esc(t)}-man</b></td>${['size', 'tanks', 'healMin', 'healMax', 'healTarget'].map(f => `<td><input id="t-${t}-${f}" data-act="t-field" data-t="${t}" data-f="${f}" type="number" min="0" max="40" value="${c[f]}" style="width:64px" aria-label="${f}"></td>`).join('')}</tr>`).join('');
   const raids = st.raids.map((r, i) => `
-    <div class="row"><input id="r-name-${i}" data-act="r-field" data-i="${i}" data-f="name" value="${esc(r.name)}" aria-label="Raid name"><select id="r-type-${i}" data-act="r-field" data-i="${i}" data-f="type" aria-label="Raid size">${Object.keys(st.types).map(t => `<option value="${t}" ${t === r.type ? 'selected' : ''}>${t}-man</option>`).join('')}</select><button class="ghost danger sm" data-act="r-del" data-i="${i}">Remove</button></div>`).join('');
+    <div class="row"><input id="r-name-${i}" data-act="r-field" data-i="${i}" data-f="name" value="${esc(r.name)}" aria-label="Raid name"><select id="r-type-${i}" data-act="r-field" data-i="${i}" data-f="type" aria-label="Raid size">${Object.keys(st.types).map(t => `<option value="${t}" ${t === r.type ? 'selected' : ''}>${t}-man</option>`).join('')}</select>${(() => {
+      const earlier = st.raids.slice(0, i).filter(o => o.type === r.type && !parentDef(st, o));
+      return earlier.length ? `<select id="r-cont-${i}" data-act="r-field" data-i="${i}" data-f="continues" aria-label="Own lockout or a later day of another raid" title="A later day keeps the players from the day before and only fills the spots of those who cannot come. Nobody is split between the two."><option value="">Own lockout</option>${earlier.map(o => `<option value="${o.id}" ${o.id === r.continues ? 'selected' : ''}>Later day of ${esc(o.name)}</option>`).join('')}</select>` : '';
+    })()}<button class="ghost danger sm" data-act="r-del" data-i="${i}">Remove</button></div>`).join('');
   const W = st.weights;
   const weightInfo = [
     ['fair', 'Bench fairness', 'Per recent bench. Higher gets benched players back in sooner.'],
@@ -2347,7 +2411,7 @@ function renderSettings() {
         <div class="scroll-x"><table><thead><tr><th></th><th>Size</th><th>Tanks</th><th>Min heal</th><th>Max heal</th><th>Target</th></tr></thead><tbody>${typeRows}</tbody></table></div>
       </section>
       <section class="panel">
-        ${panelHead('Raids each week', 'Raids of the same size share a lockout, so nobody is put in both 10-mans.')}
+        ${panelHead('Raids each week', 'Raids of the same size share a lockout, so nobody is put in both 10-mans. When a raid needs more than one evening, add a raid of the same size and set it to “Later day of” the first: it keeps the players from the day before and only fills the spots of those who cannot come.')}
         <label class="f">Team name<input id="team-name-in" data-act="s-text" data-f="teamName" maxlength="40" value="${esc(st.teamName || '')}" placeholder="e.g. Holdet" style="max-width:260px"></label>
         <div class="rules">${raids}</div>
         <div class="row"><button data-act="r-add">Add raid</button></div>
@@ -2620,7 +2684,10 @@ document.addEventListener('click', e => {
       const s = settingsCopy();
       const gone = a === 'r-del' ? s.raids[Number(el.dataset.i)].name : '';
       if (a === 'r-add') s.raids.push({ id: 'r' + Date.now(), name: 'New raid', type: '10' });
-      else s.raids.splice(Number(el.dataset.i), 1);
+      else {
+        const [gone] = s.raids.splice(Number(el.dataset.i), 1);
+        for (const r of s.raids) if (r.continues === gone.id) r.continues = '';
+      }
       saveSettings(s, a === 'r-add' ? 'Added a raid' : `Removed the raid ${gone}`);
       break;
     }
@@ -2666,9 +2733,11 @@ document.addEventListener('change', e => {
         : { ...prev, dayId: null, pinDay: null, roster: [], groups: [], locks: prev.locks || {} };
       if (el.value && !(prev.roster || []).length) {
         const def = raidDef(rid);
-        const defs = S.settings.raids.filter(r => r.type === def.type && wc.raids[r.id] && wc.raids[r.id].dayId);
-        const res = optimizeType(defs.map(d => ({ rid: d.id, dayId: wc.raids[d.id].dayId, locks: wc.raids[d.id].locks || {} })), S.settings.types[def.type], { ...ctx(), week: wc, type: def.type });
-        applyRosters(wc, res.rosters, null, null, `Put ${def.name} on ${fmtDay(wc.days[el.value].date)}`);
+        const defs = sameLockout(S.settings, def).filter(r => wc.raids[r.id] && wc.raids[r.id].dayId);
+        const rosters = parentDef(S.settings, def) ? { [rid]: planContinuation(wc, def, { ...ctx(), week: wc }) }
+          : optimizeType(defs.map(d => ({ rid: d.id, dayId: wc.raids[d.id].dayId, locks: wc.raids[d.id].locks || {} })), S.settings.types[def.type], { ...ctx(), week: wc, type: def.type }).rosters;
+        if (!parentDef(S.settings, def)) replanLaterDays(wc, rosters);
+        applyRosters(wc, rosters, null, null, `Put ${def.name} on ${fmtDay(wc.days[el.value].date)}`);
       } else commitRaids(wc, el.value && (prev.roster || []).length && prev.dayId !== el.value ? 'Day changed. Press Re-optimize to rebuild the roster from that day\'s signups.' : null,
         el.value ? `Moved ${raidDef(rid).name} to ${fmtDay(wc.days[el.value].date)}` : `Took ${raidDef(rid).name} off the schedule`);
       break;
