@@ -458,8 +458,8 @@ everyone alike doesn't count against you.
 - Bosses with adds: every sim fights the adds its player hit, each from their first hit on it to its death, and
   switches to its AoE spells (Blizzard, Multi-Shot, Whirlwind...) while three or more targets are up. The sims of
   Arcane and Fire mages, rogues, Shadow priests, Feral druids and Retribution paladins have no AoE and stay on the
-  boss, Affliction warlocks' fight the boss alone (their rotation loses damage on short-lived adds), and the page says
-  so. Pauses, when the boss can't be hit, aren't simmed.
+  boss, and the page says so. Warlocks Hellfire the adds if they cast Hellfire in the log; Affliction keeps its DoTs
+  on the boss. Pauses, when the boss can't be hit, aren't simmed.
 - Totems and self-buffs (Demon Armor, Shadowform, Mage Armor) aren't in the logs and are therefore assumed, and so
   are the long class buffs and Demonic Sacrifice, which WoW Forever's log loses. What the sim got is under "How the
   sim was set up" at the bottom of the Sim tab.

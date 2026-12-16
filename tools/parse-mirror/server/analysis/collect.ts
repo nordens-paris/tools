@@ -1,6 +1,6 @@
 // Gathers everything we need about one player in one fight from Warcraft Logs.
 import { ownDeathOf } from '../../shared/death.ts';
-import { addsOf, type SimAdd } from './adds.ts';
+import { addsOf, type AbilityOnAdds, type SimAdd } from './adds.ts';
 import type { AbilityCasts, AuraUptime, CooldownUse, GearItem, PetSummary, PlayerFight } from '../../shared/types.ts';
 import { FLASK_BUFF_IDS, PET_SCROLL_IDS, detectConsumes, tempEnchantName, type DetectedConsumes } from '../data/consumes.ts';
 import { enchantInfo, enchantLabel, enchantable, fixedSpellName, gemInfo, itemInfo, spellName } from '../data/db.ts';
@@ -98,6 +98,8 @@ export interface PlayerFightRaw {
   freeMana?: { name: string; uptimePct: number; mana: number; mp5: number; hastePct: number };
   /** The adds the player hit, as their sims fight them (adds.ts). Older stored analyses have none. */
   adds?: SimAdd[];
+  /** Each ability's damage on those adds, for Play by ability (outcomes are on the boss alone). */
+  addAbilities?: Record<string, AbilityOnAdds>;
 }
 
 export interface AbilityOutcome {
@@ -774,6 +776,7 @@ async function collectFight(
     start,
     end,
     totalDamage,
+    aliases: spec.outcomeAliases,
   });
   // Rage from damage taken from a level 63 boss: 2.5 rage per 243.6 damage (sim/core/rage.go, rageConversion).
   const takenTotal = taken?.entries.reduce((sum, e) => sum + e.total, 0) ?? 0;
@@ -1025,7 +1028,7 @@ async function collectFight(
     },
     allGaps: gaps,
     bossHp,
-    ...(adds.adds.length ? { adds: adds.adds } : {}),
+    ...(adds.adds.length ? { adds: adds.adds, ...(adds.byAbility ? { addAbilities: adds.byAbility } : {}) } : {}),
     ...(freeMana ? { freeMana } : {}),
     fight: {
       name: actor.name,

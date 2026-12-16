@@ -7,13 +7,13 @@
 // its "simple" rotation; this picks it from the talents and what the player cast.
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { detectConsumes } from '../data/consumes.ts';
-import { spellName } from '../data/db.ts';
+import { loadJson, spellName } from '../data/db.ts';
 import { playerLogEvents } from '../analysis/longBuffs.ts';
 import { talentRank } from '../data/talents.ts';
 import type { SimPlayerSetup } from '../sim/request.ts';
 import type { WclEvent } from '../wcl/types.ts';
 import type { PlayerFight } from '../../shared/types.ts';
-import type { SpecConfig } from './types.ts';
+import type { AplListItem, AplRotation, PlayerUse, SpecConfig } from './types.ts';
 
 /** Offensive racials a warlock can have: Orc, Troll, Gnome (Eureka!) and Night Elf (Elune's Light). */
 const RACIALS = ['Blood Fury', 'Berserking', 'Eureka!', "Elune's Light"];
@@ -255,6 +255,55 @@ const warlockBase = {
   ],
 } satisfies Partial<SpecConfig>;
 
+const HELLFIRE = 11684;
+const HELLFIRE_RANGE = 'in 5y range of 3T';
+const castsHellfire = (item: AplListItem) => item.action.castSpell?.spellId.spellId === HELLFIRE;
+const condition = (item: AplListItem) => JSON.stringify(item.action.condition ?? null);
+const SEVERAL_TARGETS = '{"op":"OpGt","lhs":{"numberTargets":{}},"rhs":{"const":{"val":"1"}}}';
+const ONE_TARGET = '{"cmp":{"op":"OpEq","lhs":{"numberTargets":{}},"rhs":{"const":{"val":"1"}}}}';
+
+/**
+ * Warlocks on adds, from the log. Hellfire (sim/warlock/hellfire.go) burns every enemy within reach each second, and
+ * the warlock too.
+ * - Hellfire only for a warlock who cast it. Without it, the rotation's Hellfire and its step into melee range go.
+ * - Affliction with Wrack keeps its DoTs on the boss. Its multi-target logic curses and DoTs every target, which is
+ *   built for several bosses and loses on short-lived adds (805 to 612 DPS on Bandalar's Treants).
+ * - With Hellfire in the log, Affliction gets the Destruction rotation's own Hellfire: step in and channel it while
+ *   three targets are within 5 yards. As players do when a wave comes, it goes ahead of the DoTs and cuts a Wrack
+ *   channel short. On Bandalar that put 67% of the sim's damage on the boss, as in the log (68%). Placed at the filler,
+ *   a running Wrack held it back to half the log's Hellfires, and SM/Ruin, which DoTs every target, never got to it.
+ */
+export function warlockAdds(apl: AplRotation, player: PlayerUse, aplFile: string) {
+  const hellfire = player.used.includes('Hellfire');
+  if (aplFile === 'warlock-aff-wrack.apl.json') {
+    for (const item of apl.priorityList) {
+      if (condition(item).includes(SEVERAL_TARGETS)) item.hide = true;
+      else if (condition(item) === ONE_TARGET) delete item.action.condition;
+    }
+    const curses = apl.groups?.find((g) => g.name === 'Single/Multi Target Curse Logic');
+    if (curses) curses.actions = curses.actions.filter((a) => !JSON.stringify(a).includes('"changeTarget"'));
+  }
+  if (!hellfire) {
+    for (const item of apl.priorityList) if (castsHellfire(item) || 'move' in item.action) item.hide = true;
+    return;
+  }
+  if (apl.priorityList.some(castsHellfire)) return;
+  const destro = loadJson<AplRotation>('warlock-destro.apl.json');
+  const range = destro.valueVariables?.find((v) => v.name === HELLFIRE_RANGE);
+  const stepIn = destro.priorityList.find((i) => 'move' in i.action);
+  const hellfireCast = destro.priorityList.find(castsHellfire);
+  if (!range || !stepIn || !hellfireCast) throw new Error('WoWSims’ Destruction rotation no longer has its Hellfire: check warlockAdds');
+  if (!apl.valueVariables?.some((v) => v.name === HELLFIRE_RANGE)) (apl.valueVariables ??= []).push(structuredClone(range));
+  const dots = apl.priorityList.findIndex((i) => !i.hide && ('strictMultidot' in i.action || JSON.stringify(i.action.groupReference ?? '').includes('DoT Logic')));
+  const filler = apl.priorityList.findIndex((i) => !i.hide && !i.action.condition && (i.action.castSpell || i.action.channelSpell));
+  const at = dots >= 0 ? dots : filler >= 0 ? filler : apl.priorityList.length;
+  apl.priorityList.splice(at, 0, structuredClone(stepIn), structuredClone(hellfireCast));
+  for (const item of apl.priorityList) {
+    const channel = item.action.channelSpell as { interruptIf?: unknown } | undefined;
+    if (channel) channel.interruptIf = channel.interruptIf ? { or: { vals: [channel.interruptIf, { variableRef: { name: HELLFIRE_RANGE } }] } } : { variableRef: { name: HELLFIRE_RANGE } };
+  }
+}
+
 const warlockSim = {
   specField: 'warlock',
   specOptions: (raw: PlayerFightRaw) => ({
@@ -269,6 +318,7 @@ const warlockSim = {
     },
   }),
   aplFile: warlockAplFile,
+  aplRewrite: warlockAdds,
   whatIfs: warlockWhatIfs,
   // The rotation keeps the assigned curse up itself, and Improved Shadow Bolt's Shadow Vulnerability.
   selfProvided: ['Curse of the Elements', 'Curse of Recklessness', 'Curse of Weakness', 'Shadow Vulnerability'],

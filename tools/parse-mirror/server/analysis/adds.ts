@@ -18,6 +18,14 @@ export interface SimAdd {
 export const MIN_ADD_SHARE = 0.03;
 /** Most adds a sim gets, the ones the player did the most damage to. */
 export const MAX_SIM_ADDS = 40;
+
+/** One ability's damage on adds in the log, under the names the luck analysis uses ("Melee", "Pet: Firebolt"). */
+export interface AbilityOnAdds {
+  damage: number;
+  /** Direct hits, misses included. */
+  hits: number;
+  ticks: number;
+}
 /** A last hit this close to the fight's end means the add was still up when the boss died. */
 const AT_END_MS = 3000;
 /** How long an add without a death lives after the player's last hit on it. */
@@ -43,14 +51,17 @@ export function addsOf(opts: {
   start: number;
   end: number;
   totalDamage: number;
-}): { adds: SimAdd[]; damage?: AddDamage } {
-  const { damageEvents, deaths, bosses, enemies, source, start, end, totalDamage } = opts;
+  /** The spec's names for log abilities (spec.outcomeAliases). */
+  aliases?: Record<string, string>;
+}): { adds: SimAdd[]; damage?: AddDamage; byAbility?: Record<string, AbilityOnAdds> } {
+  const { damageEvents, deaths, bosses, enemies, source, start, end, totalDamage, aliases = {} } = opts;
   // Without the boss in the log's enemies, every hit would look like one on an add.
   if (!bosses.size) return { adds: [] };
   const names = new Map(enemies.map((e) => [e.id, e.name]));
   const key = (e: WclEvent) => `${e.targetID}.${Number(e.targetInstance ?? 0)}`;
   const instances = new Map<string, { name: string; first: number; last: number; damage: number }>();
   const byAbility = new Map<string, number>();
+  const onAdds: Record<string, AbilityOnAdds> = {};
   let addDamage = 0;
   for (const e of damageEvents) {
     if (e.type !== 'damage' || e.targetID === undefined || bosses.has(e.targetID) || e.targetIsFriendly) continue;
@@ -64,6 +75,14 @@ export function addsOf(opts: {
     addDamage += amount;
     const ability = e.sourceID === source ? e.ability?.name : 'Pet';
     if (ability) byAbility.set(ability, (byAbility.get(ability) ?? 0) + amount);
+    const base = e.ability?.guid === 1 ? 'Melee' : e.ability?.name;
+    if (base) {
+      const name = e.sourceID === source ? (aliases[base] ?? base) : `Pet: ${base}`;
+      const row = (onAdds[name] ??= { damage: 0, hits: 0, ticks: 0 });
+      row.damage += amount;
+      if (e.tick) row.ticks++;
+      else row.hits++;
+    }
   }
   if (!addDamage || !totalDamage) return { adds: [] };
 
@@ -92,5 +111,5 @@ export function addsOf(opts: {
       return { name: i.name, spawnSec: sec(Math.max(0, i.first - start)), ...(until !== undefined && until < end ? { diesSec: sec(until - start) } : {}) };
     })
     .sort((a, b) => a.spawnSec - b.spawnSec);
-  return { adds, damage };
+  return { adds, damage, byAbility: onAdds };
 }

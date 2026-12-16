@@ -18,6 +18,13 @@ export interface AplListItem {
   action: { condition?: unknown; castSpell?: { spellId: { spellId?: number; tag?: number } }; [key: string]: unknown };
 }
 
+/** A whole WoWSims APL (the JSON as it is): its priority list, groups and variables. */
+export interface AplRotation {
+  priorityList: AplListItem[];
+  groups?: { name: string; actions: unknown[] }[];
+  valueVariables?: { name: string; value: unknown }[];
+}
+
 export interface SpecConfig {
   key: string;
   className: string;
@@ -168,6 +175,8 @@ export interface SpecConfig {
      * moving an action up so the sim plays like top players, or a seal the player chose. Runs after aplGroups.
      */
     aplEdit?: (priorityList: AplListItem[], player: PlayerUse) => void;
+    /** As aplEdit, for changes to the groups and variables too (a warlock's Hellfire on adds). Runs after aplEdit. */
+    aplRewrite?: (apl: AplRotation, player: PlayerUse, aplFile: string) => void;
     /**
      * Rotation spells the sim only casts when the player cast them in the log (by cast name): e.g.
      * Immolate or Siphon Life for warlocks who skip them. The APL's actions for them are switched off. With `onSelf`,
