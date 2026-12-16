@@ -25,8 +25,8 @@ export function DebuffsPanel({ guild }: { guild: GuildSummary }) {
       guild={guild}
       rows={guild.debuffs}
       title="Debuffs on the boss"
-      hint="Share of each kill the debuff was on the boss. Green is on target (Improved Shadow Bolt: 60%, it depends on warlocks' crits; the rest 90%). Low on every debuff for one boss usually means the boss couldn't be attacked for part of the fight."
-      sub="Uptime % per kill. These raise everyone's damage, so gaps cost the whole raid."
+      hint="Share of each kill the debuff was on the boss; green is 90% or more. Debuffs that share a slot in WoW Forever are one row with the time any of them was up: Faerie Fire and Curse of Recklessness can both be up but only one works, and Demoralizing Shout, Demoralizing Roar and Hex of Weakness lower the boss's attack power alike. Improved Shadow Bolt, Shadow Weaving, Improved Scorch and Winter's Chill raise only their own caster's damage in WoW Forever, so they aren't here. Low on every debuff for one boss usually means the boss couldn't be attacked for part of the fight."
+      sub="Uptime % per kill. Most raise everyone's damage; Thunder Clap and Demoralizing Shout cut the damage the tanks take."
       on="on the boss"
     />
   );
@@ -39,7 +39,7 @@ export function RaidBuffsPanel({ guild }: { guild: GuildSummary }) {
       guild={guild}
       rows={guild.raidBuffs ?? []}
       title="Raid buffs"
-      hint="In WoW Forever buffs and totems reach the whole raid. Each number is the share of the players a buff helps that had it, times the share of the kill: Battle Shout, Trueshot Aura, Leader of the Pack and Blessing of Might count over physical DPS and tanks, Moonkin Aura over casters, Arcane Intellect and Blessing of Wisdom over mana users, the rest over everyone. Gaps are a missing class, a late rebuff or players out of an aura's range. Arcane Intellect, Fortitude, Mark of the Wild and the blessings are marked assumed: WoW Forever's log loses them after a death, so they count as up all fight when a mage, priest, druid or paladin was there (one blessing per paladin: Kings, then Might for physical players or Wisdom for casters; hunters get Kings, Wisdom, then Might, and Enhancement, Retribution and Feral Kings, Might, then Wisdom). Shaman totems aren't in the log, so they aren't here. Green is 90% or more."
+      hint="In WoW Forever buffs and totems reach the whole raid. Each number is the share of the players a buff helps that had it, times the share of the kill: Battle Shout, Trueshot Aura and Blessing of Might count over physical DPS and tanks, Arcane Intellect and Blessing of Wisdom over mana users, the rest over everyone. Leader of the Pack and Moonkin Aura give the same crit to the whole raid, so they're one row: the time either was up. Gaps are a missing class, a late rebuff or players out of an aura's range. Arcane Intellect, Fortitude, Mark of the Wild and the blessings are marked assumed: WoW Forever's log loses them after a death, so they count as up all fight when a mage, priest, druid or paladin was there (one blessing per paladin: Kings, then Might for physical players or Wisdom for casters; hunters get Kings, Wisdom, then Might, and Enhancement, Retribution and Feral Kings, Might, then Wisdom). Shaman totems aren't in the log, so they aren't here. Green is 90% or more."
       sub="Coverage % per kill: who it helps, how much of the kill."
       on="coverage"
     />

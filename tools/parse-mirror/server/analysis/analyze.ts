@@ -169,13 +169,7 @@ export async function analyze(
     ? [tankedFinding(tankedShare), ...groupFindings.filter((f) => f.area !== 'Rotation' && f.area !== 'Cooldowns')]
     : groupFindings;
 
-  // Dead time counts as fight time everywhere (DPS, idle time, the sim's kill time): say so.
-  if (you.fight.diedAtSec !== undefined && you.fight.diedAtSec < you.fight.durationSec - 10) {
-    const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-    warnings.push(
-      `You died at ${mmss(you.fight.diedAtSec)} of ${mmss(you.fight.durationSec)}. DPS, idle time and Execution count the whole kill, so the time you were dead weighs on all of them.`,
-    );
-  }
+  // A death is shown at the top of the page (DeathBanner), not among these notes.
   // Adds count, as Warcraft Logs ranks them; the sim has one target, so cleave and AoE on them can put you over it.
   const { dps, bossDps } = you.fight;
   if (bossDps !== undefined && dps > 0 && bossDps < dps * 0.85) {

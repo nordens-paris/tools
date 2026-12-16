@@ -72,9 +72,9 @@ export const warriorBase = {
   },
   // Presets from the sim (ui/specs/warrior/dps/presets.ts), only when the log has no talent tree.
   talentPresets: [
-    { name: 'Fury', talents: '30303213002-050530045122100231' },
+    { name: 'Fury', talents: '30303213102-050530035122100231' },
     { name: 'Fury 2H', talents: '30303213032-050500350122110231' },
-    { name: 'Arms', talents: '30303213132215201-55050000002-2' },
+    { name: 'Arms', talents: '30303213132215201-05050005012-1' },
   ],
 } satisfies Partial<SpecConfig>;
 

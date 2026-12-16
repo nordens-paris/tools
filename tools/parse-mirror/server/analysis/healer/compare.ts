@@ -12,7 +12,7 @@ import { healingKept, scoreInputs } from '../../../shared/healerScore.ts';
 import type { WclReader } from '../../wcl/reader.ts';
 import { median } from '../stats.ts';
 import { fetchHealerFight } from './data.ts';
-import { healerDeaths, healerMetrics, ownOverheal } from './metrics.ts';
+import { healerDeaths, healerMetrics, ownDeath, ownOverheal } from './metrics.ts';
 import { FightModel } from './model.ts';
 import { findHealerPeers } from './peers.ts';
 
@@ -99,6 +99,7 @@ export async function analyzeHealer(
     spells,
     findings: peers.length >= MIN_PEERS ? healerFindings(you, peers, spells, deaths, model.tanks.map((t) => model.name(t))) : [],
     deaths,
+    ...ownDeath(model, source),
     tanks: model.tanks.map((t) => ({ name: model.name(t), icon: model.icon(t) })),
     raid: { hps: model.durationSec ? model.raidEffective / model.durationSec : 0, dtps: model.raidDtps, healers: model.healers.size },
     warnings,

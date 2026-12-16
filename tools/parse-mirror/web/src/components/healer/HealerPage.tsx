@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { median } from '../../../../server/analysis/stats.ts';
 import type { HealerAnalysis, HealerTab } from '../../../../shared/types.ts';
 import { fmt, fmtDate, fmtTime, wclUrl } from '../../format.ts';
+import { DeathBanner, DeathPill } from '../DeathBanner.tsx';
 import { Findings } from '../Findings.tsx';
 import { Kpi } from '../SummaryCards.tsx';
 import { CooldownList, ManaChart, ManaSources, OverhealBars } from './HealerCharts.tsx';
@@ -47,6 +48,7 @@ function HealerHeader({ analysis: a, picker, onRaid }: { analysis: HealerAnalysi
           <span className="pill">
             {a.raid.healers} healers · {fmt(a.raid.dtps / Math.max(1, a.raid.healers))} damage/s each
           </span>
+          <DeathPill death={a.died} />
         </div>
       </div>
       <div className="head-actions report-actions">
@@ -211,6 +213,11 @@ export function HealerPage({
   return (
     <>
       <HealerHeader analysis={a} picker={picker} onRaid={onRaid} />
+      <DeathBanner
+        death={a.died}
+        durationSec={a.durationSec}
+        counts="Healing per second and the other numbers here count the whole kill, so the time you were dead weighs on them."
+      />
       <HealerKpis analysis={a} />
       {tab === 'Overview' && (
         <>

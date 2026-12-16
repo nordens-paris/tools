@@ -212,9 +212,10 @@ the machine itself, so it can't be reached around Caddy.
 
 ## Running it
 
-- **Quota:** the server's Warcraft Logs key has an hourly budget (1,000 calls on new keys, 3,600 on older ones). An analysis costs
-  about 80 calls the first time, a healer or tank analysis up to 100 (peers are shared by everyone with the same spec
-  on the same boss), and a tank analysis's Sim tab about 10 more per tank; repeat views come from
+- **Quota:** the server's Warcraft Logs key has an hourly budget (1,000 calls on new keys, 3,600 on older ones). A DPS analysis costs
+  85-105 calls the first time, about 9 per player compared: 75-95 of them are the ten top players, shared by everyone
+  with the same spec on the same boss (a second Affliction warlock on that boss costs about 7). A healer or tank
+  analysis costs up to 140 (peers are shared the same way), and a tank analysis's Sim tab about 10 more per tank; repeat views come from
   the cache. The per-visitor limit
   (`VISITOR_LOOKUPS_PER_HOUR`) protects the budget: a whole raid page counts as 5 lookups, an analysis as 3.
   Uploads of tank analyses for sims are limited to 30 an hour per visitor. Don't click "Use New Limits" on Warcraft Logs;

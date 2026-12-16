@@ -9,11 +9,12 @@ import { imbueFromDamage } from '../server/specs/shaman-enhancement.ts';
 import { assignedJudgement } from '../server/specs/paladin-retribution.ts';
 import { druidFeral } from '../server/specs/druid-feral.ts';
 import { tankSpecFor } from '../server/specs/tanks.ts';
-import { weaponTotemUp } from '../server/sim/environment.ts';
+import { buildEnvironment, slotAuras, weaponTotemUp } from '../server/sim/environment.ts';
+import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength } from '../server/analysis/auraSlots.ts';
 import { bossDodgePct, specialMissPct, spellMissPct } from '../server/analysis/weaponSkill.ts';
 import { debuffWindows, dropDungeonRuns, freeManaOf, isBossEnemy, isBossSource, talentPointsOf, talentsFromTree } from '../server/wcl/forever.ts';
 import { isPending, optionalParses, percentileOf } from '../server/analysis/characters.ts';
-import { diedAt, potionsUsed } from '../server/analysis/raidAudit.ts';
+import { debuffsFor, diedAt, playerRaidBuffs, potionsUsed, raidDebuffs } from '../server/analysis/raidAudit.ts';
 import type { WclParse } from '../server/wcl/types.ts';
 import { isPlayer, type WclCombatantInfo, type WclFight, type WclFightsResponse } from '../server/wcl/types.ts';
 import type { WclReader } from '../server/wcl/reader.ts';
@@ -24,7 +25,7 @@ import type { HealerFightData } from '../server/analysis/healer/data.ts';
 import { tankSpecs } from '../server/specs/tanks.ts';
 import { tankSimSpecs } from '../server/specs/tank-sim.ts';
 import { foldTickedChannels, hitChance, manaTicksAsBuffs, petFamily, raidTotems, resourceAt } from '../server/analysis/collect.ts';
-import { hunterAplFile, hunterPet, hunterPlaystyle, hunterSurvival, hunterWhatIfs, weaveDamage } from '../server/specs/hunter.ts';
+import { hunterAplFile, hunterBeastMastery, hunterPet, hunterPlaystyle, hunterSurvival, hunterWhatIfs, missedWeaves, weaveDamage } from '../server/specs/hunter.ts';
 import { simRatesByName } from '../server/sim/luck.ts';
 import { mageAplFile, mageArmor, mageArcane } from '../server/specs/mage.ts';
 import { parseArmoryPage, simRace } from '../server/armory/race.ts';
@@ -312,27 +313,43 @@ test("a hunter's playstyle comes from its casts: melee attacks and how many Auto
   assert.equal(hunterPlaystyle(hunterRaw(60, { 'Raptor Strike': 9, 'Auto Shot': 18 })), 'weave');
   assert.equal(hunterAplFile(hunterRaw(60, { 'Auto Shot': 20, 'Summon Hawk': 3 })), 'hunter-turret-hawk.apl.json');
   assert.equal(hunterAplFile(hunterRaw(60, { 'Auto Shot': 20 })), 'hunter-turret.apl.json');
-  // A weaver is simmed as a turret; a melee hunter keeps the melee rotation.
-  assert.equal(hunterAplFile(hunterRaw(60, { 'Raptor Strike': 9, 'Auto Shot': 18 })), 'hunter-turret.apl.json');
-  assert.equal(hunterAplFile(hunterRaw(60, { 'Raptor Strike': 9, 'Auto Shot': 18, 'Summon Hawk': 2 })), 'hunter-turret-hawk.apl.json');
+  // A weaver gets the weave (it summons hawks too if they did); a melee hunter keeps the melee rotation.
+  assert.equal(hunterAplFile(hunterRaw(60, { 'Raptor Strike': 9, 'Auto Shot': 18 })), 'hunter-weave.apl.json');
+  assert.equal(hunterAplFile(hunterRaw(60, { 'Raptor Strike': 9, 'Auto Shot': 18, 'Summon Hawk': 2 })), 'hunter-weave.apl.json');
   assert.equal(hunterAplFile(hunterRaw(38, { 'Raptor Strike': 6, 'Mongoose Bite': 5, 'Strider Kick': 5, 'Auto Shot': 1 })), 'hunter-melee.apl.json');
 });
 
-test("a weaver's melee damage from the log, and the full weave as a what-if once it's a real share", () => {
-  const out = (o: Record<string, number>, pet: Record<string, number> = {}) => [
-    ...Object.entries(o).map(([name, total]) => ({ name, total })),
-    ...Object.entries(pet).map(([name, total]) => ({ name, total, pet: true })),
+test("a weaver weaves as often as in the log, with every window and no weaving as what-ifs", () => {
+  // name: [total damage, landed, avoided]
+  const out = (o: Record<string, [number, number, number]>, pet: Record<string, number> = {}) => [
+    ...Object.entries(o).map(([name, [total, landed, avoided]]) => ({ name, total, landed, avoided })),
+    ...Object.entries(pet).map(([name, total]) => ({ name, total, landed: 40, avoided: 0, pet: true })),
   ];
-  const weaver = { ...hunterRaw(100, { 'Raptor Strike': 9, 'Auto Shot': 30 }), outcomes: out({ 'Auto Shot': 50000, 'Aimed Shot': 30000, Melee: 6000, 'Raptor Strike': 4000 }, { 'Cat: Melee': 20000 }) } as unknown as PlayerFightRaw;
+  const weaver = {
+    ...hunterRaw(100, { 'Raptor Strike': 9, 'Auto Shot': 30 }),
+    outcomes: out({ 'Auto Shot': [50000, 29, 1], 'Aimed Shot': [30000, 10, 0], Melee: [6000, 2, 1], 'Raptor Strike': [4000, 8, 1] }, { 'Cat: Melee': 20000 }),
+  } as unknown as PlayerFightRaw;
   // The pet's Melee doesn't count: 10,000 of the player's 90,000.
   const w = weaveDamage(weaver);
   assert.equal(w.dps, 100);
   assert.equal(w.pct.toFixed(1), '11.1');
-  assert.deepEqual(hunterWhatIfs(weaver).map((x) => [x.key, x.setup({ aplFile: 'hunter-turret.apl.json' } as SimPlayerSetup).aplFile]), [['weave', 'hunter-weave.apl.json']]);
-  // A couple of Raptor Strikes is no weave, and a turret gets no what-if.
-  const light = { ...weaver, outcomes: out({ 'Auto Shot': 90000, 'Raptor Strike': 1000 }) } as unknown as PlayerFightRaw;
-  assert.deepEqual(hunterWhatIfs(light), []);
-  assert.deepEqual(hunterWhatIfs({ ...weaver, fight: hunterRaw(100, { 'Auto Shot': 30 }).fight } as PlayerFightRaw), []);
+  // 12 swings (white or Raptor Strike, misses too) after 30 Auto Shots: 60% of the windows let go by.
+  assert.equal(missedWeaves(weaver), 0.6);
+  const opts = hunterBeastMastery.sim.specOptions(weaver, '') as { options: { classOptions: { missedWeaves?: number } } };
+  assert.equal(opts.options.classOptions.missedWeaves, 0.6);
+  const base = { aplFile: 'hunter-weave.apl.json', specOptions: opts } as unknown as SimPlayerSetup;
+  const whatIfs = hunterWhatIfs(weaver).map((x) => [x.key, x.setup(base)] as const);
+  assert.deepEqual(whatIfs.map(([k, s]) => [k, s.aplFile, (s.specOptions as typeof opts).options.classOptions.missedWeaves]), [
+    ['weave', 'hunter-weave.apl.json', 0],
+    ['turret', 'hunter-turret.apl.json', 0.6],
+  ]);
+  // A weaver who swung after nearly every Auto Shot gets only the no-weaving what-if; a turret none, and no missedWeaves.
+  const full = { ...weaver, outcomes: out({ 'Auto Shot': [50000, 30, 0], Melee: [6000, 20, 1], 'Raptor Strike': [4000, 8, 0] }) } as unknown as PlayerFightRaw;
+  assert.equal(missedWeaves(full), 0.03);
+  assert.deepEqual(hunterWhatIfs(full).map((x) => x.key), ['turret']);
+  const turret = { ...weaver, fight: hunterRaw(100, { 'Auto Shot': 30 }).fight } as PlayerFightRaw;
+  assert.deepEqual(hunterWhatIfs(turret), []);
+  assert.equal((hunterBeastMastery.sim.specOptions(turret, '') as typeof opts).options.classOptions.missedWeaves, undefined);
 });
 
 test("the hunter APLs cast the log's spell ids and have the toggles aplVariables sets", () => {
@@ -985,4 +1002,126 @@ test('long kills get fewer sim iterations, for the same noise', async () => {
   assert.equal(iterationsFor(300, 2500), 2500);
   assert.equal(iterationsFor(800, 2500), 938);
   assert.equal(iterationsFor(10_000, 2500), 250);
+});
+
+test('auras that share a slot count as one: Faerie Fire or Curse of Recklessness, Leader of the Pack or Moonkin Aura', () => {
+  assert.equal(coveredLength([[0, 10], [5, 20], [30, 40], [32, 35]]), 30);
+  assert.equal(coveredLength([]), 0);
+
+  // A kill of 100 s: Faerie Fire up 0-35 s, Curse of Recklessness 30-60 s. Neither is up 40% alone; the slot is.
+  const ff = { id: 9907, name: 'Faerie Fire', uptimePct: 35, uses: 1, bands: [[0, 35]] as [number, number][] };
+  const cor = { id: 11717, name: 'Curse of Recklessness', uptimePct: 30, uses: 1, bands: [[30, 60]] as [number, number][] };
+  const slot = slotAuras([ff, cor], DEBUFF_SLOTS, 100);
+  assert.deepEqual(slot.map((d) => [d.name, d.uptimePct]), [['Faerie Fire', 60]]);
+  const env = buildEnvironment([], [ff, cor], { durationSec: 100 });
+  assert.equal(env.debuffs.faerieFire, true);
+  assert.equal(env.debuffs.curseOfRecklessness, undefined);
+  assert.equal(buildEnvironment([], [ff], { durationSec: 100 }).debuffs.faerieFire, undefined);
+  // The slot goes to the sim as its longest member, so each member must be a sim setting of its own.
+  const alone = (name: string) => [{ id: 0, name, uptimePct: 100, uses: 1, bands: [[0, 100]] as [number, number][] }];
+  for (const name of DEBUFF_SLOTS.flatMap((s) => s.members)) assert.ok(buildEnvironment([], alone(name), { durationSec: 100 }).detected.length, name);
+  for (const name of BUFF_SLOTS.flatMap((s) => s.members)) assert.ok(buildEnvironment(alone(name), [], { durationSec: 100 }).detected.length, name);
+  // Demoralizing Shout 0-40 s and Vindication 30-90 s: Vindication is up longest and stands for the slot.
+  const demo = buildEnvironment([], [
+    { id: 11556, name: 'Demoralizing Shout', uptimePct: 40, uses: 1, bands: [[0, 40]] },
+    { id: 440667, name: 'Vindication', uptimePct: 60, uses: 1, bands: [[30, 90]] },
+  ], { durationSec: 100 });
+  assert.deepEqual([demo.debuffs.vindication, demo.debuffs.demoralizingShout], [true, undefined]);
+
+  // The raid page: one row, by the time either was up.
+  const kill = { id: 1, start_time: 0, end_time: 100_000 } as WclFight;
+  const aura = (guid: number, name: string, bands: [number, number][]) => ({
+    guid, name, totalUptime: bands.reduce((s, [a, b]) => s + b - a, 0), bands: bands.map(([startTime, endTime]) => ({ startTime, endTime })),
+  });
+  const debuffTable = {
+    totalTime: 100_000,
+    auras: [
+      aura(9907, 'Faerie Fire', [[0, 35_000]]),
+      aura(11717, 'Curse of Recklessness', [[30_000, 60_000]]),
+      aura(11556, 'Demoralizing Shout', [[0, 50_000]]),
+      aura(9898, 'Demoralizing Roar', [[40_000, 90_000]]),
+      aura(11581, 'Thunder Clap', [[0, 80_000]]),
+      aura(15258, 'Shadow Vulnerability', [[0, 100_000]]),
+      aura(12579, "Winter's Chill", [[0, 100_000]]),
+    ],
+  };
+  const rows = raidDebuffs([kill], new Map([[1, debuffTable]]), []);
+  const up = (name: string) => rows.find((r) => r.name === name)?.uptime[1];
+  assert.equal(up('Faerie Fire or Curse of Recklessness'), 60);
+  assert.equal(rows.find((r) => r.name === 'Faerie Fire or Curse of Recklessness')?.by, 'Druid or Warlock');
+  assert.equal(up('Demoralizing Shout or Roar'), 90);
+  assert.equal(up('Thunder Clap'), 80);
+  // Only their own caster's damage in WoW Forever: not the raid's.
+  for (const personal of ['Faerie Fire', 'Curse of Recklessness', 'Shadow Weaving', 'Improved Shadow Bolt', "Winter's Chill", 'Improved Scorch']) assert.equal(up(personal), undefined, personal);
+  assert.ok(debuffsFor('Warrior-Fury').includes('Faerie Fire or Curse of Recklessness'));
+  assert.ok(!debuffsFor('Warrior-Fury').includes('Thunder Clap'));
+  assert.deepEqual(debuffsFor('Warlock-Affliction'), ['Curse of the Elements', 'Judgement of the Crusader']);
+
+  // Raid crit: Leader of the Pack 0-30 s and Moonkin Aura 25-60 s, for a caster and a physical player alike.
+  const lotp = { id: 24932, name: 'Leader of the Pack', uptimePct: 30, uses: 1, bands: [[0, 30]] as [number, number][] };
+  const mk = { id: 24907, name: 'Moonkin Aura', uptimePct: 35, uses: 1, bands: [[25, 60]] as [number, number][] };
+  const crit = buildEnvironment([lotp, mk], [], { durationSec: 100 });
+  assert.equal(crit.raidBuffs.moonkinAura, true);
+  assert.equal(crit.raidBuffs.leaderOfThePack, undefined);
+  const buffTable = { totalTime: 100_000, auras: [aura(24932, 'Leader of the Pack', [[0, 30_000]]), aura(24907, 'Moonkin Aura', [[25_000, 60_000]])] } as never;
+  for (const icon of ['Mage-Fire', 'Rogue-Combat']) {
+    const row = playerRaidBuffs(icon, buffTable, []).find((r) => r.name === 'Leader of the Pack or Moonkin Aura');
+    assert.equal(row?.uptime, 60, icon);
+  }
+});
+
+test("one player's whole-log events come in one request, for the long buffs and the flask search", async () => {
+  const { longBuffEvents } = await import('../server/analysis/longBuffs.ts');
+  const { pullsOf } = await import('../server/analysis/flasks.ts');
+  const requests: string[] = [];
+  const events = [
+    { timestamp: 50, type: 'applybuff', sourceID: 2, targetID: 1, ability: { guid: 10157, name: 'Arcane Intellect' } },
+    { timestamp: 100, type: 'combatantinfo', sourceID: 1, auras: [] },
+    { timestamp: 120, type: 'resourcechange', sourceID: 3, targetID: 1, ability: { guid: 25894, name: 'Greater Blessing of Wisdom' } },
+    { timestamp: 900, type: 'removebuff', sourceID: 2, targetID: 1, ability: { guid: 10157, name: 'Arcane Intellect' } },
+  ];
+  const client = {
+    events: async (view: string, _report: string, _start: number, _end: number, params: Record<string, string | number>) => {
+      requests.push(`${view} ${params.filter}`);
+      return events as never;
+    },
+  };
+  const fights = {
+    fights: [{ id: 1, boss: 1, start_time: 100, end_time: 1000 }],
+    friendlies: [{ id: 1, name: 'Tinky', fights: [{ id: 1 }] }],
+  } as never;
+  const long = await longBuffEvents(client, 'r', fights, 'Tinky');
+  assert.deepEqual(long.map((e) => e.type), ['applybuff', 'removebuff']);
+  const pulls = await pullsOf(client, 'r', fights, 1, 'Tinky');
+  assert.ok(pulls.pulls[0].info);
+  // Both asked the same thing, so the client's cache sends it once: one summary request over the whole log.
+  assert.equal(new Set(requests).size, 1);
+  assert.match(requests[0], /^summary \(target\.name="Tinky" and type in \("applybuff".*\) or \(type="combatantinfo" and source\.name="Tinky"\)$/);
+  // Everyone's long buffs (the raid pages) stay one buffs-view request.
+  await longBuffEvents(client, 'r', fights);
+  assert.match(requests.at(-1)!, /^buffs ability\.id in /);
+});
+
+test("the player's own death: when, whether a resurrection brought them back, and a hunter's Feign Death left out", async () => {
+  const { ownDeathOf, deadSec } = await import('../shared/death.ts');
+  // Kimjong Jonas on Khalith: died 110.1 s into a 196 s kill, no casts after.
+  const died = ownDeathOf([937_136], [900_000, 937_000], 827_026, 1_023_166);
+  assert.deepEqual(died, { atSec: 110.1 });
+  assert.equal(Math.round(deadSec(died!, 196.1)), 86);
+  // A battle resurrection: casting again 40 s later.
+  const back = ownDeathOf([110_000], [100_000, 110_500, 150_000, 151_000], 0, 200_000);
+  assert.deepEqual(back, { atSec: 110, backAtSec: 150 });
+  assert.equal(deadSec(back!, 200), 40);
+  // A hunter shooting again 2 s after a logged "death" had feigned it; the real death later counts.
+  assert.deepEqual(ownDeathOf([50_000, 120_000], [52_000, 60_000], 0, 200_000, { feignDeath: true }), { atSec: 120 });
+  // A Holy priest healing on as a spirit: dead at the second death, 15 s later, not back after the first.
+  const spirit = { spiritOfRedemption: true };
+  assert.deepEqual(ownDeathOf([740_000, 755_000], [741_500, 750_000], 0, 800_000, spirit), { atSec: 755 });
+  // The kill ended before the spirit's death was logged: its casts aren't a return; a resurrection later is.
+  assert.deepEqual(ownDeathOf([740_000], [741_500], 0, 750_000, spirit), { atSec: 740 });
+  assert.deepEqual(ownDeathOf([100_000], [105_000, 160_000], 0, 200_000, spirit), { atSec: 100, backAtSec: 160 });
+  // Not for other classes, and no death outside the kill.
+  assert.deepEqual(ownDeathOf([740_000, 755_000], [], 0, 800_000), { atSec: 740 });
+  assert.deepEqual(ownDeathOf([50_000], [52_000], 0, 200_000), { atSec: 50, backAtSec: 52 });
+  assert.equal(ownDeathOf([250_000], [], 0, 200_000), undefined);
 });

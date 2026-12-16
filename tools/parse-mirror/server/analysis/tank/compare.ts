@@ -9,6 +9,7 @@ import { FightModel } from '../healer/model.ts';
 import { median } from '../stats.ts';
 import { fetchTankFight } from './data.ts';
 import { bossMeleeOf, tankMetrics, tankSpecIn } from './metrics.ts';
+import { ownDeath } from '../healer/metrics.ts';
 import { findTankPeers } from './peers.ts';
 
 const MIN_PEERS = 3;
@@ -388,6 +389,7 @@ export async function analyzeTank(client: WclReader, report: string, fightId: nu
     findings: tankFindings(you, judgedPeers, spec),
     ...(verdict ? { openerVerdict: verdict } : {}),
     raidTanks,
+    ...ownDeath(model, source),
     warnings,
   };
   return {

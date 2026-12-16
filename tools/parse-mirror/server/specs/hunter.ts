@@ -33,14 +33,31 @@ export function hunterPlaystyle(raw: Pick<PlayerFightRaw, 'fight'>): HunterPlays
 const turretApl = (raw: Pick<PlayerFightRaw, 'fight'>) => (raw.fight.casts.some((c) => c.name === 'Summon Hawk') ? 'hunter-turret-hawk.apl.json' : 'hunter-turret.apl.json');
 
 /**
- * The sim's rotation for the playstyle. A weaver is simmed as a turret (with hawks first if they summoned them): the
- * sim's weave puts a melee swing between every Auto Shot, which needs a boss that stands still and the room to stand
- * by it, and the top hunters weave far less than that (a fifth to a third of the sim's swings). The weave gets its own
- * what-if (hunterWhatIfs). A melee hunter keeps the melee rotation.
+ * The sim's rotation for the playstyle: the turret (with hawks first if they summoned them), the weave or the melee
+ * rotation. A weaver weaves as often as they did in the log (missedWeaves).
  */
 export function hunterAplFile(raw: Pick<PlayerFightRaw, 'fight'>): string {
-  return hunterPlaystyle(raw) === 'melee' ? 'hunter-melee.apl.json' : turretApl(raw);
+  const style = hunterPlaystyle(raw);
+  return style === 'melee' ? 'hunter-melee.apl.json' : style === 'weave' ? 'hunter-weave.apl.json' : turretApl(raw);
 }
+
+/**
+ * The share of weave windows a weaver let go by, as the sim's missed_weaves takes it: each Auto Shot opens a window,
+ * and a window taken is one melee swing (a white swing, or the Raptor Strike that takes its place). The top hunters
+ * take a fifth to a third of them: a boss that moves, or no room by it, closes the rest. Two decimals.
+ */
+export function missedWeaves(raw: Pick<PlayerFightRaw, 'fight' | 'outcomes'>): number {
+  const shots = raw.fight.casts.find((c) => c.name === 'Auto Shot')?.casts ?? 0;
+  if (!shots) return 0;
+  const swings = raw.outcomes.filter((o) => !o.pet && (o.name === 'Melee' || o.name === 'Raptor Strike')).reduce((s, o) => s + o.landed + o.avoided, 0);
+  return Math.round((1 - Math.min(1, swings / shots)) * 100) / 100;
+}
+
+/** The hunter's spec options with missed_weaves set. */
+const withMissedWeaves = (specOptions: unknown, missed: number) => {
+  const o = specOptions as { options: { classOptions: Record<string, unknown> } };
+  return { ...o, options: { ...o.options, classOptions: { ...o.options.classOptions, missedWeaves: missed } } };
+};
 
 /** A hunter's melee attacks in the damage table: white swings, the melee specials and Windfury on them. */
 const WEAVE_DAMAGE = new Set(['Melee', ...MELEE_ATTACKS, 'Windfury Attack']);
@@ -53,19 +70,31 @@ export function weaveDamage(raw: Pick<PlayerFightRaw, 'fight' | 'outcomes'>) {
   return { dps: melee / Math.max(raw.fight.durationSec, 1), pct: total ? (melee / total) * 100 : 0 };
 }
 
-/** A weaver's melee share from which the full weave gets a what-if: a few Raptor Strikes while the boss stood on them is not weaving. */
-const WEAVE_WHAT_IF_PCT = 3;
+/** A weaver who let this share of the windows go by or more gets the full weave as a what-if. */
+const WEAVE_WHAT_IF_MISSED = 0.1;
 
-/** The full melee weave as a what-if, for a hunter whose melee attacks did a share of their damage. */
+/** For a weaver: every weave window taken, and no weaving at all (the turret), as what-ifs. */
 export function hunterWhatIfs(raw: PlayerFightRaw) {
+  if (hunterPlaystyle(raw) !== 'weave') return [];
   const weave = weaveDamage(raw);
-  if (hunterPlaystyle(raw) !== 'weave' || weave.pct < WEAVE_WHAT_IF_PCT) return [];
+  const missed = missedWeaves(raw);
+  const taken = `${Math.round((1 - missed) * 100)}%`;
   return [
+    ...(missed >= WEAVE_WHAT_IF_MISSED
+      ? [
+          {
+            key: 'weave',
+            label: 'Full melee weave',
+            description: `A melee swing after every Auto Shot, which takes a boss that stands still and room by it. You swung after ${taken} of your Auto Shots, and your sim weaves as often; your melee attacks did ${Math.round(weave.dps)} DPS in the log (${weave.pct.toFixed(1)}% of your damage).`,
+            setup: (s: SimPlayerSetup) => ({ ...s, specOptions: withMissedWeaves(s.specOptions, 0) }),
+          },
+        ]
+      : []),
     {
-      key: 'weave',
-      label: 'Full melee weave',
-      description: `Your setup with the sim's weave: a melee swing between every Auto Shot, which takes a boss that stands still and room by it. Your melee attacks did ${Math.round(weave.dps)} DPS in the log (${weave.pct.toFixed(1)}% of your damage); your sim is the turret.`,
-      setup: (s: SimPlayerSetup) => ({ ...s, aplFile: 'hunter-weave.apl.json' }),
+      key: 'turret',
+      label: 'No weaving',
+      description: `Your setup shooting from range only, without walking in for melee swings. You swung after ${taken} of your Auto Shots.`,
+      setup: (s: SimPlayerSetup) => ({ ...s, aplFile: turretApl(raw) }),
     },
   ];
 }
@@ -134,7 +163,15 @@ const hunterSim: SpecConfig['sim'] = {
   specField: 'hunter',
   // Logs show neither ammo nor quiver: the sim's builds' Thorium Headed Arrow and Ancient Sinew Wrapped Lamina.
   specOptions: (raw: PlayerFightRaw) => ({
-    options: { classOptions: { quiverBonus: 'AncientSinewWrappedLamina', ammo: 'ThoriumHeadedArrow', ...hunterPet(raw) } },
+    options: {
+      classOptions: {
+        quiverBonus: 'AncientSinewWrappedLamina',
+        ammo: 'ThoriumHeadedArrow',
+        ...hunterPet(raw),
+        // A weaver weaves as often as in the log.
+        ...(hunterPlaystyle(raw) === 'weave' ? { missedWeaves: missedWeaves(raw) } : {}),
+      },
+    },
   }),
   aplFile: hunterAplFile,
   whatIfs: hunterWhatIfs,
@@ -153,7 +190,7 @@ const hunterSim: SpecConfig['sim'] = {
   // The rotation keeps its own Hunter's Mark up.
   selfProvided: ["Hunter's Mark"],
   notes: [
-    'Talents come from the log; the rotation is WoWSims Forever’s turret at range (with hawks first if you summoned them), or its melee rotation if you stayed in melee. Weaving is simmed as the turret: the sim’s weave swings between every Auto Shot, more than a boss usually allows, so a weaver who melees often gets a full-weave what-if instead, with their own melee DPS from the log.',
+    'Talents come from the log; the rotation is WoWSims Forever’s turret at range (with hawks first if you summoned them), its weave if you walked in for melee swings between Auto Shots, or its melee rotation if you stayed in melee. A weaver weaves as often as in the log: the share of Auto Shots followed by a melee swing (or Raptor Strike). Weavers get what-ifs for a swing after every Auto Shot and for no weaving at all.',
     'Aimed Shot, Arcane Shot, Multi-Shot, Sniper Shot and Summon Hawk are used only if you used them. Rapid Fire and Bestial Wrath go when you first used them.',
     'Logs don’t show ammo or quiver: Thorium Headed Arrow and Ancient Sinew Wrapped Lamina are assumed, as in the sim’s builds. Your pet’s family comes from its abilities, and its uptime from how long it was attacking in the log.',
   ],

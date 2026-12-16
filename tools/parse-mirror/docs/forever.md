@@ -109,7 +109,8 @@ an unknown field can be seen.
   the night. `longBuffs.ts` reads their events over the whole log: on at the pull when the next event removes them,
   when the last one before left them on, or when the last one removed them and nothing follows; off when an apply
   follows a removal, or when the log never shows them on the player. One request per player (the analysis, the raid
-  page) or per report (the guild page). It can't tell a raid that really stopped rebuffing after the last death.
+  page; `playerLogEvents`, which also brings the player's combatant info at each pull for the flask search) or per
+  report (the guild page). It can't tell a raid that really stopped rebuffing after the last death.
   On top of that, `assumedClassBuffs` takes them as up all fight whenever a class that brings them is in the kill
   (mage, priest, druid; one blessing per paladin in `blessingOrder`: Kings, then Might or Wisdom by role, Kings, Wisdom, Might for a hunter and Kings, Might, Wisdom for Enhancement, Retribution and Feral; Forever has no Salvation), as the log
   still loses some. The raid and guild pages mark these "assumed".
@@ -207,10 +208,15 @@ an unknown field can be seen.
   (weave) and `melee`, extracted as `hunter-*.apl.json`. The sim's UI picks the rotation and sets its "Use
   ..." variables in `simpleRotation` (`spec.ts`); `hunter.ts` does the same from the log: under 3 melee attacks
   (Raptor Strike, Mongoose Bite, Strider Kick) a minute is turret, otherwise weave with at least 8 Auto Shots a
-  minute and melee without. A weaver is simmed with the turret rotation: the sim's weave is all or nothing (a swing
-  between every Auto Shot), and the top Survival hunters on Ancient of Decay swung a third as often (24 vs 81 white
-  melee DPS). `whatIfs` (`hunterWhatIfs`) adds a "Full melee weave" what-if when their melee attacks (`weaveDamage`: Melee,
-  the melee specials and Windfury Attack, the pet's left out) did 3 % or more of their damage. The pet families are Forever's (`pet_families_auto_gen.go`); `petFamily` in `collect.ts`
+  minute and melee without. A weaver gets the weave rotation with the sim's `missed_weaves` (WoWSims 1.0.64): at each
+  Auto Shot the rotation rolls whether to walk in. `missedWeaves` takes it from the log as 1 − melee swings (white
+  swings and the Raptor Strikes that replace them, misses included) per Auto Shot. On 28 top Survival weavers on
+  six Hyjal bosses (no Beast Mastery or Marksmanship hunter weaved) they let 42-85 % of the windows go by, and the
+  sim swung 89 % as often as they did (median; it fires more Auto Shots, as it loses none walking). Execution went
+  from 114 % of their sim with the turret (middle half 109-123 %) to 96 % (94-101 %), leaving out Bandalar, where
+  every hunter is far over the sim, weave or turret. `whatIfs` (`hunterWhatIfs`) adds "Full melee weave" (`missed_weaves` 0, when they let
+  10 % or more of the windows go by) and "No weaving" (the turret); `weaveDamage` (Melee, the melee specials and
+  Windfury Attack, the pet's left out) gives the what-if's melee DPS from the log. The pet families are Forever's (`pet_families_auto_gen.go`); `petFamily` in `collect.ts`
   finds them from the family's own ability (Lightning Breath, Savage Rend ...), Bite and Claw as Cat. A pet's Faster
   Attack and Cobra Reflexes are normalized in the sim (same damage per second), so they aren't set. The sim's Auto
   Shots now count as casts (`simRatesByName`). Tried on seven dungeon logs: turret hunters were at 94-108 % of
@@ -256,7 +262,8 @@ an unknown field can be seen.
   kill counts as the sim build's sacrifice (`BUILD_SACRIFICE`: the Imp for Affliction and Shadow Brand, the Succubus
   for Fire Brand), unless the player's DoT ticks (Corruption, Bane of Agony, Wrack, Siphon Life; Immolate for fire)
   were 84-90 % of the upper quartile of their other boss fights in the report with the same flask, elixirs and food
-  at the pull (`sacrificeTickPct`; one request for the ticks and one for the combatant infos, over the whole report).
+  at the pull (`sacrificeTickPct`; one request for the ticks over the whole report; the combatant infos come with the
+  player's long buffs, see `playerLogEvents`).
   Then it counts as missing: a finding and a "With Demonic Sacrifice" what-if. On a guild raid, the warlock who
   forgot on Bandalar ticked 86.8 % (1/1.15 is 87 %), and every other kill of both warlocks 98-100 %. Assuming the
   sacrifice took Affliction's scale `k` on The Wild King from 105 to 91; Gharalis and Ancient of Decay are at 81-83. The curse choice (`curseOptions`) is the
@@ -451,3 +458,12 @@ What the fights do to the analysis (measured on two kills of each boss, December
   shows the race now, not on the log's day. Humans' +1 % crit is passive and can't be seen in the log.
 - The `debuff-uptime-windows` patch isn't ported to Forever's buff system; a debuff that's
   up at least 40 % of the fight counts as up the whole fight.
+- **Auras that share a slot** in WoW Forever don't overwrite each other and can all be up, but only the strongest
+  works; the sim puts them in one category. Faerie Fire and Curse of Recklessness (`MinorArmorReduction`),
+  Demoralizing Shout, Demoralizing Roar, Vindication, Hex of Weakness and Demoralizing Screech (`Demoralizing`; a
+  Retribution paladin's own Vindication is `selfProvided`, as the sim's paladin applies it), and Leader of the Pack and Moonkin Aura
+  (`RaidCrit`) are each one row on the raid, guild and tank pages, with the time any of them was up. The sim gets the
+  one up longest when the slot was up 40 % of the fight (`analysis/auraSlots.ts`, `slotAuras` in
+  `sim/environment.ts`).
+- **Personal debuffs:** Improved Shadow Bolt, Shadow Weaving, Improved Scorch and Winter's Chill raise only their own
+  caster's damage in WoW Forever, so the raid page doesn't list them.

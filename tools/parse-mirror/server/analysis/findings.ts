@@ -6,19 +6,21 @@ import { castLabel, type SpecConfig } from '../specs/types.ts';
 import { RACIALS } from './collect.ts';
 import { isShared } from './gaps.ts';
 import { median, mostCommon as mostCommonBy } from './stats.ts';
+import { BUFF_SLOTS, slotFor } from './auraSlots.ts';
 
 // Raid buffs a player can miss: in WoW Forever they reach the whole raid, but only when someone brings them and the
-// player stays in range.
+// player stays in range. Leader of the Pack and Moonkin Aura give the same crit, so either one will do (BUFF_SLOTS).
 const PERSONAL_RAID_BUFFS = [
-  'Leader of the Pack',
+  'Leader of the Pack or Moonkin Aura',
   'Trueshot Aura',
   'Greater Blessing of Kings',
   'Greater Blessing of Might',
   'Windfury Totem',
   'Grace of Air',
   'Strength of Earth',
-  'Moonkin Aura',
 ];
+const hasBuff = (buffs: { name: string; assumed?: boolean }[], b: string, logged = false) =>
+  buffs.some((x) => (slotFor(BUFF_SLOTS, b)?.members ?? [b]).includes(x.name) && !(logged && x.assumed));
 
 // Uptimes that come from other players (and world buffs), so a lower one is context rather than a mistake.
 const RAID_PROVIDED = [
@@ -429,7 +431,7 @@ export function buildFindings(
   }
   // Only buffs seen in the log: assumed shaman totems are a guess on both sides.
   const missingBuffs = PERSONAL_RAID_BUFFS.filter(
-    (b) => !you.buffs.some((x) => x.name === b) && most(share(top, (p) => p.buffs.some((x) => x.name === b && !x.assumed))),
+    (b) => !hasBuff(you.buffs, b) && most(share(top, (p) => hasBuff(p.buffs, b, true))),
   );
   if (missingBuffs.length) {
     findings.push({

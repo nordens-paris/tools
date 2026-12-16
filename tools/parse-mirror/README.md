@@ -49,6 +49,11 @@ casting (or GCD use for melee) and **execution**, that is how well you played yo
 The **Boss** menu next to it switches to another boss in the same raid for the same player (kills
 first, then wipes), so you can go through the bosses without pasting a new link.
 
+If you died on the kill, a red bar under the header says so on every tab: when you died, how long you were dead and
+how much of the kill that was, and when a resurrection brought you back. Your DPS counts the whole kill, so the time
+you were dead pulls it and your execution down; the sim fought all of it. The healer and tank pages show the same
+bar.
+
 **Fix first** is the three things most likely to raise your DPS: the top 10's consumables, if
 the sim measures a real gain, and then the biggest findings. The button on the right opens the tab with
 the details.
@@ -108,8 +113,8 @@ crits and misses alone typically move DPS on a kill like yours: 95 % of kills fa
 **What would change your DPS?** sims your character with one thing swapped at a time: the top 10's
 consumables, their raid buffs, rank 1's gear, and all of it together. "What changed" shows exactly what
 was swapped, so you know what to get. Consumables and raid buffs are only added; nothing you had is ever
-removed. Some specs get a what-if of their own: a hunter who weaved melee gets **Full melee weave** (with their
-melee DPS from the log), and a warlock whose Demonic Sacrifice was missing gets **With Demonic Sacrifice**. Each what-if has a ± (e.g. "+120 DPS · ±25"): the 95 % interval from
+removed. Some specs get a what-if of their own: a hunter who weaved melee gets **Full melee weave** (a swing after every
+Auto Shot) and **No weaving**, and a warlock whose Demonic Sacrifice was missing gets **With Demonic Sacrifice**. Each what-if has a ± (e.g. "+120 DPS · ±25"): the 95 % interval from
 the sim's own randomness. A what-if within its ± is grey, because it might as well be 0.
 
 ![Where the difference comes from](docs/images/08-difference.png)
@@ -190,7 +195,7 @@ With a link with only `source=` you get **your raid**:
 - **Next to your raid:** your DPS next to the raid's others of the same class (or the raid's top three
   with the same kind of damage, if you're the only one), as a difference per boss.
 - **Your raid setup:** your own uptime of the raid buffs that raise your damage (Battle Shout, Trueshot
-  Aura, Leader of the Pack, blessings…) and of the boss debuffs that raise exactly your damage. In WoW
+  Aura, Leader of the Pack or Moonkin Aura, blessings…) and of the boss debuffs that raise exactly your damage. In WoW
   Forever buffs and totems reach the whole raid, so a gap is a missing class, a late rebuff or being out of an
   aura's range: the raid's setup, not your play.
 
@@ -207,13 +212,18 @@ their healing parses.
   oil; a yellow dot that the player had elixirs but no flask. The menu switches to consumables as icons:
   everything at once, or only flask & elixirs, food, weapon oil/stone, scrolls or potions & runes.
   A red cell is something that was missing (for potions: a DPS player without), yellow elixirs without a flask.
-- **Debuffs on the boss:** uptime per kill for the debuffs the raid can bring (Sunder/Expose Armor,
-  Curse of the Elements, Faerie Fire …). They raise everyone's damage, so gaps here cost
-  the whole raid. Low on every debuff for one boss usually means the boss couldn't be attacked for part
-  of the fight.
+- **Debuffs on the boss:** uptime per kill for the debuffs the raid can bring: those that raise everyone's damage
+  (Sunder/Expose Armor, Faerie Fire or Curse of Recklessness, Curse of the Elements, the Judgements, Hunter's Mark),
+  so gaps cost the whole raid, and Thunder Clap and Demoralizing Shout, which cut the damage the tanks take. Debuffs
+  that share a slot in WoW Forever are one row with the time any of them was up: Faerie Fire and Curse of
+  Recklessness can both be up but only one works, and Demoralizing Shout, Demoralizing Roar and Hex of Weakness lower
+  the boss's attack power alike. Improved Shadow Bolt, Shadow Weaving, Improved Scorch and Winter's Chill raise only
+  their own caster's damage in WoW Forever, so they aren't listed. Low on every debuff for one boss usually means the
+  boss couldn't be attacked for part of the fight.
 - **Raid buffs:** coverage per kill for each raid buff someone in the raid can bring: the share of the
   players it helps that had it, times the share of the kill (Battle Shout and Trueshot Aura count over physical
-  DPS and tanks, Arcane Intellect over mana users, Mark of the Wild over everyone). WoW Forever's log loses the
+  DPS and tanks, Arcane Intellect over mana users, Mark of the Wild over everyone). Leader of the Pack and Moonkin
+  Aura give the whole raid the same crit, so they're one row: the time either was up. WoW Forever's log loses the
   long class buffs, so Arcane Intellect, Fortitude, Mark of the Wild and the blessings are marked **assumed**: up
   all fight when a mage, priest, druid or paladin was in the kill, one blessing per paladin (Kings, then Might or
   Wisdom by role). Shaman totems aren't in the log, so they aren't listed.
@@ -424,7 +434,7 @@ particular to each class, and what the sim assumes. Every DPS spec is ported to 
 | Druid | Feral, Balance | Feral: the sim's adaptive cat rotation: Shred (or Claw), Rake, Rip, Ferocious Bite with Predatory Discipline and Shifting Power, opening from Prowl. Faerie Fire is only kept up if you cast it, and Innervate only if you cast it on yourself. A cat's weapon skill follows level, so weapon skill from gear doesn't count in the hit check; Nature's Reach gives 2 % hit per rank. Bears have the same "Druid-Feral" icon in the log: if you were in bear form longer than in Cat Form, you get the tank page. Balance: the sim's rotation with Moonfire and Insect Swarm kept up, Starfire while Eclipse has charges and otherwise Wrath. Innervate goes where yours went in the log: on yourself, or on someone else, so you only get Dreamstate's share. The hit cap is 17 %; Nature's Reach gives 2 % per rank. |
 | Paladin | Retribution | The sim's rotation is picked from your talents: Unsealed Wrath, twisting Seal of Command and Seal of Righteousness on Echo stacks; Holy Shock with that talent; Seal of Fury in the twist if you cast it. The judgement you kept on the boss for the raid, and your aura, come from the log. Which seal and which judgement you kept up isn't compared with others' (it follows build and raid assignment). |
 | Rogue | Assassination, Combat, Subtlety | One APL from WoWSims Forever, which picks Mutilate, Hemorrhage or Sinister Strike from your talents. Poisons are found from your damage (Instant Poison VI, Deadly Poison IV) and sit next to stones and oils; the log doesn't say which hand, so with two, Instant goes on the main hand and Deadly on the off hand. Backstab, your own Expose Armor, an opener from stealth, Ambush and Vanish are only simmed if you used them; Adrenaline Rush and Blade Flurry when you used them. Weapon Expertise counts in the boss's dodge. |
-| Hunter | Beast Mastery, Marksmanship, Survival | The sim's turret at range (with Summon Hawk first if you called hawks), or its melee rotation with Raptor Strike, Mongoose Bite and Strider Kick if you stayed in melee. Weaving is simmed as the turret, because the sim's weave swings between every Auto Shot, more than most bosses allow; if your melee did 3 % or more of your damage, the **Full melee weave** what-if shows what the full weave would give, with your melee DPS from the log. Aimed Shot, Arcane Shot, Multi-Shot, Sniper Shot and Summon Hawk are only simmed if you used them; Rapid Fire and Bestial Wrath when you used them. The pet's family comes from its abilities, and how long it attacked goes into the sim. Arrows and quiver aren't in the log: Thorium Headed Arrow and Ancient Sinew Wrapped Lamina are assumed. The hit cap is 8 %; Surefooted gives 1 % per rank. |
+| Hunter | Beast Mastery, Marksmanship, Survival | The sim's turret at range (with Summon Hawk first if you called hawks), its weave if you walked in for melee swings between Auto Shots, or its melee rotation with Raptor Strike, Mongoose Bite and Strider Kick if you stayed in melee. A weaver weaves as often as in the log: the share of your Auto Shots followed by a melee swing (or Raptor Strike). Weavers get two what-ifs: **Full melee weave** (a swing after every Auto Shot) and **No weaving** (the turret). Aimed Shot, Arcane Shot, Multi-Shot, Sniper Shot and Summon Hawk are only simmed if you used them; Rapid Fire and Bestial Wrath when you used them. The pet's family comes from its abilities, and how long it attacked goes into the sim. Arrows and quiver aren't in the log: Thorium Headed Arrow and Ancient Sinew Wrapped Lamina are assumed. The hit cap is 8 %; Surefooted gives 1 % per rank. |
 
 ![A hunter with a pet](docs/images/32-hunter.png)
 

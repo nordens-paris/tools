@@ -22,14 +22,31 @@ export const LONG_BUFFS: { name: string; ids: number[] }[] = [
 const LONG_BUFF_IDS = LONG_BUFFS.flatMap((b) => b.ids);
 const groupOf = (id: number) => LONG_BUFFS.find((b) => b.ids.includes(id));
 
+const LONG_EVENT_IDS = [...LONG_BUFF_IDS, ...FLASK_BUFF_IDS, ...EVIDENCE_BUFF_IDS];
+// What Warcraft Logs' buffs view returns of an aura.
+const BUFF_EVENT_TYPES = ['applybuff', 'applybuffstack', 'refreshbuff', 'removebuff', 'removebuffstack'];
+const reportEndOf = (fights: WclFightsResponse) => Math.max(0, ...fights.fights.map((f) => f.end_time));
+
 /**
  * The report's events of the long class buffs and flasks, and of the buffs that can pass for a new flask in the
- * Stamina (stamina.ts EVIDENCE_BUFFS), the whole log: one player's (by name), or everyone's. One request.
+ * Stamina (stamina.ts EVIDENCE_BUFFS), the whole log: one player's (by name), or everyone's. One request; one
+ * player's come from playerLogEvents, so they share it with the flask search.
  */
 export async function longBuffEvents(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, name?: string) {
-  const reportEnd = Math.max(0, ...fights.fights.map((f) => f.end_time));
-  const who = name ? `target.name="${name.replace(/"/g, '\\"')}" and ` : '';
-  return client.events('buffs', report, 0, reportEnd, { filter: `${who}ability.id in (${[...LONG_BUFF_IDS, ...FLASK_BUFF_IDS, ...EVIDENCE_BUFF_IDS].join(', ')})` });
+  if (name) return (await playerLogEvents(client, report, fights, name)).filter((e) => BUFF_EVENT_TYPES.includes(e.type));
+  return client.events('buffs', report, 0, reportEndOf(fights), { filter: `ability.id in (${LONG_EVENT_IDS.join(', ')})` });
+}
+
+/**
+ * One player's events over the whole log that a DPS analysis needs, in one request: their long class buffs, flasks
+ * and flask evidence (as the buffs view returns them), and their combatant info at each pull (flasks.ts pullsOf, and a
+ * warlock's Demonic Sacrifice check). The summary view returns the same events as the buffs view did, without its
+ * `pin` field, which nothing reads.
+ */
+export function playerLogEvents(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, name: string) {
+  const who = `"${name.replace(/"/g, '\\"')}"`;
+  const buffs = `(target.name=${who} and type in (${BUFF_EVENT_TYPES.map((t) => `"${t}"`).join(', ')}) and ability.id in (${LONG_EVENT_IDS.join(', ')}))`;
+  return client.events('summary', report, 0, reportEndOf(fights), { filter: `${buffs} or (type="combatantinfo" and source.name=${who})` });
 }
 
 /**

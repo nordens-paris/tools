@@ -152,8 +152,11 @@ need to change.
      that brings them is in the kill, one blessing per paladin in `blessingOrder`; such rows are `assumed`.
    - *Potions and runes:* from the event request's casts, plus potions drunk before the pull: their buff is in the
      pull's combatant info, and `potionsUsed` counts it as "(pre-pull)" unless the cast is logged in the first 3 s.
-   - *Debuffs:* uptime per kill from the debuff table; Improved Shadow Bolt and Shadow Weaving are
-     both called "Shadow Vulnerability" and are therefore matched by spell ID. Sunder and Expose Armor are one row.
+   - *Debuffs:* uptime per kill from the debuff table, for the debuffs that raise the raid's damage plus Thunder
+     Clap and Demoralizing Shout. Sunder and Expose Armor are one row, and so is each slot of `auraSlots.ts`
+     (Faerie Fire or Curse of Recklessness, Demoralizing Shout or Roar): the time any of them was up, from the
+     bands. Improved Shadow Bolt, Shadow Weaving, Improved Scorch and Winter's Chill only raise their own caster's
+     damage in WoW Forever and aren't listed. Leader of the Pack and Moonkin Aura are one raid buff row the same way.
    - *Gear:* enchants on the slots everyone can enchant, and hit for the supported specs with
      the talents from the log (WoW Forever has no sockets or gems).
    - *Flask:* "full" (a flask), "half" (elixirs but no flask) or "none". Forever lets a flask and elixirs stack, so
@@ -335,7 +338,9 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   know (world buffs like Rallying Cry...) are added as stats weighted by uptime. Trinkets' on-use buffs
   aren't: WoWSims
   sims the trinket itself from the gear. A boss debuff up at least 40 % of the fight counts as up the whole fight
-  (the time-window patch isn't ported to Forever yet).
+  (the time-window patch isn't ported to Forever yet). Auras that share a slot (`analysis/auraSlots.ts`: Faerie
+  Fire or Curse of Recklessness, Demoralizing Shout or Roar, Leader of the Pack or Moonkin Aura) count by the time
+  any of them was up, as the one up longest (`slotAuras`).
 - **`scenarios.ts`** runs what-ifs and execution:
   - *Your setup* (your own), *consumes* (the group's most used, swapped in per category),
     *raid buffs* (what most of the group had; nothing you had is ever
@@ -388,6 +393,11 @@ without sims (`tests/dpsGap.test.ts`).
   tab opens, and is remembered per analysis.
 - `components/healer/` is the healer page (Overview, Mana, Spells, Overheal, Response, Deaths, Peers)
   and the healer parts of the raid pages. `/api/analyze` answers with `kind: 'healer'` for healers.
+- `DeathBanner.tsx` marks the player's own death under the header of all three pages, on every tab, and as a pill in
+  the header. `shared/death.ts` (`ownDeathOf`) finds it: the first death on the kill and the first cast after it (a
+  resurrection). A hunter who acts again within 10 s had feigned it, and a priest's second death within 16 s is the
+  end of Spirit of Redemption, the real one. DPS analyses carry it as `diedAtSec`/`backAtSec` on the fight
+  (`collect.ts`), healer and tank analyses as `died` (`ownDeath` in `healer/metrics.ts`).
 
 ## The API
 
