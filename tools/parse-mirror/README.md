@@ -455,13 +455,17 @@ everyone alike doesn't count against you.
 
 ### Good to know
 
-- The comparison is fairest on single-target bosses. Bosses with adds or pauses
-  can't be simmed fairly.
+- Bosses with adds: every sim fights the adds its player hit, each from their first hit on it to its death, and
+  switches to its AoE spells (Blizzard, Multi-Shot, Whirlwind...) while three or more targets are up. The sims of
+  Arcane and Fire mages, rogues, Shadow priests, Feral druids and Retribution paladins have no AoE and stay on the
+  boss, Affliction warlocks' fight the boss alone (their rotation loses damage on short-lived adds), and the page says
+  so. Pauses, when the boss can't be hit, aren't simmed.
 - Totems and self-buffs (Demon Armor, Shadowform, Mage Armor) aren't in the logs and are therefore assumed, and so
   are the long class buffs and Demonic Sacrifice, which WoW Forever's log loses. What the sim got is under "How the
   sim was set up" at the bottom of the Sim tab.
-- Warcraft Logs ranks adds' damage on some bosses, and so does Parse Mirror; the sim has one target, so a boss with
-  adds to DoT or cleave (the Bandalar council) reads high against the sim for everyone.
+- Warcraft Logs ranks adds' damage on some bosses, and so does Parse Mirror. The Rotation tab compares your damage on
+  adds with the top 10's, and the spells that did it; when they did clearly more, a finding names their AoE spells
+  against yours ("Blizzard on the adds").
 - The interface is in English, because game and spell names are English in the logs.
 
 ---

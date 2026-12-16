@@ -77,7 +77,8 @@ const mageBase = {
     'Frostfire Bolt',
     'Scorch',
   ],
-  channels: { Evocation: 8 },
+  // Blizzard logs one cast for the whole channel, like Evocation.
+  channels: { Evocation: 8, Blizzard: 8 },
   tickedChannels: { 'Arcane Missiles': 5 },
   gcdSec: 1.5,
   castLabels: { 'Restore Mana': 'Mana Potion', 'Replenish Mana': 'Mana Gem' },

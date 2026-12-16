@@ -1,5 +1,6 @@
 // Gathers everything we need about one player in one fight from Warcraft Logs.
 import { ownDeathOf } from '../../shared/death.ts';
+import { addsOf, type SimAdd } from './adds.ts';
 import type { AbilityCasts, AuraUptime, CooldownUse, GearItem, PetSummary, PlayerFight } from '../../shared/types.ts';
 import { FLASK_BUFF_IDS, PET_SCROLL_IDS, detectConsumes, tempEnchantName, type DetectedConsumes } from '../data/consumes.ts';
 import { enchantInfo, enchantLabel, enchantable, fixedSpellName, gemInfo, itemInfo, spellName } from '../data/db.ts';
@@ -95,6 +96,8 @@ export interface PlayerFightRaw {
   resourceAtPull?: number;
   /** Mana a boss mechanic paid for (FREE_MANA_DEBUFFS): the sim gets it as MP5. */
   freeMana?: { name: string; uptimePct: number; mana: number; mp5: number; hastePct: number };
+  /** The adds the player hit, as their sims fight them (adds.ts). Older stored analyses have none. */
+  adds?: SimAdd[];
 }
 
 export interface AbilityOutcome {
@@ -514,6 +517,8 @@ function fightEventsFilter(name: string, shamans: WclActor[]) {
     'type="combatantinfo"',
     `(source.name=${quoted(name)} and type in ("cast", "begincast"))`,
     `(target.name=${quoted(name)} and type="death")`,
+    // Adds' deaths, for the adds the sim fights (adds.ts).
+    '(target.disposition="enemy" and type="death")',
     `(target.name=${quoted(name)} and type in ("applydebuff", "applydebuffstack", "removedebuff") and ability.id in (${Object.keys(FREE_MANA_DEBUFFS).join(', ')}))`,
     `(target.name=${quoted(name)} and type="resourcechange" and ability.id in (${[...WISDOM_IDS, MANA_TIDE].join(', ')}))`,
     ...(shamans.length ? [`(source.name in (${shamans.map((a) => quoted(a.name)).join(', ')}) and type="cast")`] : []),
@@ -760,6 +765,16 @@ async function collectFight(
   if (spec.petUptime && mainPet?.actor !== undefined) mainPet.uptimePct = petUptimePct(damageEvents, start, end, mainPet.actor);
   const unmodeled = damage.entries.filter((e) => spec.sim.unmodeledDamage?.includes(e.name)).reduce((sum, e) => sum + e.total, 0);
   const bossDamage = damageEvents.filter((e) => e.type === 'damage' && bosses.has(e.targetID!)).reduce((sum, e) => sum + Number(e.amount ?? 0) + Number(e.absorbed ?? 0), 0);
+  const adds = addsOf({
+    damageEvents,
+    deaths: logEvents.filter((e) => e.type === 'death' && e.targetIsFriendly === false),
+    bosses,
+    enemies: fights.enemies ?? [],
+    source,
+    start,
+    end,
+    totalDamage,
+  });
   // Rage from damage taken from a level 63 boss: 2.5 rage per 243.6 damage (sim/core/rage.go, rageConversion).
   const takenTotal = taken?.entries.reduce((sum, e) => sum + e.total, 0) ?? 0;
   const mainTaken = taken?.entries.slice().sort((a, b) => b.total - a.total)[0];
@@ -1010,6 +1025,7 @@ async function collectFight(
     },
     allGaps: gaps,
     bossHp,
+    ...(adds.adds.length ? { adds: adds.adds } : {}),
     ...(freeMana ? { freeMana } : {}),
     fight: {
       name: actor.name,
@@ -1029,6 +1045,7 @@ async function collectFight(
       // All damage, adds included, as Warcraft Logs ranks it, less what the sim can't model (e.g. an Infernal).
       simComparableDps: durationSec && totalDamage ? (totalDamage - unmodeled) / durationSec : 0,
       ...(durationSec && bossDamage ? { bossDps: bossDamage / durationSec } : {}),
+      ...(adds.damage ? { adds: adds.damage } : {}),
       avgItemLevel,
       talentSplit,
       talents,

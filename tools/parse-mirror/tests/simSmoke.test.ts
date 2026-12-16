@@ -43,3 +43,38 @@ test('an unknown request field is reported, not silently dropped', async () => {
   const out = raw ? JSON.parse(raw) : undefined;
   assert.match(out?.error?.message ?? '', /notAField|unknown field/i);
 });
+
+test('timed adds (wowsims-patches/timed-adds.patch) come and go at their times and take damage', async () => {
+  const sim = await loadSim();
+  const boss = request.encounter.targets[0];
+  // Two adds from 10 s to 25 s: Whirlwind hits them while they're up, and the sim's damage goes up.
+  const add = (spawn: number, dies: number) => ({
+    id: 99990,
+    name: 'Add',
+    level: boss.level,
+    mobType: boss.mobType,
+    stats: boss.stats,
+    disabledAtStart: true,
+    targetInputs: [
+      { inputType: 'Number', label: 'Spawns at', numberValue: spawn },
+      { inputType: 'Number', label: 'Dies at', numberValue: dies },
+    ],
+  });
+  const withAdds = { ...request, encounter: { ...request.encounter, targets: [boss, add(10, 25), add(10, 25)] } };
+  const run = (req: unknown) => {
+    const out = JSON.parse(sim(JSON.stringify(req))!);
+    assert.equal(out.error?.message, undefined);
+    return out.raidMetrics.parties[0].players[0];
+  };
+  const alone = run(request);
+  const player = run(withAdds);
+  const onAdds = (player.actions ?? []).reduce(
+    (s: number, a: { targets: { unitIndex?: number; damage?: number }[] }) => s + a.targets.filter((t) => (t.unitIndex ?? 0) > 0).reduce((x, t) => x + (t.damage ?? 0), 0),
+    0,
+  );
+  assert.ok(onAdds > 0, 'no damage on the adds');
+  assert.ok(player.dps.avg > alone.dps.avg, `${player.dps.avg} with adds vs ${alone.dps.avg} without`);
+  // Adds that never spawn inside the fight take nothing.
+  const late = run({ ...request, encounter: { ...request.encounter, targets: [boss, add(500, 600)] } });
+  assert.ok(Math.abs(late.dps.avg - alone.dps.avg) < 1, `${late.dps.avg} with an add after the fight vs ${alone.dps.avg}`);
+});

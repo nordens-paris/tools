@@ -9,6 +9,36 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.4 (16 December 2026) · Windows package
+
+### New
+
+- **The sims fight the adds.** Warcraft Logs ranks damage on adds, and the sim used to have the boss alone, so AoE
+  players read far over it on bosses like Bandalar. Now every sim (yours, each top player's, the what-ifs) fights the
+  adds its player hit, each from their first hit on it to its death, and switches to its AoE spells (Blizzard,
+  Multi-Shot, Whirlwind...) while three or more targets are up. A Frost mage who Arcane Exploded Bandalar's Treants
+  went from 116 % of his sim to 95 %. Rotations without AoE in WoWSims (Arcane and Fire mages, rogues, Shadow, Feral,
+  Retribution) stay on the boss, Affliction's sim keeps the boss alone (its rotation DoTs every add and loses damage),
+  and the note under the findings says which you got. A small patch of ours to WoWSims makes the adds come and go.
+- **Damage on adds is compared.** The Rotation tab shows your share of damage and your DPS on adds against the top
+  10's, Casts per minute lists the spells that did the damage on adds (Blizzard, Hellfire...), and when they did
+  clearly more on the adds a finding names their spells against yours: "Blizzard on the adds: Top players did a
+  median of 602 DPS on adds; you did 475. Their damage on the Treants came mostly from Blizzard (10 casts on average)
+  and Cone of Cold (9); yours from Arcane Explosion (44 casts)."
+
+### Fixed
+
+- **Blizzard and Volley count as casting time.** They're channels with one cast in the log, so their whole channel
+  was counted as idle: on Bandalar the top Frost mages looked idle for 80–170 s of a 3–5 minute kill, and anyone
+  casting Arcane Explosion instead looked far more active. Now they're at 8–30 s, like the rest.
+
+### Changed
+
+- **WoWSims Forever 1.0.74** as the sim: Arms warriors Slam fast ahead of Mortal Strike, Execute under it and swap to
+  Whirlwind at four or more targets (which the adds now reach), Oil of Immolation is a consumable, and items' spell damage against
+  Beasts and attack power against Giants count. The new camp structure buffs aren't in any raid log, so the sims
+  leave them out.
+
 ## v0.9.3 (16 December 2026) · Windows package
 
 ### New

@@ -83,7 +83,8 @@ therefore fails in typecheck or the smoke test, not for a visitor. The version i
 the page.
 
 The patch `request-error-text.patch` makes `raidSimJson` return the protobuf error instead of `null`, so
-an unknown field can be seen.
+an unknown field can be seen. `timed-adds.patch` adds a target AI (preset 99990, "Timed Add") that spawns and dies at
+the times in its target inputs, so a sim can fight a log's adds; see [Adds](#adds) under The raids.
 
 ## Consumables and boss mechanics
 
@@ -402,14 +403,38 @@ What the fights do to the analysis (measured on two kills of each boss, December
 
 | Boss | What's different | How it's handled |
 |---|---|---|
-| Elder Minderel | 30–45% of a player's damage on Druids of the Talon and the two Huntresses; the boss can't be hit for 60–80 s | Warcraft Logs ranks all damage, adds included, and so do DPS, Execution and the sim comparison. The sim has one target, so cleave and AoE on adds can put you over it. The gaps everyone has don't count as your idle time |
+| Elder Minderel | 30–45% of a player's damage on Druids of the Talon and the two Huntresses; the boss can't be hit for 60–80 s | Warcraft Logs ranks all damage, adds included, and so do DPS, Execution and the sim comparison. Each sim fights the adds its player hit ([Adds](#adds)). The gaps everyone has don't count as your idle time |
 | Gharalis the Abyssal | Kathris joins (a quarter of the damage); no boss damage for about 30 s | As above |
 | Kathris the Haunted, Council of Thorns, Bandalar, Elder Tangleclaw, Onyxia | Adds take 10–50% of the damage, depending on the raid's plan | As above |
-| Bandalar, Summit Guardian | Treants come in waves of up to eight; a Fury warrior's Cleave and Whirlwind hit them all, and their swings feed rage. The top 10 Furies do 130–157% of their one-target sim | Execution and the DPS gap are against the group, who had the Treants too, so the offset cancels; baseline mode shows the raw share |
+| Bandalar, Summit Guardian | Treants come in waves of up to eight; a Fury warrior's Cleave and Whirlwind hit them all, and their swings feed rage. Against a one-target sim the top 10 Furies did 130–157% | The sims fight the Treants too ([Adds](#adds)); what's left over is against the group, who had them as well |
 | Well of Sorrow | Corrupted Tears take about a tenth of the damage; Consecration and Seal of Command hit them. The top 10 Retribution Paladins do 98–123% of their sim (115–135% before Power Overwhelming's haste) | As for Bandalar |
 | Kathris, Elder Minderel, Onyxia | The boss swings at the tanks only 20–45% of the kill | The tank sim's damage taken compares per second it swung |
 | Time-Lost Battalion, the councils | Each tank holds a different boss | The tank sim uses the boss you tanked |
 | Tracker Stillwind, Elder Tangleclaw | Swing about once a second | From the log, as for every boss |
+
+### Adds
+
+Warcraft Logs ranks damage on adds, so a sim with the boss alone put AoE players far over it (Kimjong Jonas, Frost, on
+Bandalar: 116% of a one-target sim). `server/analysis/adds.ts` reads the adds from the player's own damage events:
+each add they hit (by its instance in the log) is up from their first hit on it to its death. The deaths come with the
+player's summary events request (`target.disposition="enemy" and type="death"`), so it costs no extra request. No
+death: up to the last hit plus a second, or to the end when that hit came in the last 3 s. Under 3% of the
+player's damage on adds makes no add fight; at most 40 adds go in, the most hit first. Each sim (yours, each top
+player's, the what-ifs) gets its own player's adds.
+
+The WoWSims APLs that count targets (Frost mage, warriors, hunters, Elemental and Enhancement, Balance, Destruction
+and Demonology) switch to their AoE group at three targets, the boss included; on Bandalar Kimjong's sim casts about
+eight Blizzards and puts 40% of its damage on the Treants, and his execution reads 95% instead of 116%. The rest
+(Arcane and Fire mages, rogues, Shadow, Feral, Retribution) stay on the boss, and only what hits several targets by
+itself (Consecration, Seal of Command, Whirlwind's extra targets) reaches the adds. Affliction's multi-target logic
+curses and DoTs every target, which on short-lived Treants cost its sim 25% (805 to 612 DPS, where real warlocks
+Hellfire them), so `ROTATIONS_WITHOUT_ADDS` keeps the boss alone for it. The note under the findings says which of the
+three a player got.
+
+The page compares damage on adds as share and DPS (Rotation tab, "Damage on adds"), adds the abilities that did a
+tenth of someone's damage on adds to Casts per minute, and `addFindings` (`findings.ts`) names the group's spells on
+the adds against yours when you did at least 3% of your DPS less on them. Spawns are your own first hits, so the sim
+fights the adds you engaged, not the ones you ignored: not hitting adds at all shows in the finding, not in Execution.
 
 - **Bosses:** `npx tsx --env-file=.env scripts/dev/raid-encounters.ts` shows the encounter IDs per zone and which
   ones `server/game.ts` lacks. Add each boss under its ID with `mobType`. The sim's bonuses against a creature type

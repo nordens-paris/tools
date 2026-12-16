@@ -33,7 +33,9 @@ hits them exactly). Swept on two or three bosses per spec in the first days of H
 | Arcane Mage | 117–190 | Sylvestris and Stormwraith, Onyxia |
 
 Bosses with adds (Bandalar's Treants, Well of Sorrow's Corrupted Tears, Elder Tangleclaw, Onyxia's whelps) put
-cleave and DoT specs over their one-target sim, for the whole group, so it cancels in the comparison. Arcane
+cleave and AoE specs over a one-target sim. The numbers above are from before the sims got the adds (v0.9.4): now
+each sim fights the adds its player hit, so those specs come down (Kimjong Jonas, Frost, on Bandalar: 116% → 95%);
+see [forever.md](forever.md#adds). Arcane
 regains much less mana in WoWSims than the log shows and runs dry in the sim; hunters lose Auto Shots to moving
 that the turret sim doesn't. See [forever.md](forever.md#known-gaps).
 
@@ -273,9 +275,16 @@ more, rogues the same.
 
 ## Patches in WoWSims (`wowsims-patches/`)
 
-These four were built in by `scripts/build-wowsims.mjs` on tbc-new `91f869a2c` (26 October 2026). Forever
-rewrote that code from the game files, so they're gone; only `request-error-text.patch` is left
-(see [forever.md](forever.md#the-sim)):
+Two are built into the Forever sim by `scripts/build-wowsims.mjs`:
+
+- **`request-error-text.patch`:** `raidSimJson` returns the protobuf error instead of `null`.
+- **`timed-adds.patch`:** a target AI, preset 99990 "Timed Add", that spawns and dies at the times in its target
+  inputs (spawn, death, kill share), so a sim can fight the adds a log had, each in its own window. Upstream's
+  "Dynamic Adds" AI only repeats one wave on a timer. It uses the sim's own target enabling, so the APLs' target
+  count, the AoE cap and retargeting work as for any add (see [forever.md](forever.md#adds)).
+
+These four were built in on tbc-new `91f869a2c` (26 October 2026). Forever rewrote that code from the game files, so
+they're gone (see [forever.md](forever.md#the-sim)):
 
 - **Debuffs in time windows** (`Debuffs.uptime_windows`): a boss debuff can be set to only be up
   in certain parts of the fight, with full stacks from the start of each window. Upstream, most
@@ -398,8 +407,8 @@ the usual totems up.
 ## Known limits
 
 - The sim doesn't summon Infernals.
-- Bosses with adds or downtime (Council, Illidan, Reliquary, Akama) can't be compared fairly
-  with a single-target sim.
+- Adds are simmed from the player's own hits (forever.md, Adds); a boss that can't be hit for a while isn't, and
+  rotations without AoE in WoWSims (Arcane, Fire, rogues, Shadow, Feral, Retribution) stay on the boss.
 - Real warriors spam Execute under 20 %; WoWSims' APL keeps Bloodthirst/Whirlwind above it.
 - Self-buffs (armor, Shadowform) and totems before the pull are assumed, not measured.
 - Some consumables (unknown Well Fed buffs, rare oils) aren't wired to the sim; they're shown

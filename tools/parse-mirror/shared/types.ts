@@ -144,6 +144,18 @@ export interface IdleShare {
   avoidableDps?: number;
 }
 
+/** A player's damage on a kill's adds: the share of their damage, the adds, and the abilities that did it. */
+export interface AddDamage {
+  damagePct: number;
+  dps: number;
+  /** Adds hit (each add once, by its instance in the log). */
+  count: number;
+  /** The adds' names, most damage first. */
+  names: string[];
+  /** The player's abilities by damage on adds, most first; "Pet" is all their pets' together. */
+  abilities: { name: string; damage: number }[];
+}
+
 export interface PlayerFight {
   name: string;
   server?: string;
@@ -166,6 +178,8 @@ export interface PlayerFight {
   simComparableDps: number;
   /** DPS on the boss alone, for the note on damage that went to adds. */
   bossDps?: number;
+  /** Damage on adds (everything but the boss), when the player hit any. */
+  adds?: AddDamage;
   avgItemLevel: number;
   talentSplit: [number, number, number];
   /** Talent string used for sims, and where it came from. */

@@ -430,6 +430,14 @@ export function App() {
                 <CastingTimeline analysis={a} />
                 <MetricTable title="Cast efficiency" subtitle="Casts as a share of the most casts possible on cooldown." rows={a.metrics.efficiency} top={a.top} />
                 <MetricTable title="Casts per minute" rows={a.metrics.casts} top={a.top} />
+                {a.metrics.summary.some((m) => m.key === 'addDps') && (
+                  <MetricTable
+                    title="Damage on adds"
+                    subtitle="Warcraft Logs counts damage on adds, so it's part of your parse. Your sim fought the adds you hit."
+                    rows={a.metrics.summary.filter((m) => m.key === 'addShare' || m.key === 'addDps')}
+                    top={a.top}
+                  />
+                )}
                 <MetricTable title="Uptimes" subtitle="Buffs on you, and debuffs you keep on the boss." rows={a.metrics.uptimes} top={a.top} />
               </>
             )}

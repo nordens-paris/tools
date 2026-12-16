@@ -1075,6 +1075,7 @@ export interface Consumable {
   zoneStats?: ZoneStats[];
   countsWithElixirs?: boolean;
   stun?: boolean;
+  damages?: boolean;
 }
 export interface ConsumesSpec {
   flaskId?: number;
@@ -1977,6 +1978,15 @@ export interface RaidBuffs {
   aspectOfTheWild?: boolean;
   leaderOfThePack?: boolean;
   moonkinAura?: boolean;
+  campLodestone?: boolean;
+  campSharpeningWheel?: boolean;
+  campFirstAidKit?: boolean;
+  campIncenseCandle?: boolean;
+  campFactionBanner?: boolean;
+  campEnchantedLute?: boolean;
+  campFishBowl?: boolean;
+  campManaWell?: boolean;
+  campChair?: boolean;
 }
 export interface RaidMetrics {
   dps?: DistributionMetrics;

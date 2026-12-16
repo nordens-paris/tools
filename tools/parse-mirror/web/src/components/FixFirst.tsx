@@ -45,6 +45,8 @@ export function FixFirst({ analysis, sim, onTab }: { analysis: AnalysisResult; s
     for (const f of analysis.findings.filter((x) => x.severity === sev)) {
       // Consume findings are already covered by the sim's number above.
       if (items.some((i) => i.dps && i.tab === 'Consumes') && f.area === 'Consumes') continue;
+      // A finding on the ability the sim's Play already leads with ("Blizzard on the adds") says the same thing.
+      if (play?.biggest && f.title.startsWith(`${play.biggest.row.name} `)) continue;
       items.push({ title: f.title, detail: f.detail, tab: TAB_OF_AREA[f.area] ?? 'Overview' });
     }
   }

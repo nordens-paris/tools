@@ -106,7 +106,8 @@ need to change.
    - *Other logs* and *your own sim* while there are no rankings (see [forever.md](forever.md#comparison-before-rankings)).
    Private or broken reports are skipped and replaced by the next.
 2. **`collect.ts`** fetches one player's fight: gear and stats (combatant info), buffs, debuffs on
-   the boss, casts, damage (on every target, adds included, as Warcraft Logs ranks it), consumables,
+   the boss, casts, damage (on every target, adds included, as Warcraft Logs ranks it; `adds.ts` turns the adds the
+   player hit into timed targets for the sim and sums their damage on adds by ability), consumables,
    cooldowns, active time and gaps between casts (channels like Mind Flay count), hit chance,
    expertise (melee), Power Infusion, Improved Shadow Bolt share of own hits, and the raid's totems.
    Pets, guardians and totems are combined entries in the damage table with the pet's abilities under them:
@@ -332,7 +333,10 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
 - **`request.ts`** translates a player's fight into a WoWSims `RaidSimRequest`: gear, talents,
   race, consumables, rotation (APL from `data/wowsims/`) and boss (level, armor, type from
   `game.ts`). The spec's `timedCooldowns` (e.g. Recklessness, Arcane Power) are used at
-  the time the player used them, and not at all if they didn't.
+  the time the player used them, and not at all if they didn't. The adds the player hit follow the boss as targets
+  of `wowsims-patches/timed-adds.patch` (preset 99990, "Timed Add"): each spawns and dies at its own target inputs,
+  deals no damage and gets none of the raid's debuffs. Tank sims and `ROTATIONS_WITHOUT_ADDS` (Affliction) leave them
+  out; `rotationAdds` says which rotations switch to AoE for them (their APL counts the targets).
 - **`environment.ts`** translates buffs and debuffs from the log into WoWSims' raid/party/individual
   buffs and debuffs, plus mana from others (Innervate, Mana Tide). Buffs WoWSims doesn't
   know (world buffs like Rallying Cry...) are added as stats weighted by uptime. Trinkets' on-use buffs
