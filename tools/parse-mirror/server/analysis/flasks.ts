@@ -2,6 +2,7 @@ import { FLASK_BUFF_IDS } from '../data/consumes.ts';
 import { enchantInfo, itemInfo, spellName } from '../data/db.ts';
 import { evidenceBuffs, NATURAL_FLASK_STAMINA, newFlaskByStamina, ownStatAuras } from './stamina.ts';
 import { normalizeCombatantInfo } from '../wcl/forever.ts';
+import { playerLogEvents } from './longBuffs.ts';
 import type { WclReader } from '../wcl/reader.ts';
 import type { WclCombatantInfo, WclEvent, WclFightsResponse } from '../wcl/types.ts';
 
@@ -107,8 +108,7 @@ function extraStamina(a: ReturnType<typeof statsAt>, b: ReturnType<typeof statsA
  */
 export async function pullsOf(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, source: number, name: string) {
   const theirs = fights.fights.filter((f) => f.boss && fights.friendlies.some((a) => a.id === source && a.fights.some((x) => x.id === f.id)));
-  const reportEnd = Math.max(0, ...fights.fights.map((f) => f.end_time));
-  const infos = (await client.events('summary', report, 0, reportEnd, { filter: `type="combatantinfo" and source.name="${name.replace(/"/g, '\\"')}"` })).filter(
+  const infos = (await playerLogEvents(client, report, fights, name)).filter(
     (e) => e.type === 'combatantinfo' && e.sourceID === source,
   ) as unknown as WclCombatantInfo[];
   return {

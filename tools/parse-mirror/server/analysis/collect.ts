@@ -1,4 +1,5 @@
 // Gathers everything we need about one player in one fight from Warcraft Logs.
+import { ownDeathOf } from '../../shared/death.ts';
 import type { AbilityCasts, AuraUptime, CooldownUse, GearItem, PetSummary, PlayerFight } from '../../shared/types.ts';
 import { FLASK_BUFF_IDS, PET_SCROLL_IDS, detectConsumes, tempEnchantName, type DetectedConsumes } from '../data/consumes.ts';
 import { enchantInfo, enchantLabel, enchantable, fixedSpellName, gemInfo, itemInfo, spellName } from '../data/db.ts';
@@ -679,15 +680,20 @@ async function collectFight(
     // Long class buffs over the whole log: see longBuffs.ts.
     longBuffEvents(client, report, fights, actor.name),
   ]);
-  // When the player died, if they did (the first death; a battle resurrection can bring them back).
-  const death = logEvents.find((e) => e.type === 'death' && e.targetID === source && e.timestamp >= start && e.timestamp <= end);
   const freeMana = freeManaOf(logEvents as Parameters<typeof freeManaOf>[0], source, start, end);
-  const diedAtSec = death ? Math.round((death.timestamp - start) / 100) / 10 : undefined;
   const infos = (logEvents.filter((e) => e.type === 'combatantinfo' && e.timestamp >= start && e.timestamp <= start + 1000) as unknown as (WclCombatantInfo & { sourceID: number })[]).map(
     normalizeCombatantInfo,
   );
   // The combined request also has melee swings, which the casts view leaves out.
   const castEvents = logEvents.filter((e) => e.sourceID === source && (e.type === 'cast' || e.type === 'begincast') && e.timestamp >= start && e.ability?.guid !== 1);
+  // When the player died, if they did (the first death), and when they acted again if a resurrection brought them back.
+  const death = ownDeathOf(
+    logEvents.filter((e) => e.type === 'death' && e.targetID === source).map((e) => e.timestamp),
+    castEvents.map((e) => e.timestamp),
+    start,
+    end,
+    { feignDeath: spec.className === 'Hunter', spiritOfRedemption: spec.className === 'Priest' },
+  );
   const executeHits = spec.executeSpellId ? damageEvents.filter((e) => e.ability?.guid === spec.executeSpellId) : [];
   const combatant = infos.find((i) => i.sourceID === source);
   // Casters: partial resists and which hits had Improved Shadow Bolt are only in the events.
@@ -1017,7 +1023,7 @@ async function collectFight(
       race: raceProto.replace(/^Race/, '').replace(/([a-z])([A-Z])/g, '$1 $2') + (racialCast || racialDamage || armory ? '' : ' (guess)'),
       durationSec,
       kill: fight.kill ?? false,
-      ...(diedAtSec !== undefined ? { diedAtSec } : {}),
+      ...(death ? { diedAtSec: death.atSec, ...(death.backAtSec !== undefined ? { backAtSec: death.backAtSec } : {}) } : {}),
       totalDamage,
       dps: durationSec ? totalDamage / durationSec : 0,
       // All damage, adds included, as Warcraft Logs ranks it, less what the sim can't model (e.g. an Infernal).

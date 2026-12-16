@@ -114,7 +114,8 @@ export const paladinRetribution: SpecConfig = {
       };
     },
     // The sim's rotation judges and keeps the aura up itself.
-    selfProvided: [...JUDGEMENTS.map((j) => j.debuff), ...Object.keys(AURAS)],
+    // Vindication too: the sim's paladin applies it from the talent.
+    selfProvided: [...JUDGEMENTS.map((j) => j.debuff), ...Object.keys(AURAS), 'Vindication'],
     notes: [
       'Talents come from the log; the rotation is WoWSims Forever’s Retribution APL: Holy Strike, Judgement, Consecration, Hammer of Wrath and Exorcism, twisting Seal of Command and Seal of Righteousness under Unsealed Wrath (Holy Shock’s rotation with that talent).',
       'The seal you judged for the raid (Crusader, Wisdom or Light) and your aura come from the log.',

@@ -5,6 +5,7 @@
 // (tools/database/buffmanifest/buffs.go in the sim source); auras match by spell ID first, then by name.
 import type { AuraUptime } from '../../shared/types.ts';
 import type { Debuffs, IndividualBuffs, PartyBuffs, RaidBuffs } from './proto/wowsims.ts';
+import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength, type AuraSlot } from '../analysis/auraSlots.ts';
 
 export interface SimEnvironment {
   raidBuffs: RaidBuffs & Record<string, unknown>;
@@ -153,7 +154,7 @@ const INDIVIDUAL: Rule[] = [
   { ids: [9910], names: ['Thorns'], minUptime: 50, field: 'thorns', value: true, label: 'Thorns' },
 ];
 // Boss debuffs up 40% of the fight or more count for all of it. (The TBC sim took the log's windows; that patch
-// isn't ported to the Forever sim yet.)
+// isn't ported to the Forever sim yet.) Debuffs that share a slot count as one (slotAuras).
 const DEBUFFS: Rule[] = [
   { ids: [11597], names: ['Sunder Armor'], minUptime: 40, field: 'sunderArmor', value: true, label: 'Sunder Armor' },
   { ids: [11198], names: ['Expose Armor'], minUptime: 40, field: 'exposeArmor', value: true, label: 'Expose Armor' },
@@ -169,8 +170,30 @@ const DEBUFFS: Rule[] = [
   { ids: [21992], names: ['Thunderfury'], minUptime: 40, field: 'thunderfury', value: true, label: 'Thunderfury' },
   { ids: [11556], names: ['Demoralizing Shout'], minUptime: 40, field: 'demoralizingShout', value: true, label: 'Demoralizing Shout' },
   { ids: [9898], names: ['Demoralizing Roar'], minUptime: 40, field: 'demoralizingRoar', value: true, label: 'Demoralizing Roar' },
+  // The rest of the Demoralizing slot: a priest's Hex of Weakness, a bat's Demoralizing Screech, a paladin's Vindication.
+  { ids: [19285], names: ['Hex of Weakness'], minUptime: 40, field: 'hexOfWeakness', value: true, label: 'Hex of Weakness' },
+  { ids: [24579], names: ['Demoralizing Screech'], minUptime: 40, field: 'demoralizingScreech', value: true, label: 'Demoralizing Screech' },
+  { ids: [440667], names: ['Vindication'], minUptime: 40, field: 'vindication', value: true, label: 'Vindication' },
   { ids: [11581], names: ['Thunder Clap'], minUptime: 40, field: 'thunderClap', value: true, label: 'Thunder Clap' },
 ];
+
+/**
+ * The auras that share a slot (DEBUFF_SLOTS, BUFF_SLOTS) as one: the one up longest, with the slot's uptime, the time
+ * any of them was up. Faerie Fire up a third of the kill and Curse of Recklessness another third count as up. Only
+ * that one goes to the sim, which would use only the strongest of them anyway.
+ */
+export function slotAuras(auras: AuraUptime[], slots: AuraSlot[], durationSec?: number): AuraUptime[] {
+  let out = auras;
+  for (const slot of slots) {
+    const members = out.filter((d) => slot.members.includes(d.name));
+    if (members.length < 2) continue;
+    const longest = members.reduce((a, b) => (b.uptimePct > a.uptimePct ? b : a));
+    const covered = durationSec && members.every((d) => d.bands) ? (coveredLength(members.flatMap((d) => d.bands!)) / durationSec) * 100 : 0;
+    const merged = { ...longest, uptimePct: Math.min(100, Math.max(covered, longest.uptimePct)), uses: members.reduce((s, d) => s + d.uses, 0) };
+    out = [...out.filter((d) => !members.includes(d)), merged];
+  }
+  return out;
+}
 
 function apply(rules: Rule[], auras: AuraUptime[], target: Record<string, unknown>, detected: string[]) {
   for (const rule of rules) {
@@ -194,9 +217,6 @@ export const HANDLED_AURA_NAMES = new Set([
   'Innervate',
   'Mana Tide',
 ]);
-
-/** No warlock Improved Shadow Bolt rule in Forever's buff list yet; kept for the raid audit. */
-export const IMPROVED_SHADOW_BOLT_IDS = [17794, 17797, 17798, 17799, 17800];
 
 /** Windfury and Flametongue Totem hits the player did, and their melee swings (hits and misses). */
 export interface WeaponTotemHits {
@@ -231,7 +251,7 @@ export interface EnvironmentOptions {
 
 export function buildEnvironment(buffs: AuraUptime[], bossDebuffs: AuraUptime[], opts: EnvironmentOptions = {}): SimEnvironment {
   const env: SimEnvironment = { raidBuffs: {}, partyBuffs: {}, individualBuffs: {}, debuffs: {}, bonusStats: {}, detected: [], baseStats: opts.baseStats };
-  apply(RAID, buffs, env.raidBuffs, env.detected);
+  apply(RAID, slotAuras(buffs, BUFF_SLOTS, opts.durationSec), env.raidBuffs, env.detected);
   apply(PARTY, buffs, env.partyBuffs, env.detected);
   const totems = opts.weaponTotems;
   if (totems && weaponTotemUp(totems.windfury, totems.swings, WINDFURY_PER_SWING)) {
@@ -253,7 +273,7 @@ export function buildEnvironment(buffs: AuraUptime[], bossDebuffs: AuraUptime[],
   }
   for (const { sb, uptimePct } of worldBuffs.values()) addStatBuff(env, sb, uptimePct);
   apply(INDIVIDUAL, buffs, env.individualBuffs, env.detected);
-  apply(DEBUFFS, bossDebuffs, env.debuffs, env.detected);
+  apply(DEBUFFS, slotAuras(bossDebuffs, DEBUFF_SLOTS, opts.durationSec), env.debuffs, env.detected);
   // A boss mechanic that made casts free: the sim has no such thing, so the mana it paid for comes as MP5.
   if (opts.freeMana) {
     const { name, uptimePct, mp5, hastePct = 0 } = opts.freeMana;

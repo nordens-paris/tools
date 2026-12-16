@@ -15,6 +15,7 @@ import { CastingTimeline } from './components/CastingTimeline.tsx';
 import { Consumes } from './components/Consumes.tsx';
 import { ComparePicker } from './components/ComparePicker.tsx';
 import { Cooldowns } from './components/Cooldowns.tsx';
+import { DeathBanner } from './components/DeathBanner.tsx';
 import { Findings } from './components/Findings.tsx';
 import { FixFirst } from './components/FixFirst.tsx';
 import { Gear } from './components/Gear.tsx';
@@ -405,6 +406,11 @@ export function App() {
                 below mostly measures the role, not your play.
               </div>
             )}
+            <DeathBanner
+              death={a.you.diedAtSec !== undefined ? { atSec: a.you.diedAtSec, backAtSec: a.you.backAtSec } : undefined}
+              durationSec={a.you.durationSec}
+              counts="DPS, idle time and Execution count the whole kill, so the time you were dead weighs on all of them: your sim fought all of it."
+            />
             <SummaryCards analysis={a} sim={sim} />
 
             {tab === 'Overview' && (

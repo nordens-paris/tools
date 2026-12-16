@@ -73,8 +73,8 @@ export const shamanElemental: SpecConfig = {
   hit: { stat: 'gear', perPct: 10, capPct: 17, talents: [{ name: 'Tidal Focus', pctPerPoint: 1 }] },
   // The sim's builds (presets.ts), only when the log has no talent tree.
   talentPresets: [
-    { name: 'Standard', talents: '5500331023001351-05500001-053' },
-    { name: 'Mana Tide', talents: '5500331013001351-04-053150001001' },
+    { name: 'Mana Tide', talents: '3500331023101351-04-053150001001' },
+    { name: 'Shamanistic Focus', talents: '4500331023101351-05500001-053' },
   ],
 
   sim: {

@@ -337,7 +337,9 @@ rewrote that code from the game files, so they're gone; only `request-error-text
 - **Feral:** WoWSims' cat APL powershifts and only casts Mangle and Faerie Fire when the boss doesn't have
   them, so the player's own are kept out of the environment. The sim's druid sets Leader of the Pack itself.
 - **Hunter:** WoWSims has one hunter spec; Warcraft Logs ranks Beast Mastery, Marksmanship and
-  Survival separately, so they're three modules with the same base. Melee weaving, Multi-Shot and Arcane
+  Survival separately, so they're three modules with the same base. A weaver weaves as often as in the log
+  (the sim's `missed_weaves`, from melee swings per Auto Shot): top Survival weavers went from 114 % of their sim as
+  a turret to 96 % (docs/forever.md). Melee weaving, Multi-Shot and Arcane
   Shot are only simmed if the player used them; Bestial Wrath and Rapid Fire are timed from the log
   (the APL used them at 5 s). The pet's family comes from its abilities (Gore → Ravager), and its
   uptime from how long it attacked (first to last hit, minus pauses of 8 s or more; one more call

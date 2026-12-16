@@ -7,6 +7,8 @@
 // its "simple" rotation; this picks it from the talents and what the player cast.
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { detectConsumes } from '../data/consumes.ts';
+import { spellName } from '../data/db.ts';
+import { playerLogEvents } from '../analysis/longBuffs.ts';
 import { talentRank } from '../data/talents.ts';
 import type { SimPlayerSetup } from '../sim/request.ts';
 import type { WclEvent } from '../wcl/types.ts';
@@ -119,7 +121,9 @@ export async function demonicSacrificeOf(ctx: Parameters<NonNullable<SpecConfig[
   const who = `source.name="${ctx.actorName.replace(/"/g, '\\"')}"`;
   const [events, infos] = await Promise.all([
     ctx.client.events('damage-done', ctx.report, 0, reportEnd, { filter: `${who} and (${dots.map((d) => `ability.name="${d}"`).join(' or ')})` }).catch(() => [] as WclEvent[]),
-    ctx.client.events('summary', ctx.report, 0, reportEnd, { filter: `type = "combatantinfo" and ${who}` }).catch(() => [] as WclEvent[]),
+    playerLogEvents(ctx.client, ctx.report, ctx.fights, ctx.actorName)
+      .then((all) => all.filter((e) => e.type === 'combatantinfo'))
+      .catch(() => [] as WclEvent[]),
   ]);
   const tick = sacrificeTickPct(events, ctx.fights.fights, ctx.fightId, dots, consumableSetups(infos as unknown as SetupInfo[]));
   const missing = !!tick && tick.pct >= MISSING_TICK_PCT.min && tick.pct <= MISSING_TICK_PCT.max;
@@ -132,7 +136,8 @@ function consumableSetups(infos: SetupInfo[]) {
   const out = new Map<number, string>();
   for (const i of infos) {
     if (i.fight === undefined || out.has(i.fight)) continue;
-    const found = detectConsumes({ buffs: (i.auras ?? []).map((a) => ({ id: a.ability, name: a.name ?? '' })), casts: [] }).list;
+    // By the spell's name: Warcraft Logs sends some auras' names as null now.
+    const found = detectConsumes({ buffs: (i.auras ?? []).map((a) => ({ id: a.ability, name: spellName(a.ability, a.name ?? '') })), casts: [] }).list;
     out.set(i.fight, found.map((c) => c.name).sort().join('|'));
   }
   return out;

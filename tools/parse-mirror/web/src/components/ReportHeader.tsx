@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import type { AnalysisResult } from '../../../shared/types.ts';
 import { specIcon } from '../brand.ts';
+import { DeathPill } from './DeathBanner.tsx';
 import { fmtDate, fmtTime, specLabel, wclUrl } from '../format.ts';
 
 export function ReportHeader({ analysis: a, picker, onRaid }: { analysis: AnalysisResult; picker?: ReactNode; onRaid?: () => void }) {
@@ -28,6 +29,7 @@ export function ReportHeader({ analysis: a, picker, onRaid }: { analysis: Analys
             {you.talentSource === 'log' ? '' : ' · standard build'}
           </span>
           <span className="pill">ilvl {you.avgItemLevel.toFixed(1)}</span>
+          <DeathPill death={you.diedAtSec !== undefined ? { atSec: you.diedAtSec, backAtSec: you.backAtSec } : undefined} />
           {(you.pets ?? [])
             .filter((p) => p.kind === 'pet' && p.sharePct >= 1)
             .map((p) => (

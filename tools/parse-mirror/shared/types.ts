@@ -1,4 +1,5 @@
 // Types shared between the server and the web UI.
+import type { OwnDeath } from './death.ts';
 import type { HealerScoreInputs, HeldBack } from './healerScore.ts';
 
 export interface FightRef {
@@ -157,6 +158,8 @@ export interface PlayerFight {
   kill: boolean;
   /** Seconds into the fight the player died, if they did. */
   diedAtSec?: number;
+  /** Seconds into the fight a resurrection brought them back (their first cast after the death), if one did. */
+  backAtSec?: number;
   totalDamage: number;
   dps: number;
   /** DPS, adds included as Warcraft Logs ranks it, without damage the sim can't model (e.g. a summoned Infernal). */
@@ -768,6 +771,8 @@ export interface HealerAnalysis {
   spells: HealerSpellCompare[];
   findings: HealerFinding[];
   deaths: HealerDeath[];
+  /** Your own death on the kill, if you died. */
+  died?: OwnDeath;
   tanks: { name: string; icon: string }[];
   raid: { hps: number; dtps: number; healers: number };
   warnings: string[];
@@ -1144,6 +1149,8 @@ export interface TankAnalysis {
   openerVerdict?: TankOpenerVerdict;
   /** Other tanks in your raid on this kill (name, role, share). */
   raidTanks: { name: string; icon: string; role: TankRole; swingShare: number }[];
+  /** Your own death on the kill, if you died. */
+  died?: OwnDeath;
   warnings: string[];
 }
 

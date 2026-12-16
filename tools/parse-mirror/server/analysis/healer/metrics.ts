@@ -1,5 +1,6 @@
 // Healer metrics for one healer in one fight, and the raid's deaths. See model.ts for the log
 // facts these rely on. Thresholds were tuned on nine BT/Hyjal kills.
+import { type OwnDeath, ownDeathOf } from '../../../shared/death.ts';
 import type { HealerDeath, HealerFightSummary, HealerMetrics, HealerRole, HealerSpellRow, HealerUpkeep } from '../../../shared/types.ts';
 import { AUTO_HEALS, DISPELS, HEALER_COOLDOWNS, HOTS } from '../../specs/healers.ts';
 import { median } from '../stats.ts';
@@ -412,6 +413,18 @@ function stack3Uptime(m: FightModel, id: number, target: number) {
 }
 
 /** Each death: how it happened, whether there was time to save them, and what the healers did. */
+/** The analysed player's own death on the kill, as `{ died }` (the model already leaves out a hunter's Feign Death). */
+export function ownDeath(m: FightModel, id: number): { died?: OwnDeath } {
+  const died = ownDeathOf(
+    m.deaths().filter((d) => d.id === id).map((d) => d.t),
+    m.casts.filter((e) => e.sourceID === id).map((e) => e.timestamp),
+    m.data.fight.start_time,
+    m.data.fight.end_time,
+    { spiritOfRedemption: m.icon(id).startsWith('Priest') },
+  );
+  return died ? { died } : {};
+}
+
 export function healerDeaths(m: FightModel): HealerDeath[] {
   // Boss abilities on a timer: group hits within 1.5 s, check the spacing is regular.
   const hits = new Map<string, number[]>();

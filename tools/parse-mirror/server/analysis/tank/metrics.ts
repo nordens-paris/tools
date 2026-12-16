@@ -9,6 +9,7 @@ import { CAT_FORM_MULT, type ThreatRule, type TankSpec, tankSpecFor } from '../.
 import type { WclAura } from '../../wcl/types.ts';
 import noThreatIds from '../../../data/wowsims/no-threat.json' with { type: 'json' };
 import { FightModel, type LogEvent } from '../healer/model.ts';
+import { DEBUFF_SLOTS, tableUptime } from '../auraSlots.ts';
 import { OWN_DEBUFFS, bossMeleeShare, bossMeleeSwingShare, type TankFightData } from './data.ts';
 
 /** Warcraft Logs hit types. */
@@ -228,10 +229,17 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
     .filter((m): m is NonNullable<typeof m> => !!m);
 
   // The spec's debuffs on the enemy, by the spec's list: from anyone (another warrior's Thunder Clap counts), but
-  // only the tank's own for those each player stacks separately (OWN_DEBUFFS).
+  // only the tank's own for those each player stacks separately (OWN_DEBUFFS). A shared slot (DEBUFF_SLOTS: Faerie
+  // Fire or Curse of Recklessness, Demoralizing Shout or Roar) counts the time any of its debuffs was up.
   const bossDebuffs = spec.bossDebuffs
     .map((name) => {
       const table = OWN_DEBUFFS.includes(name) ? data.ownDebuffs : data.bossDebuffs;
+      const slot = DEBUFF_SLOTS.find((s) => s.name === name);
+      if (slot) {
+        const found = data.bossDebuffs.auras.filter((x) => slot.members.includes(x.name));
+        const total = data.bossDebuffs.totalTime || totalMs;
+        return found.length ? { name, icon: found[0].abilityIcon, uptime: Math.min(1, tableUptime(found) / total) } : undefined;
+      }
       const a = table?.auras.find((x) => x.name === name);
       return a && { name: a.name, icon: a.abilityIcon, uptime: uptimeOf(a, table!.totalTime || totalMs) };
     })

@@ -9,6 +9,47 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.3 (16 December 2026) · Windows package
+
+### New
+
+- **Weaving hunters are simmed weaving**, as often as they did: the share of their Auto Shots followed by a melee
+  swing, which the new WoWSims sets per hunter. Before, a weaver was simmed standing at range. On 28 top Survival
+  weavers the sim now puts them at 96 % of their sim (median) instead of 114 %. Weavers get two what-ifs: **Full melee
+  weave** (a swing after every Auto Shot) and **No weaving**.
+- **Thunder Clap and Demoralizing Shout** are on the raid and guild pages' boss debuffs: they cut the damage the tanks
+  take.
+- **Your own death is marked at the top of every analysis** (DPS, healer and tank, on every tab): when you died, how
+  long you were dead and how much of the kill that was, and when a resurrection brought you back. Before, a DPS
+  analysis only said so in a small note under the findings, and the healer and tank analyses not at all. A hunter's
+  Feign Death doesn't count, and a Holy priest dies when Spirit of Redemption ends, not when it starts.
+
+### Fixed
+
+- **Debuffs that share a slot are one row.** In WoW Forever they don't overwrite each other and can all be up, but
+  only one works. "Faerie Fire or Curse of Recklessness" and "Demoralizing Shout or Roar" each show the time any of
+  them was up, on the raid, guild and tank pages; the Demoralizing slot also counts a paladin's Vindication, a priest's
+  Hex of Weakness and a bat's Demoralizing Screech, as the sim does. The sim counts a slot as up when its debuffs
+  covered 40 % of the kill between them, not only when one did alone, and now also gets another paladin's
+  Vindication, Hex of Weakness and Demoralizing Screech.
+- **Leader of the Pack and Moonkin Aura are one raid buff**: either gives the whole raid the same crit. The raid page
+  counts it over everyone, and a player with either one isn't told they missed the other.
+- **Improved Shadow Bolt, Shadow Weaving, Improved Scorch and Winter's Chill** are off the raid page's boss debuffs:
+  in WoW Forever they raise only their own caster's damage.
+
+### Changed
+
+- **WoWSims Forever 1.0.72** (from 1.0.52): item database and hotfixes as of 16 December, the warrior changes of
+  16 December (Enrage, Spearing Strike's rage, Iron Will at 3 ranks, new Fury and Arms rotations), weapon proc rates,
+  demons taking the warlock's attack and cast speed, Spell Piercing, Spirit health regen and more. The Fury, Arms and
+  Elemental talent builds used when a log has no talent tree follow the sim's new presets.
+- **A DPS analysis asks Warcraft Logs about 10 % less** (85-105 requests instead of 95-117 for a kill no one has
+  analysed yet): each player's long buffs and their combatant info at each pull, both over the whole log, come in one
+  request instead of two (a warlock's Demonic Sacrifice check asked for the combatant info a third time). The
+  analyses are the same as before, checked on four players' analyses and two raid pages.
+- The Demonic Sacrifice check compares each kill's food by the spell's name: Warcraft Logs now sends some auras'
+  names in combatant info as empty.
+
 ## v0.9.2 (14 December 2026) · Windows package
 
 ### New

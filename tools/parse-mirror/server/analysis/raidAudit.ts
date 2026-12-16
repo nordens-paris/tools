@@ -8,8 +8,8 @@ import { ENCHANT_SLOTS, enchantable, itemInfo, spellName } from '../data/db.ts';
 import { closestTalentPreset } from '../sim/request.ts';
 import { specForIcon, specNameFor } from '../specs/index.ts';
 import type { WclClient } from '../wcl/client.ts';
-import type { WclActor, WclCombatantInfo, WclEvent, WclFight, WclTableAuras } from '../wcl/types.ts';
-import { IMPROVED_SHADOW_BOLT_IDS } from '../sim/environment.ts';
+import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclTableAuras } from '../wcl/types.ts';
+import { BUFF_SLOTS, DEBUFF_SLOTS, tableUptime } from './auraSlots.ts';
 import { WCL_SLOTS, hitChance } from './collect.ts';
 import { normalizeCombatantInfo } from '../wcl/forever.ts';
 import { LONG_BUFFS, assumedClassBuffs, longBuffEvents, longBuffPct, longBuffUptimes } from './longBuffs.ts';
@@ -148,12 +148,13 @@ const PHYSICAL_OR_TANK = /^(Warrior|Rogue|Shaman-Enhancement|Druid-(Feral|Guardi
 // shadow priest's Dark Inspiration and Tremor Totem stay in the party), so a gap means nobody brought it, a late
 // rebuff or a player out of an aura's range. Shaman totems aren't in the log, so they aren't here.
 // for: who it helps, which is who its coverage is counted over.
+const [CRIT_SLOT] = BUFF_SLOTS;
 const RAID_BUFFS: { name: string; by: string[]; names: string[]; ids: number[]; icon: string; for: 'all' | 'physical' | 'mana' | 'caster' }[] = [
   { name: 'Battle Shout', by: ['Warrior'], names: ['Battle Shout'], ids: [11551, 25289], icon: 'ability_warrior_battleshout', for: 'physical' },
   { name: 'Trueshot Aura', by: ['Hunter'], names: ['Trueshot Aura'], ids: [20906, 19506], icon: 'ability_trueshot', for: 'physical' },
-  { name: 'Leader of the Pack', by: ['Druid-Feral', 'Druid-Guardian'], names: ['Leader of the Pack'], ids: [24932], icon: 'spell_nature_unyeildingstamina', for: 'physical' },
+  // One slot: either gives the whole raid its crit (BUFF_SLOTS).
+  { name: CRIT_SLOT.name, by: ['Druid-Feral', 'Druid-Guardian', 'Druid-Balance'], names: CRIT_SLOT.members, ids: [24932, 24907], icon: 'spell_nature_unyeildingstamina', for: 'all' },
   { name: 'Blessing of Might', by: ['Paladin'], names: ['Greater Blessing of Might', 'Blessing of Might'], ids: [25782, 25916, 19838, 25291], icon: 'spell_holy_fistofjustice', for: 'physical' },
-  { name: 'Moonkin Aura', by: ['Druid-Balance'], names: ['Moonkin Aura'], ids: [24907], icon: 'spell_nature_moonglow', for: 'caster' },
   { name: 'Arcane Intellect', by: ['Mage'], names: ['Arcane Intellect', 'Arcane Brilliance'], ids: [10157, 23028], icon: 'spell_holy_magicalsentry', for: 'mana' },
   { name: 'Blessing of Wisdom', by: ['Paladin'], names: ['Greater Blessing of Wisdom', 'Blessing of Wisdom'], ids: [25894, 25918, 19854, 25290], icon: 'spell_holy_sealofwisdom', for: 'mana' },
   { name: 'Blessing of Kings', by: ['Paladin'], names: ['Greater Blessing of Kings', 'Blessing of Kings'], ids: [25898, 20217], icon: 'spell_magic_magearmor', for: 'all' },
@@ -191,13 +192,13 @@ export async function raidBuffCoverage(client: WclClient, report: string, f: Wcl
         return;
       }
       const seen = [...new Set(all.auras.filter((a) => isRaidBuff(b, a) && a.totalUptime > 0).map((a) => a.guid))];
-      // Ranks of one buff don't stack: each player counts at their best one.
-      const best = new Map<number, number>();
+      // Ranks of one buff, and the buffs of one slot, don't stack: each player counts by the time any of them was up.
+      const perPlayer = new Map<number, WclAura[]>();
       for (const guid of seen) {
-        const t = await client.table<{ totalTime: number; auras: { id: number; totalUptime: number }[] }>('buffs', report, { ...range, abilityid: guid });
-        for (const a of t.auras) if (helped.has(a.id)) best.set(a.id, Math.max(best.get(a.id) ?? 0, a.totalUptime));
+        const t = await client.table<{ totalTime: number; auras: (WclAura & { id: number })[] }>('buffs', report, { ...range, abilityid: guid });
+        for (const a of t.auras) if (helped.has(a.id)) perPlayer.set(a.id, [...(perPlayer.get(a.id) ?? []), a]);
       }
-      const total = [...best.values()].reduce((s, v) => s + v, 0);
+      const total = [...perPlayer.values()].reduce((s, auras) => s + Math.min(all.totalTime, tableUptime(auras)), 0);
       out[b.name] = Math.min(100, (total / (helped.size * all.totalTime)) * 100);
     }),
   );
@@ -232,7 +233,7 @@ export function playerRaidBuffs(icon: string, table: WclTableAuras, actors: WclA
   for (const b of RAID_BUFFS) {
     // Mana buffs don't raise damage, but a caster's crit comes from intellect.
     if (b.for === 'mana' ? !(b.name === 'Arcane Intellect' && CASTER.test(icon)) : !helps(b, icon)) continue;
-    const best = Math.max(0, ...table.auras.filter((a) => isRaidBuff(b, a)).map((a) => a.totalUptime));
+    const best = tableUptime(table.auras.filter((a) => isRaidBuff(b, a)));
     // Long class buffs: the best of the table, the whole log's events and the assumed ones (see longBuffs.ts).
     const assumed = longBuffPct(assumedClassBuffs(actors.map((a) => a.icon), icon, PHYSICAL_OR_TANK.test(icon)), b.name) ?? 0;
     const uptime = Math.max(table.totalTime ? Math.min(100, (best / table.totalTime) * 100) : 0, longBuffPct(long, b.name) ?? 0, assumed);
@@ -242,54 +243,54 @@ export function playerRaidBuffs(icon: string, table: WclTableAuras, actors: WclA
   return out;
 }
 
-// Raid debuffs on the boss, with the classes or specs that bring each. Matched by spell ID where the
-// log's name is ambiguous: Improved Shadow Bolt and Shadow Weaving are both "Shadow Vulnerability".
-// Sunder and Expose Armor don't stack, so they're one row; uptime is the better of the matches.
-// (Blood Frenzy isn't in the log as a debuff, so it's left out.)
-// target: uptime that counts as good. Improved Shadow Bolt depends on warlocks' crits, so it's lower.
-const RAID_DEBUFFS: { name: string; by: string[]; names?: string[]; ids?: number[]; icon: string; target?: number }[] = [
+// Raid debuffs on the boss, with the classes or specs that bring each: those that raise the raid's damage, and the
+// boss's Thunder Clap and Demoralizing Shout that cut the tanks' damage taken. Sunder and Expose Armor don't stack,
+// so they're one row, and so are the debuffs that share a slot (DEBUFF_SLOTS: Faerie Fire and Curse of
+// Recklessness can both be up, but only one works). A row's uptime is the time any of its matches was up.
+// WoW Forever made Improved Shadow Bolt, Shadow Weaving, Improved Scorch and Winter's Chill raise only their own
+// caster's damage, so they aren't the raid's. (Blood Frenzy isn't in the log as a debuff, so it's left out.)
+const [FAERIE_FIRE_SLOT, DEMORALIZING_SLOT] = DEBUFF_SLOTS;
+const RAID_DEBUFF_TARGET = 90;
+const RAID_DEBUFFS: { name: string; by: string[]; names?: string[]; icon: string }[] = [
   { name: 'Sunder or Expose Armor', by: ['Warrior', 'Rogue'], names: ['Sunder Armor', 'Expose Armor'], icon: 'ability_warrior_sunder' },
-  { name: 'Faerie Fire', by: ['Druid'], names: ['Faerie Fire', 'Faerie Fire (Feral)'], icon: 'spell_nature_faeriefire' },
-  { name: 'Curse of Recklessness', by: ['Warlock'], icon: 'spell_shadow_unholystrength' },
+  { name: FAERIE_FIRE_SLOT.name, by: ['Druid', 'Warlock'], names: FAERIE_FIRE_SLOT.members, icon: 'spell_nature_faeriefire' },
   { name: 'Curse of the Elements', by: ['Warlock'], icon: 'spell_shadow_chilltouch' },
-  { name: 'Improved Shadow Bolt', by: ['Warlock'], ids: IMPROVED_SHADOW_BOLT_IDS, icon: 'spell_shadow_shadowbolt', target: 60 },
-  { name: 'Shadow Weaving', by: ['Priest-Shadow'], ids: [15258], icon: 'spell_shadow_blackplague' },
   { name: 'Judgement of the Crusader', by: ['Paladin'], icon: 'spell_holy_holysmite' },
   { name: 'Judgement of Wisdom', by: ['Paladin'], icon: 'spell_holy_righteousnessaura' },
-  { name: 'Improved Scorch', by: ['Mage-Fire'], ids: [22959], icon: 'spell_fire_soulburn' },
-  { name: "Winter's Chill", by: ['Mage-Frost'], ids: [12579], icon: 'spell_frost_chillingblast' },
   { name: "Hunter's Mark", by: ['Hunter'], icon: 'ability_hunter_snipershot' },
+  { name: 'Thunder Clap', by: ['Warrior'], icon: 'spell_nature_thunderclap' },
+  { name: DEMORALIZING_SLOT.name, by: ['Warrior', 'Druid'], names: DEMORALIZING_SLOT.members, icon: 'ability_warrior_warcry' },
 ];
 
 export function raidDebuffs(
   kills: WclFight[],
-  tables: Map<number, { totalTime: number; auras: { guid: number; name: string; abilityIcon?: string; totalUptime: number }[] }>,
+  tables: Map<number, { totalTime: number; auras: { guid: number; name: string; abilityIcon?: string; totalUptime: number; bands?: WclAura['bands'] }[] }>,
   actors: WclActor[],
 ): GuildSummary['debuffs'] {
   const out: GuildSummary['debuffs'] = [];
   for (const d of RAID_DEBUFFS) {
-    const matches = (a: { guid: number; name: string }) => (d.ids ? d.ids.includes(a.guid) : (d.names ?? [d.name]).includes(spellName(a.guid, a.name)));
+    const matches = (a: { guid: number; name: string }) => (d.names ?? [d.name]).includes(spellName(a.guid, a.name));
     const uptime: Record<number, number> = {};
     for (const f of kills) {
       const t = tables.get(f.id);
-      const best = Math.max(0, ...(t?.auras ?? []).filter(matches).map((a) => a.totalUptime));
-      uptime[f.id] = t?.totalTime ? Math.min(100, (best / t.totalTime) * 100) : 0;
+      // The time any match was up, from the bands; without them the best match's own uptime.
+      const up = tableUptime((t?.auras ?? []).filter(matches));
+      uptime[f.id] = t?.totalTime ? Math.min(100, (up / t.totalTime) * 100) : 0;
     }
     const bringers = d.by.filter((by) => actors.some((a) => a.icon === by || a.icon.startsWith(`${by}-`)));
     if (!bringers.length && !Object.values(uptime).some((u) => u > 0)) continue;
-    out.push({ name: d.name, icon: d.icon, by: (bringers.length ? bringers : d.by).map((b) => b.replace('-', ' ')).join(' or '), uptime, target: d.target ?? 90 });
+    out.push({ name: d.name, icon: d.icon, by: (bringers.length ? bringers : d.by).map((b) => b.replace('-', ' ')).join(' or '), uptime, target: RAID_DEBUFF_TARGET });
   }
   return out;
 }
 
 // The raid debuffs that raise a player's damage, by the kind of damage they do. Healers get none.
-const PHYSICAL_DEBUFFS = ['Sunder or Expose Armor', 'Faerie Fire', 'Curse of Recklessness', 'Judgement of the Crusader', "Hunter's Mark"];
+const PHYSICAL_DEBUFFS = ['Sunder or Expose Armor', FAERIE_FIRE_SLOT.name, 'Judgement of the Crusader', "Hunter's Mark"];
 const SPELL_DEBUFFS = ['Curse of the Elements', 'Judgement of the Crusader'];
 export function debuffsFor(icon: string): string[] {
   if (NOT_DPS.has(icon)) return [];
   if (PHYSICAL.test(icon)) return PHYSICAL_DEBUFFS;
-  const extra = /^(Warlock|Priest-Shadow)/.test(icon) ? ['Shadow Weaving', 'Improved Shadow Bolt'] : icon === 'Mage-Fire' ? ['Improved Scorch'] : icon === 'Mage-Frost' ? ["Winter's Chill"] : [];
-  return CASTER.test(icon) ? [...SPELL_DEBUFFS, ...extra] : [];
+  return CASTER.test(icon) ? SPELL_DEBUFFS : [];
 }
 
 /** Missing enchants, and hit under the cap for the specs we know. WoW Forever has no sockets or gems. */

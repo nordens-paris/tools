@@ -413,6 +413,7 @@ export interface APLValue {
   druidBleedIsActive?: APLValueDruidBleedIsActive;
   druidExcessEnergy?: APLValueDruidExcessEnergy;
   hunterActiveHawks?: APLValueHunterActiveHawks;
+  hunterWeaveWindow?: APLValueHunterWeaveWindow;
   variableRef?: APLValueVariableRef;
   variablePlaceholder?: APLValueVariablePlaceholder;
   actionGroupUsed?: APLValueActionGroupUsed;
@@ -619,6 +620,8 @@ export interface APLValueGCDIsReady {
 export interface APLValueGCDTimeToReady {
 }
 export interface APLValueHunterActiveHawks {
+}
+export interface APLValueHunterWeaveWindow {
 }
 export interface APLValueInputDelay {
 }
@@ -1124,6 +1127,7 @@ export interface DatabaseFilters {
   sources?: SourceFilterOption[];
   hideWorldDrops?: boolean;
   raids?: RaidFilterOption[];
+  hiddenRaidZoneIds?: number[];
   factionFilter?: FactionFilter;
   minIlvl?: number;
   maxIlvl?: number;
@@ -1190,6 +1194,10 @@ export interface DistributionMetrics {
   hist?: Record<string, number>;
   allValues?: number[];
   aggregatorData?: AggregatorData;
+}
+export interface DoneMultipliers {
+  damage?: number[];
+  healing?: number;
 }
 export interface DpsPriest {
   options?: DpsPriest_Options;
@@ -1414,6 +1422,7 @@ export interface HunterOptions {
   petUptime?: number;
   cobraReflexes?: boolean;
   petAttackSpeed?: HunterOptions_PetAttackSpeed;
+  missedWeaves?: number;
 }
 export interface HunterTalents {
   deadlyAspects?: number;
@@ -1504,6 +1513,9 @@ export interface IndividualSimSettings {
   breakpointLimits?: UnitStats;
   reforgeSettings?: ReforgeSettings;
   healingSettings?: HealingSimSettings;
+  hasDpsRefStat?: boolean;
+  hasHealRefStat?: boolean;
+  hasTankRefStat?: boolean;
 }
 export interface ItemEffect {
   buffId?: number;
@@ -1797,6 +1809,8 @@ export interface PlayerStats {
   mobTypeBonuses?: MobTypeBonus[];
   areaStats?: AreaStats[];
   versusEffects?: VersusEffect[];
+  doneMultipliers?: DoneMultipliers;
+  shapeshiftForm?: number;
 }
 export interface PresetEncounter {
   path?: string;
@@ -2277,6 +2291,7 @@ export interface SavedStatWeightSettings {
   iterations?: number;
   targetCi?: number;
   maxIterationMultiplier?: number;
+  defaultExclusionsVersion?: number;
 }
 export interface SavedTalents {
   talentsString?: string;
@@ -2716,6 +2731,7 @@ export interface Target {
   canCrush?: boolean;
   bleedImmune?: boolean;
   spellSchool?: SpellSchool;
+  unitClass?: Class;
   tankIndex?: number;
   secondTankIndex?: number;
   disabledAtStart?: boolean;
@@ -2856,6 +2872,7 @@ export interface UIItem {
   qualityModifier?: number;
   unique?: boolean;
   limitCategory?: number;
+  limitQuantity?: number;
   nameDescription?: string;
   classAllowlist?: Class[];
   requiredProfession?: Profession;

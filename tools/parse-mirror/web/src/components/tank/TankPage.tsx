@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { median as med } from '../../../../server/analysis/stats.ts';
 import type { TankAnalysis, TankMetrics, TankTab } from '../../../../shared/types.ts';
 import { abilityIcon, fmt, fmtDate, fmtTime, wclUrl } from '../../format.ts';
+import { DeathBanner, DeathPill } from '../DeathBanner.tsx';
 import { Findings } from '../Findings.tsx';
 import { Hint } from '../Hint.tsx';
 import { Kpi } from '../SummaryCards.tsx';
@@ -46,7 +47,7 @@ function TankHeader({ analysis: a, picker, onRaid }: { analysis: TankAnalysis; p
             {ROLE[you.role]} · {pct(you.swingShare)} of {you.tanked}
           </span>
           {a.raidTanks.length > 0 && <span className="pill">With {a.raidTanks.map((t) => t.name).join(', ')}</span>}
-          {you.died && <span className="pill bad">Died</span>}
+          {a.died ? <DeathPill death={a.died} /> : you.died && <span className="pill bad">Died</span>}
         </div>
       </div>
       <div className="head-actions report-actions">
@@ -726,6 +727,11 @@ export function TankPage({ analysis: a, tab, onTab, onRaid, picker }: { analysis
   return (
     <>
       <TankHeader analysis={a} picker={picker} onRaid={onRaid} />
+      <DeathBanner
+        death={a.died}
+        durationSec={a.durationSec}
+        counts="Your share of the boss's melee and the other numbers here count the whole kill, so the time you were dead weighs on them."
+      />
       <TankKpis analysis={a} />
       {tab === 'Overview' && (
         <>
