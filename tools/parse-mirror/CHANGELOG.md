@@ -9,7 +9,17 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
-## v0.9.5 (16 December 2026)
+## v0.9.6 (16 December 2026)
+
+### Changed
+
+- **Sims on the website are about twice as fast.** On the website the sims run in your browser, where each sim runs
+  on one core, and an analysis is about 36 sims. They now run 1,000 iterations each instead of 2,500: on an 8-core
+  pc the sims of a Bandalar kill take 35 seconds instead of 78. Over six specs every number moved by at most 4 DPS,
+  inside the ± the page shows, and the findings stayed the same. The Windows package, which sims with WoWSims'
+  own program on all your cores, keeps 2,500.
+
+## v0.9.5 (16 December 2026) · Windows package
 
 ### New
 

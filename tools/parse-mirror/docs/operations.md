@@ -21,10 +21,14 @@ The results are the same as with WoWSims on the command line (same code, same se
 ### Why is the browser slower than the command line?
 
 The command line sim spreads each sim's iterations across all CPU cores; WebAssembly in the browser
-runs on one core per worker. Measured on a 16-core machine (same kill, 2500 iterations):
-one sim takes 0.2 s native and 1.7 s in the browser, and a whole analysis about 4 s native vs 13 s in
-the browser. So if the server runs on your own machine, you can set `SIM_MODE=cli` in `.env`, while
-the hosted version uses the browser.
+runs on one core per worker, and per core about 1.6 times slower. Measured on an 8-core, 16-thread pc
+(Ryzen 7 5700X3D), an Affliction warlock on Bandalar with the Treants, 2,500 iterations: one sim takes
+0.6 s native and 15 s in WebAssembly, and the analysis's 36 sims about 14 s native vs 78 s in the
+browser. The browser is busy the whole time: splitting each sim into blocks of iterations across the
+workers, as WoWSims' own page does, saved only 4 %. What helps is less work, so browser sims run 1,000
+iterations (35 s); over six specs every number moved by at most 4 DPS, inside the ± the page shows,
+with the same findings. If the server runs on your own machine, you can set `SIM_MODE=cli` in `.env`,
+while the hosted version uses the browser.
 
 ## Local development
 
@@ -105,7 +109,7 @@ The scripts are saved as UTF-8 with BOM; otherwise Windows PowerShell shows non-
 | `ROLES_NEED_OWN_KEY` | `true`: healer and tank analyses and their panels only run with the visitor's own key, so they don't spend the server's hourly budget. Set in `render.yaml`; off locally. The old name `HEALERS_NEED_OWN_KEY` also works |
 | `SIM_MODE` | `browser` (default) or `cli` (WoWSims on the server; needs `WOWSIMS_CLI`) |
 | `WCL_HOST` | The site v1 report data is fetched from (default `classic.warcraftlogs.com`, which also reads WoW Forever logs) |
-| `SIM_ITERATIONS` | Iterations per sim on kills up to 5 minutes (default 2500); longer kills get fewer in proportion, for the same noise (`iterationsFor` in `server/sim/scenarios.ts`) |
+| `SIM_ITERATIONS` | Iterations per sim on kills up to 5 minutes (default 1000 with `SIM_MODE=browser`, 2500 with `cli`); longer kills get fewer in proportion, for the same noise (`iterationsFor` in `server/sim/scenarios.ts`) |
 | `SIM_PARALLEL` | Sims side by side with `cli` (default: cores minus one, at most 8) |
 | `VISITOR_LOOKUPS_PER_HOUR` | Lookups per hour per visitor on the server's key (default 60, 0 = no limit). With their own key there's no limit |
 | `MAX_ANALYSES` | Analyses kept in memory (default 50) |

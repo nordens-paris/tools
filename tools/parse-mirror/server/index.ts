@@ -37,7 +37,11 @@ const cliPath = process.env.WOWSIMS_CLI ?? '';
 // Where sims run: in the visitor's browser (WebAssembly, the default; the server needs no CPU), or
 // with the WoWSims command line tool on this machine (SIM_MODE=cli).
 const SIM_MODE = process.env.SIM_MODE === 'cli' ? 'cli' : 'browser';
-const iterations = Number(process.env.SIM_ITERATIONS ?? 2500);
+// Iterations per sim on kills up to 5 minutes (iterationsFor). In the browser a Bandalar kill at 2,500 is about 470
+// core-seconds of WebAssembly (36 sims), 78 s on an 8-core pc; at 1,000 it's 35 s, and over six specs every
+// number moved by at most 4 DPS, inside the ± the page shows, with the same findings. The command line tool is
+// fast enough for 2,500.
+const iterations = Number(process.env.SIM_ITERATIONS ?? (SIM_MODE === 'browser' ? 1000 : 2500));
 // Sims handed to the browser at once. More than it has workers, so the next job is already there
 // while a result is on its way back; the browser runs them one per worker.
 const BROWSER_PARALLEL = 24;
