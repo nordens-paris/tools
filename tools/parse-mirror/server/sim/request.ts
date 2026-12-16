@@ -1,5 +1,6 @@
 // Builds a WoWSims RaidSimRequest (protojson) for one player.
 import type { ConsumeUse } from '../../shared/types.ts';
+import type { SimAdd } from '../analysis/adds.ts';
 import { SIM_SLOT_ORDER, type PlayerFightRaw } from '../analysis/collect.ts';
 import type { DetectedConsumes } from '../data/consumes.ts';
 import { consumableById, PotionClass } from '../data/consumes.ts';
@@ -82,7 +83,11 @@ export const encounterOf = (raw: PlayerFightRaw) => ({
   id: raw.encounterId,
   name: raw.encounterName,
   executeProportion: raw.executeProportion,
+  ...(raw.adds?.length ? { adds: raw.adds } : {}),
 });
+
+/** The preset target id of wowsims-patches/timed-adds.patch: an add that spawns and dies at its inputs' times. */
+const TIMED_ADD_ID = 99990;
 
 export function setupFromRaw(raw: PlayerFightRaw, spec: SpecConfig): SimPlayerSetup {
   return {
@@ -239,6 +244,20 @@ function castsSpell(node: unknown, spellId: number): boolean {
 const atOrAfter = (sec: number) => ({ cmp: { op: 'OpGe', lhs: { currentTime: {} }, rhs: { const: { val: `${sec.toFixed(1)}s` } } } });
 
 /** The player's rotation: the APL file with the spec's switches and the player's timed cooldowns. Exported for tests. */
+/**
+ * Rotations that lose damage on adds: Affliction's multi-target logic is built for several bosses that live all fight
+ * (it curses and DoTs each one), so on short-lived adds it spends its GCDs on DoTs that never finish, where players
+ * Hellfire them. Their sims fight the boss alone.
+ */
+const ROTATIONS_WITHOUT_ADDS = new Set(['warlock-aff-wrack.apl.json']);
+
+/**
+ * How the sim's rotation fights adds: 'aoe' switches to its AoE spells while three or more targets are up (its APL
+ * counts the targets), 'none' has no AoE and stays on the boss, 'boss' gets no adds (ROTATIONS_WITHOUT_ADDS).
+ */
+export const rotationAdds = (aplFile: string): 'aoe' | 'none' | 'boss' =>
+  ROTATIONS_WITHOUT_ADDS.has(aplFile) ? 'boss' : JSON.stringify(loadJson(aplFile)).includes('"numberTargets"') ? 'aoe' : 'none';
+
 export function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
   const { aplFile, timing, skipSpells = [], gear } = player;
   const apl = structuredClone(
@@ -352,7 +371,7 @@ export function buildRequest(opts: {
   player: SimPlayerSetup;
   env: SimEnvironment;
   durationSec: number;
-  encounter: { id: number; name: string; executeProportion?: number };
+  encounter: { id: number; name: string; executeProportion?: number; adds?: SimAdd[] };
   iterations: number;
   /** Return every iteration's DPS too (SimDps.values), for the noise of differences between sims. */
   allValues?: boolean;
@@ -443,6 +462,20 @@ export function buildRequest(opts: {
           canCrush: true,
           damageSpread: 0.5,
         },
+        // The adds the player hit, each in its own window. Like the boss but out of the fight until it spawns, and
+        // they don't attack. Tank sims keep the boss alone: they model the boss's melee.
+        ...(opts.tank || ROTATIONS_WITHOUT_ADDS.has(player.aplFile) ? [] : (encounter.adds ?? [])).map((add) => ({
+          id: TIMED_ADD_ID,
+          name: add.name,
+          level: boss.level,
+          mobType: boss.mobType as never,
+          stats,
+          disabledAtStart: true,
+          targetInputs: [
+            { inputType: 'Number' as never, label: 'Spawns at', numberValue: add.spawnSec },
+            { inputType: 'Number' as never, label: 'Dies at', numberValue: add.diesSec ?? opts.durationSec + 1 },
+          ],
+        })),
       ],
     },
     simOptions: { iterations: opts.iterations, randomSeed: '1', ...(opts.allValues ? { saveAllValues: true } : {}) },

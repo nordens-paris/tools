@@ -148,6 +148,8 @@ const hunterBase = {
     'Aspect of the Beast',
     'Aspect of the Monkey',
   ],
+  // Volley logs one cast for the whole channel.
+  channels: { Volley: 6 },
   gcdSec: 1.5,
   cooldowns: ['Rapid Fire', 'Bestial Wrath', ...RACIALS, 'Frenzy Potion', 'Restore Mana', ...TRINKETS],
   castLabels: { 'Restore Mana': 'Mana Potion' },

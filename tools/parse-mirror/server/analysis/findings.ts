@@ -6,6 +6,7 @@ import { castLabel, type SpecConfig } from '../specs/types.ts';
 import { RACIALS } from './collect.ts';
 import { isShared } from './gaps.ts';
 import { median, mostCommon as mostCommonBy } from './stats.ts';
+import { addNames } from './adds.ts';
 import { BUFF_SLOTS, slotFor } from './auraSlots.ts';
 
 // Raid buffs a player can miss: in WoW Forever they reach the whole raid, but only when someone brings them and the
@@ -419,6 +420,8 @@ export function buildFindings(
     });
   }
 
+  findings.push(...addFindings(you, top, metrics, G, Gc));
+
   // Fight context.
   const dur = metrics.summary.find((m) => m.key === 'duration')!;
   if (you.durationSec > dur.median * 1.15) {
@@ -447,6 +450,54 @@ export function buildFindings(
 }
 
 const mostCommon = (values: string[]) => mostCommonBy(values) ?? '';
+
+/**
+ * Damage on adds: Warcraft Logs counts it, so less of it than the group is a lower parse. Names the abilities the
+ * group's damage on adds came from (with their casts, AoE spells mostly) against yours.
+ */
+function addFindings(you: PlayerFight, top: PlayerFight[], metrics: AnalysisResult['metrics'], G: string, Gc: string): Finding[] {
+  const addDps = metrics.summary.find((m) => m.key === 'addDps');
+  const addShare = metrics.summary.find((m) => m.key === 'addShare');
+  if (!addDps || !addShare || !you.dps) return [];
+  const lostDps = addDps.median - addDps.you;
+  // Under 3% of your DPS is noise: who stood where when a pack came.
+  if (lostDps < you.dps * 0.03) return [];
+  const casts = (p: PlayerFight, name: string) => p.casts.find((c) => c.name === name)?.casts;
+  const avgCasts = (name: string) => {
+    const counts = top.map((p) => casts(p, name) ?? 0);
+    return counts.reduce((a, b) => a + b, 0) / Math.max(1, counts.length);
+  };
+  // The group's abilities by their summed share of each player's damage on adds.
+  const weight = new Map<string, number>();
+  for (const p of top) {
+    const total = p.adds?.abilities.reduce((s, a) => s + a.damage, 0) ?? 0;
+    for (const a of p.adds?.abilities ?? []) if (total && a.name !== 'Pet') weight.set(a.name, (weight.get(a.name) ?? 0) + a.damage / total);
+  }
+  const theirs = [...weight].sort((a, b) => b[1] - a[1]).slice(0, 3).filter(([, w]) => w / top.length >= 0.1).map(([name]) => name);
+  const yourTotal = you.adds?.abilities.reduce((s, a) => s + a.damage, 0) ?? 0;
+  const yours = (you.adds?.abilities ?? []).filter((a) => a.name !== 'Pet' && yourTotal && a.damage / yourTotal >= 0.1).slice(0, 3);
+  // "Blizzard (10 casts on average) and Cone of Cold (9)": the unit on the first only.
+  const list = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
+  const castsList = (rows: [string, number | undefined][], unit: string) =>
+    list(rows.map(([name, n], i) => `${name}${n ? ` (${fmt(n, 0)}${i === 0 ? ` ${Math.round(n) === 1 ? 'cast' : 'casts'}${unit}` : ''})` : ''}`));
+  const withAdds = [you, ...top].find((p) => p.adds?.names.length)?.adds;
+  const names = withAdds ? `the ${addNames(withAdds)}` : 'the adds';
+  const theirText = theirs.length ? ` Their damage on ${names} came mostly from ${castsList(theirs.map((n) => [n, avgCasts(n)]), ' on average')}` : '';
+  const yourText = yours.length
+    ? `; yours from ${castsList(yours.map((a) => [a.name, casts(you, a.name)]), '')}.`
+    : `; you cast ${list(theirs.map((n) => `${n} ${casts(you, n) ?? 0} times`))}.`;
+  const missed = theirs.filter((n) => !casts(you, n) && avgCasts(n) >= 2);
+  return [
+    {
+      severity: lostDps >= you.dps * 0.1 ? 'high' : 'medium',
+      area: 'Rotation',
+      title: missed.length ? `${missed.join(' and ')} on the adds` : `Less damage on adds than the ${G}`,
+      detail:
+        `${Gc} did a median of ${fmt(addDps.median, 0)} DPS on adds (${fmt(addShare.median, 0)}% of their damage); you did ${fmt(addDps.you, 0)} (${fmt(addShare.you, 0)}%). ` +
+        `Warcraft Logs counts damage on adds, so that's about ${fmt(lostDps, 0)} DPS of your parse.${theirText}${theirText ? yourText : ''}`,
+    },
+  ];
+}
 
 // Baseline mode: nobody to compare with, so only checks with a fixed answer. Fixed bars for cast efficiency or
 // GCD usage would mislead (a warrior is rage-bound: the sim of the same gear doesn't reach them either); the

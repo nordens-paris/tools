@@ -28,6 +28,8 @@ import { foldTickedChannels, hitChance, manaTicksAsBuffs, petFamily, raidTotems,
 import { hunterAplFile, hunterBeastMastery, hunterPet, hunterPlaystyle, hunterSurvival, hunterWhatIfs, missedWeaves, weaveDamage } from '../server/specs/hunter.ts';
 import { simRatesByName } from '../server/sim/luck.ts';
 import { mageAplFile, mageArmor, mageArcane } from '../server/specs/mage.ts';
+import { addNames, addsOf } from '../server/analysis/adds.ts';
+import { buildRequest, encounterOf, rotationAdds } from '../server/sim/request.ts';
 import { parseArmoryPage, simRace } from '../server/armory/race.ts';
 import { curseOf, demonsOf, sacrificeTickPct, warlockAplFile, warlockWhatIfs } from '../server/specs/warlock.ts';
 import { druidBalance, innervateUse } from '../server/specs/druid-balance.ts';
@@ -1124,4 +1126,81 @@ test("the player's own death: when, whether a resurrection brought them back, an
   assert.deepEqual(ownDeathOf([740_000, 755_000], [], 0, 800_000), { atSec: 740 });
   assert.deepEqual(ownDeathOf([50_000], [52_000], 0, 200_000), { atSec: 50, backAtSec: 52 });
   assert.equal(ownDeathOf([250_000], [], 0, 200_000), undefined);
+});
+
+test('adds the player hit become timed targets in the sim, each from the first hit to its death', () => {
+  const start = 1_000_000;
+  const hit = (t: number, target: number, instance: number, amount: number, sourceID = 7, ability = 'Arcane Explosion') => ({
+    timestamp: start + t,
+    type: 'damage',
+    sourceID,
+    targetID: target,
+    targetInstance: instance,
+    targetIsFriendly: false,
+    amount,
+    ability: { guid: 1, name: ability },
+  });
+  const enemies = [
+    { id: 50, name: 'Bandalar', type: 'Boss', icon: 'Boss', fights: [] },
+    { id: 83, name: 'Treant', type: 'NPC', icon: 'NPC', fights: [] },
+  ];
+  const damageEvents = [
+    hit(1_000, 50, 0, 5_000, 7, 'Frostbolt'),
+    hit(46_300, 83, 1, 1_000),
+    hit(47_000, 83, 2, 1_000),
+    hit(60_000, 83, 1, 1_000),
+    hit(62_000, 83, 2, 500, 99, 'Pet: Bite'),
+    // A third Treant, still up when the fight ended.
+    hit(198_500, 83, 3, 1_000),
+    // A friendly target (a mind-controlled player) is no add.
+    { ...hit(70_000, 12, 0, 9_999), targetIsFriendly: true },
+  ];
+  const deaths = [
+    { timestamp: start + 64_400, type: 'death', targetID: 83, targetInstance: 1 },
+    { timestamp: start + 70_000, type: 'death', targetID: 83, targetInstance: 2 },
+  ];
+  const out = addsOf({ damageEvents, deaths, bosses: new Set([50]), enemies, source: 7, start, end: start + 200_000, totalDamage: 9_500 + 5_000 });
+  assert.deepEqual(out.adds, [
+    { name: 'Treant', spawnSec: 46.3, diesSec: 64.4 },
+    { name: 'Treant', spawnSec: 47, diesSec: 70 },
+    { name: 'Treant', spawnSec: 198.5 },
+  ]);
+  assert.equal(out.damage?.count, 3);
+  assert.equal(Math.round(out.damage!.damagePct), 31);
+  assert.deepEqual(out.damage?.abilities, [
+    { name: 'Arcane Explosion', damage: 4_000 },
+    { name: 'Pet', damage: 500 },
+  ]);
+  assert.equal(addNames(out.damage!), 'Treants');
+  // Without the boss among the enemies every hit would look like one on an add: none then.
+  assert.deepEqual(addsOf({ damageEvents, deaths, bosses: new Set(), enemies, source: 7, start, end: start + 200_000, totalDamage: 14_500 }), { adds: [] });
+  // A stray hit (under 3% of the damage) is counted but makes no add fight in the sim.
+  const stray = addsOf({ damageEvents: [hit(1_000, 50, 0, 100_000), hit(50_000, 83, 1, 1_000)], deaths, bosses: new Set([50]), enemies, source: 7, start, end: start + 200_000, totalDamage: 101_000 });
+  assert.deepEqual(stray.adds, []);
+  assert.equal(stray.damage?.count, 1);
+});
+
+test('sim requests carry the adds as timed targets, except for tanks and rotations that lose damage on them', () => {
+  const raw = { encounterId: 3337, encounterName: 'Bandalar, Summit Guardian', adds: [{ name: 'Treant', spawnSec: 46.3, diesSec: 64.4 }, { name: 'Treant', spawnSec: 50 }] };
+  const encounter = encounterOf(raw as never);
+  assert.equal(encounter.adds?.length, 2);
+  const player = { name: 'P', race: 'RaceGnome', gear: [], consumes: [], flags: {}, talents: '', aplFile: 'mage-frost.apl.json', timing: { cooldowns: [] }, specOptions: {} };
+  const env = { raidBuffs: {}, partyBuffs: {}, individualBuffs: {}, debuffs: {}, bonusStats: {}, detected: [] };
+  const targets = (aplFile: string, tank?: object) =>
+    buildRequest({ spec: mageArcane, player: { ...player, aplFile } as never, env: env as never, durationSec: 200, encounter, iterations: 10, tank: tank as never }).encounter!.targets;
+  const t = targets('mage-frost.apl.json') ?? [];
+  assert.equal(t.length, 3);
+  assert.deepEqual(
+    t.slice(1).map((x) => [x.id, x.disabledAtStart, (x.targetInputs ?? []).map((i) => i.numberValue)]),
+    [
+      [99990, true, [46.3, 64.4]],
+      // No death in the log: it dies after the fight.
+      [99990, true, [50, 201]],
+    ],
+  );
+  assert.equal(targets('warlock-aff-wrack.apl.json')?.length, 1);
+  assert.equal(targets('mage-frost.apl.json', { swingSpeed: 2, dualWield: false, minBaseDamage: 1000 })?.length, 1);
+  assert.equal(rotationAdds('mage-frost.apl.json'), 'aoe');
+  assert.equal(rotationAdds('mage-arcane.apl.json'), 'none');
+  assert.equal(rotationAdds('warlock-aff-wrack.apl.json'), 'boss');
 });

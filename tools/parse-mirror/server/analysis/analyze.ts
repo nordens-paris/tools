@@ -6,11 +6,12 @@ import type { AnalysisResult, ComparisonGroup, Finding, MetricRow, PlayerFight }
 import { mayBeDps, specForIcon, specNameFor, supportedSpecs } from '../specs/index.ts';
 import type { SpecConfig } from '../specs/types.ts';
 import type { WclClient } from '../wcl/client.ts';
-import { unsimmedGear } from '../sim/request.ts';
+import { rotationAdds, setupFromRaw, unsimmedGear } from '../sim/request.ts';
 import { rankingZoneOf, talentPointsOf } from '../wcl/forever.ts';
 import type { WclActor, WclFight, WclFightsResponse, WclRanking } from '../wcl/types.ts';
 import { isPending, parseOf, parsesFor } from './characters.ts';
 import { collectPlayerFight, findFight, type PlayerFightRaw } from './collect.ts';
+import { addNames } from './adds.ts';
 import { buildFindings } from './findings.ts';
 import { markSharedGaps } from './gaps.ts';
 import { bossMeleeShares, TANKED_SHARE } from './tank/data.ts';
@@ -170,11 +171,19 @@ export async function analyze(
     : groupFindings;
 
   // A death is shown at the top of the page (DeathBanner), not among these notes.
-  // Adds count, as Warcraft Logs ranks them; the sim has one target, so cleave and AoE on them can put you over it.
-  const { dps, bossDps } = you.fight;
-  if (bossDps !== undefined && dps > 0 && bossDps < dps * 0.85) {
+  // Adds count, as Warcraft Logs ranks them, and every sim fights the adds its player hit (adds.ts).
+  const adds = you.fight.adds;
+  if (adds && adds.damagePct >= 15) {
+    const names = addNames(adds);
+    const counts = `${Math.round(adds.damagePct)}% of your damage went to adds (${names}). It counts, as it does on Warcraft Logs`;
+    const fought = `so your sim fought the same ${adds.count} adds, each from your first hit on it to its death,`;
+    const rotation = rotationAdds(setupFromRaw(you, spec).aplFile);
     warnings.push(
-      `${Math.round((1 - bossDps / dps) * 100)}% of your damage went to adds. It counts, as it does on Warcraft Logs. The sim has one target, so cleave and AoE on adds can put you over 100% of it; the players you're compared with had the adds too.`,
+      rotation === 'aoe'
+        ? `${counts}, ${fought} and switched to its AoE spells while three or more targets were up. The ${group.players} each had theirs in their own sims.`
+        : rotation === 'none'
+          ? `${counts}, ${fought} but the sim's ${spec.specName} rotation has no AoE: it stays on the boss, and only what hits several targets by itself reaches the adds. Your damage on them can put you over 100% of it.`
+          : `${counts}. The sim's ${spec.specName} rotation is built for several bosses and loses damage on short-lived adds, so your sim fights the boss alone, and your damage on the adds can put you over 100% of it.`,
     );
   }
   if (you.combatant === undefined) warnings.push('No gear/talent info in the log for this player (combatant info missing).');
@@ -491,6 +500,17 @@ function buildMetrics(spec: SpecConfig, you: PlayerFight, top: PlayerFight[]): A
   // Rows where nobody has a value (e.g. an untalented ability) are just noise.
   const nonZero = (rows: MetricRow[]) => rows.filter((r) => r.you > 0 || r.top.some((v) => (v ?? 0) > 0));
 
+  // Abilities that did a real share of someone's damage on adds (Blizzard, Hellfire...), beside the spec's own list.
+  const tracked = new Set(spec.trackedCasts.map((t) => t.name));
+  const addCasts = [
+    ...new Set(
+      [you, ...top].flatMap((p) => {
+        const total = p.adds?.abilities.reduce((s, a) => s + a.damage, 0) ?? 0;
+        return (p.adds?.abilities ?? []).filter((a) => total && a.damage / total >= 0.1 && a.name !== 'Pet').map((a) => a.name);
+      }),
+    ),
+  ].filter((name) => !tracked.has(name));
+
   const anyPi = [you, ...top].some((p) => p.powerInfusion);
   const noPi = (p: PlayerFight) => p.dps - (p.powerInfusion?.dps ?? 0);
 
@@ -509,6 +529,13 @@ function buildMetrics(spec: SpecConfig, you: PlayerFight, top: PlayerFight[]): A
       ...([you, ...top].some((p) => p.pets?.some((x) => x.kind === 'pet'))
         ? [row('petShare', 'Pet damage share', petShare(you), top.map(petShare), null, { unit: '%' })]
         : []),
+      // Damage on adds counts on Warcraft Logs: compared when anyone put a real share of theirs there.
+      ...([you, ...top].some((p) => (p.adds?.damagePct ?? 0) >= 5)
+        ? [
+            row('addShare', 'Damage on adds', you.adds?.damagePct ?? 0, top.map((p) => p.adds?.damagePct ?? 0), null, { unit: '%' }),
+            row('addDps', 'DPS on adds', you.adds?.dps ?? 0, top.map((p) => p.adds?.dps ?? 0), true, { digits: 0 }),
+          ]
+        : []),
       row('active', spec.activityLabel, you.activePct, top.map((p) => p.activePct), true, { unit: '%' }),
       row('idle', 'Idle time', you.idleSec, top.map((p) => p.idleSec), false, { unit: 's' }),
       ...(spec.rageFromDamageTaken
@@ -519,7 +546,7 @@ function buildMetrics(spec: SpecConfig, you: PlayerFight, top: PlayerFight[]): A
           ]
         : []),
     ],
-    casts: nonZero(spec.trackedCasts.map((t) =>
+    casts: nonZero([...spec.trackedCasts, ...addCasts.map((name) => ({ name, higherIsBetter: null }))].map((t) =>
       row(`cpm:${t.name}`, t.name, cpm(you, t.name), top.map((p) => cpm(p, t.name)), t.higherIsBetter, {
         icon: icon(t.name),
         unit: '/min',
