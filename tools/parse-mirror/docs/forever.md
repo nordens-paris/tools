@@ -426,10 +426,17 @@ The WoWSims APLs that count targets (Frost mage, warriors, hunters, Elemental an
 and Demonology) switch to their AoE group at three targets, the boss included; on Bandalar Kimjong's sim casts about
 eight Blizzards and puts 40% of its damage on the Treants, and his execution reads 95% instead of 116%. The rest
 (Arcane and Fire mages, rogues, Shadow, Feral, Retribution) stay on the boss, and only what hits several targets by
-itself (Consecration, Seal of Command, Whirlwind's extra targets) reaches the adds. Affliction's multi-target logic
-curses and DoTs every target, which on short-lived Treants cost its sim 25% (805 to 612 DPS, where real warlocks
-Hellfire them), so `ROTATIONS_WITHOUT_ADDS` keeps the boss alone for it. The note under the findings says which of the
-three a player got.
+itself (Consecration, Seal of Command, Whirlwind's extra targets) reaches the adds. The note under the findings says
+which a player got.
+
+Warlocks follow the log (`warlockAdds` in `specs/warlock.ts`). Every Affliction warlock on the Bandalar kills
+Hellfired the Treants (2-7 casts) and kept their DoTs on the boss. WoWSims' Affliction rotation instead curses and DoTs
+every target, which cost its sim 25% (805 to 612 DPS). So Affliction with Wrack keeps its DoTs and curse on the boss,
+and a warlock who cast Hellfire gets the Destruction rotation's own: step within 5 yards and channel it while three
+targets are there, ahead of the DoTs, cutting a Wrack channel short. Dotty Mcnutty's sim went from 805 to 925 DPS with
+4.4 Hellfires, 67% of its damage on the boss as in his log (68%); placed at the filler instead, a running Wrack held
+it to half the log's Hellfires, and SM/Ruin, which DoTs every target, never got to it. A warlock who never cast
+Hellfire gets none, in the Destruction and Demonology rotations too, and doesn't step in for it.
 
 The page compares damage on adds as share and DPS (Rotation tab, "Damage on adds"), adds the abilities that did a
 tenth of someone's damage on adds to Casts per minute, and `addFindings` (`findings.ts`) names the group's spells on

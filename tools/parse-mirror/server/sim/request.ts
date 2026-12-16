@@ -7,7 +7,7 @@ import { consumableById, PotionClass } from '../data/consumes.ts';
 import { enchantInfo, itemInfo, loadJson, simItemId } from '../data/db.ts';
 import { SIM_STANCE, STANCE_SPELL, STANCES, stancesFor, type Stance } from '../analysis/stance.ts';
 import { bossInfo, type BossInfo } from '../game.ts';
-import { talentSplit, type PlayerUse, type SpecConfig } from '../specs/types.ts';
+import { talentSplit, type AplRotation, type PlayerUse, type SpecConfig } from '../specs/types.ts';
 import type { WclGear } from '../wcl/types.ts';
 import { buildEnvironment, type SimEnvironment } from './environment.ts';
 import type { ConsumesSpec, RaidSimRequest } from './proto/wowsims.ts';
@@ -245,18 +245,19 @@ const atOrAfter = (sec: number) => ({ cmp: { op: 'OpGe', lhs: { currentTime: {} 
 
 /** The player's rotation: the APL file with the spec's switches and the player's timed cooldowns. Exported for tests. */
 /**
- * Rotations that lose damage on adds: Affliction's multi-target logic is built for several bosses that live all fight
- * (it curses and DoTs each one), so on short-lived adds it spends its GCDs on DoTs that never finish, where players
- * Hellfire them. Their sims fight the boss alone.
+ * How a player's sim rotation fights adds, after the spec's edits: 'aoe' when something it can do counts the targets
+ * (its AoE switch at three, a warlock's Hellfire), 'none' when nothing does, so it stays on the boss. Hidden actions
+ * don't count; groups and variables count when a shown action uses them.
  */
-const ROTATIONS_WITHOUT_ADDS = new Set(['warlock-aff-wrack.apl.json']);
-
-/**
- * How the sim's rotation fights adds: 'aoe' switches to its AoE spells while three or more targets are up (its APL
- * counts the targets), 'none' has no AoE and stays on the boss, 'boss' gets no adds (ROTATIONS_WITHOUT_ADDS).
- */
-export const rotationAdds = (aplFile: string): 'aoe' | 'none' | 'boss' =>
-  ROTATIONS_WITHOUT_ADDS.has(aplFile) ? 'boss' : JSON.stringify(loadJson(aplFile)).includes('"numberTargets"') ? 'aoe' : 'none';
+export function rotationAdds(spec: SpecConfig, player: SimPlayerSetup): 'aoe' | 'none' {
+  const apl = loadRotation(spec, player) as unknown as AplRotation;
+  const shown = apl.priorityList.filter((i) => !i.hide);
+  const parts = JSON.stringify(shown);
+  const groups = (apl.groups ?? []).filter((g) => parts.includes(`"groupName":"${g.name}"`));
+  const used = parts + JSON.stringify(groups);
+  const variables = (apl.valueVariables ?? []).filter((v) => used.includes(`"name":"${v.name}"`));
+  return (used + JSON.stringify(variables)).includes('"numberTargets"') ? 'aoe' : 'none';
+}
 
 export function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
   const { aplFile, timing, skipSpells = [], gear } = player;
@@ -283,6 +284,7 @@ export function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
     if (spellId !== undefined && skipSpells.includes(spellId)) item.hide = true;
   }
   spec.sim.aplEdit?.(apl.priorityList, player.used ?? { used: [], ownAuras: [] });
+  spec.sim.aplRewrite?.(apl as AplRotation, player.used ?? { used: [], ownAuras: [] }, aplFile);
 
   // Use cooldowns when the player did. Without an APL action for it, WoWSims would use it on pull.
   const timed: { spellId: { spellId: number; tag?: number }; atSec?: number; keepCondition?: boolean; prepull?: boolean; stanceSwap?: boolean }[] = timing.cooldowns.map((c) => ({
@@ -464,7 +466,7 @@ export function buildRequest(opts: {
         },
         // The adds the player hit, each in its own window. Like the boss but out of the fight until it spawns, and
         // they don't attack. Tank sims keep the boss alone: they model the boss's melee.
-        ...(opts.tank || ROTATIONS_WITHOUT_ADDS.has(player.aplFile) ? [] : (encounter.adds ?? [])).map((add) => ({
+        ...(opts.tank ? [] : (encounter.adds ?? [])).map((add) => ({
           id: TIMED_ADD_ID,
           name: add.name,
           level: boss.level,

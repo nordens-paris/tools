@@ -31,7 +31,8 @@ import { mageAplFile, mageArmor, mageArcane } from '../server/specs/mage.ts';
 import { addNames, addsOf } from '../server/analysis/adds.ts';
 import { buildRequest, encounterOf, rotationAdds } from '../server/sim/request.ts';
 import { parseArmoryPage, simRace } from '../server/armory/race.ts';
-import { curseOf, demonsOf, sacrificeTickPct, warlockAplFile, warlockWhatIfs } from '../server/specs/warlock.ts';
+import { curseOf, demonsOf, sacrificeTickPct, warlockAffliction, warlockAplFile, warlockWhatIfs } from '../server/specs/warlock.ts';
+import type { AplListItem, SpecConfig } from '../server/specs/types.ts';
 import { druidBalance, innervateUse } from '../server/specs/druid-balance.ts';
 import { elementalImbue, shamanElemental } from '../server/specs/shaman-elemental.ts';
 import { shamanEnhancement } from '../server/specs/shaman-enhancement.ts';
@@ -1138,7 +1139,7 @@ test('adds the player hit become timed targets in the sim, each from the first h
     targetInstance: instance,
     targetIsFriendly: false,
     amount,
-    ability: { guid: 1, name: ability },
+    ability: { guid: ability === 'Melee' ? 1 : 1449, name: ability },
   });
   const enemies = [
     { id: 50, name: 'Bandalar', type: 'Boss', icon: 'Boss', fights: [] },
@@ -1149,7 +1150,7 @@ test('adds the player hit become timed targets in the sim, each from the first h
     hit(46_300, 83, 1, 1_000),
     hit(47_000, 83, 2, 1_000),
     hit(60_000, 83, 1, 1_000),
-    hit(62_000, 83, 2, 500, 99, 'Pet: Bite'),
+    hit(62_000, 83, 2, 500, 99, 'Bite'),
     // A third Treant, still up when the fight ended.
     hit(198_500, 83, 3, 1_000),
     // A friendly target (a mind-controlled player) is no add.
@@ -1172,6 +1173,11 @@ test('adds the player hit become timed targets in the sim, each from the first h
     { name: 'Pet', damage: 500 },
   ]);
   assert.equal(addNames(out.damage!), 'Treants');
+  // Each ability's damage and hits on the adds, under the luck analysis's names, for Play by ability.
+  assert.deepEqual(out.byAbility, {
+    'Arcane Explosion': { damage: 4_000, hits: 4, ticks: 0 },
+    'Pet: Bite': { damage: 500, hits: 1, ticks: 0 },
+  });
   // Without the boss among the enemies every hit would look like one on an add: none then.
   assert.deepEqual(addsOf({ damageEvents, deaths, bosses: new Set(), enemies, source: 7, start, end: start + 200_000, totalDamage: 14_500 }), { adds: [] });
   // A stray hit (under 3% of the damage) is counted but makes no add fight in the sim.
@@ -1180,7 +1186,7 @@ test('adds the player hit become timed targets in the sim, each from the first h
   assert.equal(stray.damage?.count, 1);
 });
 
-test('sim requests carry the adds as timed targets, except for tanks and rotations that lose damage on them', () => {
+test('sim requests carry the adds as timed targets, except for tanks', () => {
   const raw = { encounterId: 3337, encounterName: 'Bandalar, Summit Guardian', adds: [{ name: 'Treant', spawnSec: 46.3, diesSec: 64.4 }, { name: 'Treant', spawnSec: 50 }] };
   const encounter = encounterOf(raw as never);
   assert.equal(encounter.adds?.length, 2);
@@ -1198,9 +1204,43 @@ test('sim requests carry the adds as timed targets, except for tanks and rotatio
       [99990, true, [50, 201]],
     ],
   );
-  assert.equal(targets('warlock-aff-wrack.apl.json')?.length, 1);
+  assert.equal(targets('warlock-aff-wrack.apl.json')?.length, 3);
   assert.equal(targets('mage-frost.apl.json', { swingSpeed: 2, dualWield: false, minBaseDamage: 1000 })?.length, 1);
-  assert.equal(rotationAdds('mage-frost.apl.json'), 'aoe');
-  assert.equal(rotationAdds('mage-arcane.apl.json'), 'none');
-  assert.equal(rotationAdds('warlock-aff-wrack.apl.json'), 'boss');
+  const rotation = (spec: SpecConfig, aplFile: string, used: string[] = []) =>
+    rotationAdds(spec, { ...player, aplFile, used: { used, ownAuras: [] } } as never);
+  assert.equal(rotation(mageArcane, 'mage-frost.apl.json'), 'aoe');
+  assert.equal(rotation(mageArcane, 'mage-arcane.apl.json'), 'none');
+});
+
+test('warlocks Hellfire the adds when they did in the log, and Affliction keeps its DoTs on the boss', () => {
+  const player = { name: 'P', race: 'RaceOrc', gear: [], consumes: [], flags: {}, talents: '', timing: { cooldowns: [] }, specOptions: {} };
+  const rotation = (aplFile: string, used: string[]) => loadRotation(warlockAffliction, { ...player, aplFile, used: { used, ownAuras: [] } } as never);
+  const shown = (apl: { priorityList: AplListItem[] }) => apl.priorityList.filter((i) => !i.hide);
+  const hellfires = (apl: { priorityList: AplListItem[] }) => shown(apl).filter((i) => i.action.castSpell?.spellId.spellId === 11684).length;
+  const multiTarget = (apl: object) => JSON.stringify(shown(apl as { priorityList: AplListItem[] })).includes('"changeTarget"') || JSON.stringify(shown(apl as { priorityList: AplListItem[] })).includes('Multi Target DoT Logic');
+  const rotationOf = (aplFile: string, used: string[]) => rotationAdds(warlockAffliction, { ...player, aplFile, used: { used, ownAuras: [] } } as never);
+
+  // Affliction with Wrack, no Hellfire in the log: its DoTs and curse stay on the boss, nothing reaches the adds.
+  const plain = rotation('warlock-aff-wrack.apl.json', ['Wrack']);
+  assert.equal(hellfires(plain), 0);
+  assert.equal(multiTarget(plain), false);
+  assert.ok(!JSON.stringify(plain.groups?.find((g) => g.name === 'Single/Multi Target Curse Logic')).includes('changeTarget'));
+  assert.equal(rotationOf('warlock-aff-wrack.apl.json', ['Wrack']), 'none');
+
+  // With Hellfire: the step in and the Hellfire go ahead of the DoTs, and a Wrack channel stops for it.
+  const hf = rotation('warlock-aff-wrack.apl.json', ['Wrack', 'Hellfire']);
+  const list = shown(hf);
+  const at = list.findIndex((i) => i.action.castSpell?.spellId.spellId === 11684);
+  assert.ok(at > 0 && 'move' in list[at - 1].action);
+  assert.ok(list.findIndex((i) => JSON.stringify(i.action).includes('Single Target DoT Logic')) > at);
+  assert.ok(hf.valueVariables?.some((v) => v.name === 'in 5y range of 3T'));
+  assert.ok(JSON.stringify(list.find((i) => 'channelSpell' in i.action)).includes('in 5y range of 3T'));
+  assert.equal(rotationOf('warlock-aff-wrack.apl.json', ['Hellfire']), 'aoe');
+
+  // SM/Ruin gets the Hellfire ahead of its multi-DoTs; Destruction keeps its own, unless the warlock never cast it.
+  const ruin = shown(rotation('warlock-sm-ruin.apl.json', ['Hellfire']));
+  assert.ok(ruin.findIndex((i) => i.action.castSpell?.spellId.spellId === 11684) < ruin.findIndex((i) => 'strictMultidot' in i.action));
+  assert.equal(hellfires(rotation('warlock-destro.apl.json', ['Hellfire'])), 1);
+  const destro = shown(rotation('warlock-destro.apl.json', []));
+  assert.equal(destro.filter((i) => i.action.castSpell?.spellId.spellId === 11684 || 'move' in i.action).length, 0);
 });

@@ -9,6 +9,25 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.5 (16 December 2026)
+
+### New
+
+- **Warlocks Hellfire the adds.** A warlock who cast Hellfire in the log now Hellfires the adds in the sim too: it steps
+  in and channels Hellfire while three targets are close, ahead of its DoTs, as the Affliction warlocks on Bandalar did.
+  Affliction keeps its DoTs and curse on the boss instead of the sim's habit of DoTing every add, so its sims fight
+  the adds again (v0.9.4 kept them on the boss alone). An Affliction warlock on Bandalar went from 96 % of a boss-only
+  sim to 84 % of one with Hellfire, about the same share of damage on the boss as in the log. A warlock who never cast
+  Hellfire doesn't get it in any rotation.
+
+### Fixed
+
+- **Play by ability counts the adds on both sides.** Since v0.9.4 the sim's side of each row had its damage on the adds
+  and the log's side only the boss, so a spell that hits the adds looked far behind its sim: Hellfire was a warlock's
+  top "Fix first" at 87 fewer hits a minute than the sim. Now the log's damage and hits on the adds count too, and the
+  rows add up again. A Frost mage who Arcane Exploded the Treants instead of Blizzarding them now sees both sides of
+  that swap: Blizzard 581 DPS behind the top 10, Arcane Explosion 469 ahead.
+
 ## v0.9.4 (16 December 2026) · Windows package
 
 ### New

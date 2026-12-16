@@ -81,6 +81,26 @@ test('ability rows match the log and the sim by name, with casts or hits', () =>
   close(melee.simDps, 600);
 });
 
+test('with adds in the sim, ability rows count the log\'s damage and hits on the adds too', () => {
+  // A Hellfire tick hits every target: the sim's action sums them, the log's outcome is on the boss alone.
+  const sim = {
+    actions: [{ id: { spellId: 11682 }, targets: [{ casts: 60, hits: 60, damage: 30000 }, { casts: 120, hits: 120, damage: 60000 }] }],
+    auras: [],
+  } as unknown as SimPlayerMetrics;
+  const raw = {
+    fight: { durationSec: 100, casts: [{ name: 'Hellfire', casts: 4 }] },
+    outcomes: [{ name: 'Hellfire Effect', total: 10000, landed: 20, crits: 0, avoided: 0, normalAvg: 500, critAvg: 0 }],
+    addAbilities: { 'Hellfire Effect': { damage: 50000, hits: 110, ticks: 0 } },
+  } as unknown as PlayerFightRaw;
+  const rows = abilityRows(raw, sim, 1, { abilities: [] } as unknown as Parameters<typeof abilityRows>[3]);
+  const effect = rows.find((r) => r.name === 'Hellfire Effect')!;
+  assert.equal(effect.byHits, true);
+  close(effect.realDps, 600);
+  assert.equal(effect.casts, 130);
+  close(effect.simDps, 900);
+  close(effect.simCasts, 180);
+});
+
 test("a bleed the log shows only as damage (Deep Wound) compares the log's hits with the sim's ticks", () => {
   // WoW Forever's sim casts Deep Wound's bleed (412609) once per crit with no hit of its own; the damage is ticks.
   const sim = {

@@ -335,8 +335,9 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   `game.ts`). The spec's `timedCooldowns` (e.g. Recklessness, Arcane Power) are used at
   the time the player used them, and not at all if they didn't. The adds the player hit follow the boss as targets
   of `wowsims-patches/timed-adds.patch` (preset 99990, "Timed Add"): each spawns and dies at its own target inputs,
-  deals no damage and gets none of the raid's debuffs. Tank sims and `ROTATIONS_WITHOUT_ADDS` (Affliction) leave them
-  out; `rotationAdds` says which rotations switch to AoE for them (their APL counts the targets).
+  deals no damage and gets none of the raid's debuffs. Tank sims leave them out; `rotationAdds` says whether the
+  player's rotation, after the spec's edits, switches to AoE for them (a shown action counts the targets). A spec's
+  `aplRewrite` can change the whole APL, groups and variables too: `warlockAdds` adds Hellfire for warlocks who cast it.
 - **`environment.ts`** translates buffs and debuffs from the log into WoWSims' raid/party/individual
   buffs and debuffs, plus mana from others (Innervate, Mana Tide). Buffs WoWSims doesn't
   know (world buffs like Rallying Cry...) are added as stats weighted by uptime. Trinkets' on-use buffs
@@ -376,7 +377,9 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   The values are only used on the server and aren't stored in the result. The browser's worker rounds them to
   0.1 DPS to keep the upload small (about 15 KB per sim at 2,500 iterations).
 - **`abilities.ts`**: per ability real DPS on the boss, the sim's DPS and casts (or hits for Melee,
-  procs and pets), with the names matched as in `luck.ts`. Used by Play by ability.
+  procs and pets), with the names matched as in `luck.ts`. Used by Play by ability. When the sim fought adds, both
+  sides count them: the sim's actions sum every target, and the log's damage and hits on the adds
+  (`addAbilities`, from `adds.ts`) join its boss outcomes, which stay boss-only for the luck analysis.
 
 `shared/dpsGap.ts` splits the difference to each top player into gear & buffs, kill time, play and luck
 (`gapParts`), gives the tiles' ± (`gapNoise`: only what's measured, the sim's noise and the luck numbers') and splits
