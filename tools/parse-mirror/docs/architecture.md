@@ -375,7 +375,7 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   `deltaSe` on what-ifs and `noise` (gear, kill time) on each player get the small shared noise, and
   `groupGapSe` gives the sim's noise in the tiles' group average (`noise.group` on your row).
   The values are only used on the server and aren't stored in the result. The browser's worker rounds them to
-  0.1 DPS to keep the upload small (about 15 KB per sim at 2,500 iterations).
+  0.1 DPS to keep the upload small (about 6 KB per sim at the browser's 1,000 iterations).
 - **`abilities.ts`**: per ability real DPS on the boss, the sim's DPS and casts (or hits for Melee,
   procs and pets), with the names matched as in `luck.ts`. Used by Play by ability. When the sim fought adds, both
   sides count them: the sim's actions sum every target, and the log's damage and hits on the adds

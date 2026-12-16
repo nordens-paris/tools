@@ -1,6 +1,6 @@
 {
   "name": "parse-mirror",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "private": true,
   "description": "Compares a player's Warcraft Logs kill with the top 10 of the same spec, with WoWSims what-if sims.",
   "type": "module",
