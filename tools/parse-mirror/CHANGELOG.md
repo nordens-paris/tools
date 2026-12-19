@@ -9,6 +9,76 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.8 (19 December 2026) · Windows package
+
+A round of fixes from a review of the whole code.
+
+### Fixed
+
+- **Healer and tank pages on your own key work again.** Since v0.9.0 the browser code for them pulled in a file
+  that only works on the server, so they failed to load. A test now checks that nothing in the browser's code
+  imports Node modules.
+- **One failing sim no longer fails the whole Sim tab.** A compared player or a what-if that WoWSims rejects is left
+  out with a note; for tanks, a peer or a gear swap with a warning. Only your own sim failing still fails the run.
+- **Browser sims:** a sim stuck for 10 minutes fails and its worker is replaced, instead of the worker being given
+  the next sim. A result that doesn't reach the server is sent again before the run gives up. Opening the same fight
+  twice runs its sims once, and leaving a fight stops its sims, so they don't keep your cores busy.
+- **Warcraft Logs requests time out** after 60 s (rankings after 30 s) and are tried again, on the server and in
+  the browser, instead of a hung request holding up a page for good. Waiting out a rate limit no longer blocks
+  other requests, and one visitor's slow or rate-limited key no longer holds up everyone else's.
+- Visitor mistakes (a trash fight, a player who isn't in the report, a character below level 60) answer as such
+  instead of as a server failure.
+- Logs in other languages: renaming abilities to the game's names no longer changes the cached copies other requests
+  share.
+- An event view longer than 50 pages is logged as cut off instead of silently ending early.
+
+### Security
+
+- The site sends a Content-Security-Policy and other security headers.
+- A local install only answers requests addressed to `localhost`, so a web page can't reach it under a name of its
+  own.
+- Tank analyses that browsers send for sims are checked more strictly, can't replace one already there, and have a
+  memory cap; analyses whose sims are running are never dropped to make room.
+- Per-visitor limits can no longer be overshot by one large request.
+- **Update Parse Mirror** checks the download's checksum before it replaces anything.
+
+### Faster
+
+- **Sims you've run before come from your browser's cache.** Every sim uses the same random seed, so the same
+  request gives the same result: a second analysis of the same boss and spec reused 20 of its 36 sims, 56 s → 24 s.
+- **The hosted site runs 500 sim iterations instead of 1,000**, about half the time. On a Bandalar kill no shown
+  percentage moved by more than 0.33 points and no what-if by more than 2 DPS, inside the ± the page shows. Local
+  installs keep 1,000 (2,500 with the command line sim).
+- **The page's first download is less than half** (231 → 104 kB gzipped): the healer, tank, raid, guild and progress
+  pages load when first opened.
+- **The sim download is 4.9 MB instead of 6.8** on the hosted site (brotli).
+- Armory lookups start as soon as a player's casts are in, instead of after all their other requests, so they no
+  longer add up to 4 s at the end of an analysis.
+- Recent Warcraft Logs answers are kept parsed in memory, which takes about two thirds off a cached analysis's CPU.
+
+### Changed
+
+- The server's routes moved from `server/index.ts` to `server/app.ts`, which tests run with a fake Warcraft Logs
+  client, and the fight collector is split into smaller tested parts. New tests cover the routes, the request core,
+  partial sim failures (DPS and tank), stuck sim workers and the collector, and whole fights replayed from recorded
+  Warcraft Logs answers (`scripts/record-fights.ts`).
+- The disk cache is trimmed every hour, with the armory lookups.
+
+## v0.9.7 (19 December 2026)
+
+### Changed
+
+- **WoWSims Forever 1.0.101** as the sim (from 1.0.74): item database and hotfixes as of 19 December, raid loot from
+  Valdrus Blackthorne, the Council of Thorns, Darlissa and Umbrinoth, measured proc rates for a dozen weapons and
+  Darkmoon Card: Heroism, Elemental Sharpening Stone's crit on both hands, druid form specials without weapon procs,
+  a paladin's new judgement replacing their previous one, Fury warriors' Whirlwind before Execute and Enrage's
+  3 second rule.
+- **Rogues use Slice and Dice when they did.** The sim's rogue rotation now only casts Slice and Dice when told to
+  (before, it did with Improved Slice and Dice talented), so it's switched on for rogues who cast it in the log, like
+  Backstab, Expose Armor and the openers.
+- The rogue and Protection warrior talent builds used when a log has no talent tree follow the sim's new presets
+  (rogues: Combat BS, Combat Venom and Hemo Seal Fate are new).
+
 ## v0.9.6 (16 December 2026)
 
 ### Changed

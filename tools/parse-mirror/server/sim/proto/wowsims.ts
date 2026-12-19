@@ -15,6 +15,7 @@ export type APLValueType = 'ValueTypeUnknown' | 'ValueTypeBool' | 'ValueTypeInt'
 export type APLValueWarlockTimeToHalfTick_WrackDot = 'Corruption' | 'SiphonLife' | 'BaneOfAgony' | number;
 export type AreaType = 'AreaTypeUnknown' | 'AreaTypeForestGrassland' | 'AreaTypeMountainous' | 'AreaTypeSnowy' | 'AreaTypeDesert' | 'AreaTypeSwamp' | 'AreaTypeWasteland' | 'AreaTypeHaunted' | 'AreaTypeCavernous' | 'AreaTypeVolcanic' | 'AreaTypeStrongholdsCities' | 'AreaTypeDay' | 'AreaTypeNight' | 'AreaTypeWater' | 'AreaTypeSpring' | 'AreaTypeSummer' | 'AreaTypeAutumn' | 'AreaTypeWinter' | number;
 export type ArmorType = 'ArmorTypeUnknown' | 'ArmorTypeCloth' | 'ArmorTypeLeather' | 'ArmorTypeMail' | 'ArmorTypePlate' | number;
+export type BindType = 'BindTypeNone' | 'BindTypeOnPickup' | 'BindTypeOnEquip' | 'BindTypeOnUse' | 'BindTypeQuest' | number;
 export type BulkRankingStep = 'BulkRankingStepUnknown' | 'BulkRankingStepError' | 'BulkRankingStepSort' | 'BulkRankingStepComplete' | 'BulkRankingStepNarrow' | number;
 export type Class = 'ClassUnknown' | 'ClassWarrior' | 'ClassPaladin' | 'ClassHunter' | 'ClassRogue' | 'ClassPriest' | 'ClassShaman' | 'ClassMage' | 'ClassWarlock' | 'ClassDruid' | 'ClassExtra1' | 'ClassExtra2' | 'ClassExtra3' | 'ClassExtra4' | 'ClassExtra5' | 'ClassExtra6' | number;
 export type ConsumableType = 'ConsumableTypeUnknown' | 'ConsumableTypePotion' | 'ConsumableTypeFlask' | 'ConsumableTypeFood' | 'ConsumableTypeScroll' | 'ConsumableTypeExplosive' | 'ConsumableTypeImbue' | 'ConsumableTypeOther' | 'ConsumableTypeHerb' | 'ConsumableTypeBandage' | 'ConsumableTypeDevice' | 'ConsumableTypeElixir' | 'ConsumableTypeConjured' | 'ConsumableTypeWeaponImbue' | number;
@@ -840,7 +841,7 @@ export interface APLValueWarlockTimeToHalfTick {
 }
 export interface AreaStats {
   areaType?: AreaType;
-  stats?: Record<string, number>;
+  unitStats?: UnitStats;
 }
 export interface AsyncAPIResult {
   progressId?: string;
@@ -899,6 +900,24 @@ export interface BulkCombinationCountResult {
   combinations?: number;
   error?: ErrorOutcome;
 }
+export interface BulkCombinationsSelection {
+  items?: ItemSpec[];
+}
+export interface BulkDropsSelection {
+  sources?: string[];
+  excludedItemIds?: number[];
+}
+export interface BulkDropsSettings {
+  sources?: string[];
+  excluded?: number[];
+  view?: string;
+  order?: string;
+  itemOrder?: string;
+  filters?: DatabaseFilters;
+  combinedGain?: boolean;
+  target?: number;
+  metric?: PrecisionMetric;
+}
 export interface BulkEnchantPreset {
   name?: string;
   slots?: BulkEnchantSlotOptions[];
@@ -930,6 +949,7 @@ export interface BulkGearResult {
   gear?: EquipmentSpec;
   dpsMetrics?: DistributionMetrics;
   pairedErrorToBaseline?: number;
+  pairedDiffToBaseline?: number;
   tieGroup?: number;
 }
 export interface BulkGearSetRef {
@@ -962,6 +982,10 @@ export interface BulkRankingDecideResult {
   settledPairs?: number;
   totalPairs?: number;
 }
+export interface BulkRankingMetrics {
+  gear?: PrecisionMetric;
+  builds?: PrecisionMetric;
+}
 export interface BulkRankingOpenRequest {
   session?: string;
   request?: BulkSimRequest;
@@ -991,6 +1015,11 @@ export interface BulkRotationRef {
   name?: string;
   preset?: boolean;
 }
+export interface BulkSelection {
+  drops?: BulkDropsSelection;
+  combinations?: BulkCombinationsSelection;
+  enchantPresets?: BulkEnchantPresets;
+}
 export interface BulkSettings {
   items?: ItemSpec[];
   freezeRingSlot?: number;
@@ -999,6 +1028,7 @@ export interface BulkSettings {
   freezeMainhandWeaponSlots?: WeaponType[];
   freezeOffhandWeaponSlots?: WeaponType[];
   enchants?: BulkEnchantSlotOptions[];
+  singleChange?: boolean;
 }
 export interface BulkSettingsRef {
   name?: string;
@@ -1011,6 +1041,8 @@ export interface BulkSimRequest {
   allResults?: boolean;
   topResults?: number;
   bulkSettings?: BulkSettings;
+  rankToBaseline?: boolean;
+  rankingMetric?: PrecisionMetric;
 }
 export interface BulkSimResult {
   baseline?: BulkGearResult;
@@ -1051,7 +1083,6 @@ export interface ComputeStatsResult {
 export interface Consumable {
   id?: number;
   type?: ConsumableType;
-  stats?: number[];
   buffsMainStat?: boolean;
   name?: string;
   icon?: string;
@@ -1068,7 +1099,6 @@ export interface Consumable {
   raceAllowlist?: Race[];
   groupKey?: string;
   groupName?: string;
-  pseudoStats?: number[];
   holiday?: string;
   potionClasses?: PotionClass[];
   mobTypeStats?: MobTypeStats[];
@@ -1076,6 +1106,7 @@ export interface Consumable {
   countsWithElixirs?: boolean;
   stun?: boolean;
   damages?: boolean;
+  unitStats?: UnitStats;
 }
 export interface ConsumesSpec {
   flaskId?: number;
@@ -1517,6 +1548,7 @@ export interface IndividualSimSettings {
   hasDpsRefStat?: boolean;
   hasHealRefStat?: boolean;
   hasTankRefStat?: boolean;
+  batch?: BulkSelection;
 }
 export interface ItemEffect {
   buffId?: number;
@@ -1538,9 +1570,8 @@ export interface ItemEffectRandPropPoints {
 export interface ItemRandomSuffix {
   id?: number;
   name?: string;
-  stats?: number[];
-  pseudoStats?: number[];
   reducedCasterDps?: boolean;
+  unitStats?: UnitStats;
 }
 export interface ItemSpec {
   id?: number;
@@ -1637,20 +1668,20 @@ export interface MetricSums {
 }
 export interface MobTypeBonus {
   mobType?: MobType;
-  stats?: Record<string, number>;
   damageMultiplier?: number;
   critDamageMultiplier?: number;
   sources?: MobTypeBonusSource[];
+  unitStats?: UnitStats;
 }
 export interface MobTypeBonusSource {
   actionId?: ActionID;
-  stats?: Record<string, number>;
   damageMultiplier?: number;
   critDamageMultiplier?: number;
+  unitStats?: UnitStats;
 }
 export interface MobTypeStats {
   mobTypes?: MobType[];
-  stats?: Record<string, number>;
+  unitStats?: UnitStats;
 }
 export interface OnUseEffect {
   cooldownMs?: number;
@@ -1895,6 +1926,12 @@ export interface ProcRate {
   kind?: ProcRateKind;
   rate?: number;
   status?: ProcRateStatus;
+  icdMs?: number;
+  spells?: number[];
+  factor?: number;
+  factorMobTypes?: MobType[];
+  factorFamilies?: CreatureFamily[];
+  factorAreas?: AreaType[];
 }
 export interface ProgressMetrics {
   completedIterations?: number;
@@ -2126,6 +2163,7 @@ export interface Rogue_Rotation {
   useBackstabRank9?: boolean;
   useEviscerateRank9?: boolean;
   startInStealth?: boolean;
+  useSliceAndDice?: boolean;
 }
 export interface RogueOptions {
 }
@@ -2402,13 +2440,12 @@ export interface SimEnchant {
   effectId?: number;
   name?: string;
   type?: ItemType;
-  stats?: number[];
   enchantEffects?: ItemEffect[];
   enchantType?: EnchantType;
   extraTypes?: ItemType[];
-  pseudoStats?: number[];
   weaponDamage?: number;
   procKind?: EnchantProcKind;
+  unitStats?: UnitStats;
 }
 export interface SimItem {
   id?: number;
@@ -2429,6 +2466,7 @@ export interface SimItem {
   pseudoStats?: number[];
   classAllowlist?: Class[];
   spellSchool?: SpellSchool;
+  limitQuantity?: number;
 }
 export interface SimlDiagnostic {
   startLine?: number;
@@ -2817,6 +2855,13 @@ export interface TestSuiteResult {
   dpsResults?: Record<string, DpsTestResult>;
   castsResults?: Record<string, CastsTestResult>;
 }
+export interface TrainerSource {
+  npcId?: number;
+  npcName?: string;
+  zoneId?: number;
+  faction?: Faction;
+  spellId?: number;
+}
 export interface UIDatabase {
   items?: UIItem[];
   randomSuffixes?: ItemRandomSuffix[];
@@ -2841,8 +2886,6 @@ export interface UIEnchant {
   type?: ItemType;
   extraTypes?: ItemType[];
   enchantType?: EnchantType;
-  stats?: number[];
-  pseudoStats?: number[];
   weaponDamage?: number;
   quality?: ItemQuality;
   phase?: number;
@@ -2854,6 +2897,8 @@ export interface UIEnchant {
   sources?: UIItemSource[];
   procRate?: ProcRate;
   applySpellIds?: number[];
+  unitStats?: UnitStats;
+  recipeItemIds?: number[];
 }
 export interface UIFaction {
   id?: number;
@@ -2898,6 +2943,8 @@ export interface UIItem {
   mobTypes?: MobType[];
   creatureFamilies?: CreatureFamily[];
   procRate?: ProcRate;
+  bindType?: BindType;
+  effectStats?: Stat[];
 }
 export interface UIItemSource {
   crafted?: CraftedSource;
@@ -2906,6 +2953,7 @@ export interface UIItemSource {
   soldBy?: SoldBySource;
   rep?: RepSource;
   pvp?: PvpSource;
+  trainer?: TrainerSource;
 }
 export interface UINPC {
   id?: number;
@@ -2978,8 +3026,8 @@ export interface VersusEffect {
   source?: ActionID;
   areaTypes?: AreaType[];
   amount?: number;
-  stats?: Record<string, number>;
   schoolDamage?: VersusSchoolDamage;
+  unitStats?: UnitStats;
 }
 export interface VersusSchoolDamage {
   min?: number;
@@ -3126,5 +3174,5 @@ export interface WeaponSkillValue {
 }
 export interface ZoneStats {
   zoneIds?: number[];
-  stats?: Record<string, number>;
+  unitStats?: UnitStats;
 }

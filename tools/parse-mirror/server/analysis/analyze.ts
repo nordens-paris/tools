@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 
 import type { AnalysisResult, ComparisonGroup, Finding, MetricRow, PlayerFight } from '../../shared/types.ts';
+import { BadRequest } from '../errors.ts';
 import { mayBeDps, specForIcon, specNameFor, supportedSpecs } from '../specs/index.ts';
 import type { SpecConfig } from '../specs/types.ts';
 import type { WclClient } from '../wcl/client.ts';
@@ -76,17 +77,17 @@ export async function analyze(
   const fights = await client.fights(report);
   const fight = findFight(fights, fightId);
   if (!fight.boss) {
-    throw new Error(
+    throw new BadRequest(
       fight.dungeonPulls?.length
         ? `"${fight.name}" is a dungeon run. Parse Mirror analyzes raid bosses: pick a raid boss kill.`
         : `"${fight.name}" is trash, not a boss fight. Pick a boss kill.`,
     );
   }
   const actor = fights.friendlies.find((a) => a.id === source);
-  if (!actor) throw new Error(`Player ${source} not found in this report`);
+  if (!actor) throw new BadRequest(`Player ${source} not found in this report`);
   const spec = knownSpec ?? (await dpsSpecFor(client, report, fight, actor));
   if (!spec) {
-    throw new Error(`${actor.name} is ${await specLabelOf(client, report, fight, actor)}, which isn't ported to WoW Forever yet. So far: ${supportedSpecs.join(', ')}.`);
+    throw new BadRequest(`${actor.name} is ${await specLabelOf(client, report, fight, actor)}, which isn't ported to WoW Forever yet. So far: ${supportedSpecs.join(', ')}.`);
   }
 
   log(`Collecting ${actor.name} on ${fight.name}`);
@@ -130,7 +131,7 @@ export async function analyze(
       tried.push((err as Error).message);
       failed ??= (err as Error).message;
     }
-    if (mode !== 'auto') throw new Error(EMPTY_GROUP[m]);
+    if (mode !== 'auto') throw new BadRequest(EMPTY_GROUP[m]);
     log(`No ${m} group; trying the next one`);
   }
   const { group: picked0, top, warnings: groupWarnings, ranked } = picked!;
@@ -153,7 +154,7 @@ export async function analyze(
   // run while levelling), and far fewer makes the sim's numbers meaningless.
   const points = talentPointsOf(you.combatant);
   if (points !== undefined && points < MIN_TALENT_POINTS) {
-    throw new Error(`${you.fight.name} was about level ${points + 9} on this pull (${points} talent points). The sim plays level 60 characters only.`);
+    throw new BadRequest(`${you.fight.name} was about level ${points + 9} on this pull (${points} talent points). The sim plays level 60 characters only.`);
   }
   if (points !== undefined && points < 51) warnings.push(`${you.fight.name} has ${points} talent points, so isn't level 60 yet; the sim plays level 60 with these talents.`);
   if (!fight.kill && top.length) warnings.push(`This fight was a wipe; the ${group.players} are compared on kills, so expect differences.`);
@@ -370,10 +371,10 @@ async function peerCandidates(client: WclClient, spec: SpecConfig, report: strin
   const { parses } = await parsesFor(client, actor.name, actor.server, rankingZoneOf(fight) ?? fights.zone, 'dps', report);
   const mine = parseOf(parses, fights, fight);
   if (mine && isPending(mine)) {
-    throw new Error('Warcraft Logs hasn’t worked out percentiles for this boss yet, so there’s no “same gear, a step ahead” group for it. Compare with the top 10 instead.');
+    throw new BadRequest('Warcraft Logs hasn’t worked out percentiles for this boss yet, so there’s no “same gear, a step ahead” group for it. Compare with the top 10 instead.');
   }
   if (!mine?.rank || !mine.outOf) {
-    throw new Error('This kill isn’t ranked on Warcraft Logs, so there’s no “same gear, a step ahead” group for it. Compare with the top 10 instead.');
+    throw new BadRequest('This kill isn’t ranked on Warcraft Logs, so there’s no “same gear, a step ahead” group for it. Compare with the top 10 instead.');
   }
   const ilvl = mine.ilvlKeyOrPatch;
   // Today's rankings are measured against today's parses: Warcraft Logs' own percentile is locked in when the kill

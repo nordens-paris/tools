@@ -4,6 +4,7 @@
 import type { HealerHistory, HealerKillScores } from '../../../shared/types.ts';
 import { scoreInputs } from '../../../shared/healerScore.ts';
 import type { WclReader } from '../../wcl/reader.ts';
+import { BadRequest } from '../../errors.ts';
 import { HEALER_PARSE_SPECS, parsesFor } from '../characters.ts';
 import { reportZones } from '../../wcl/forever.ts';
 import { fetchHealerFight } from './data.ts';
@@ -15,7 +16,7 @@ const WEEKS = 4;
 export async function healerHistory(client: WclReader, report: string, source: number): Promise<HealerHistory> {
   const fights = await client.fights(report);
   const actor = fights.friendlies.find((a) => a.id === source);
-  if (!actor) throw new Error(`Player ${source} not found in report ${report}`);
+  if (!actor) throw new BadRequest(`Player ${source} not found in report ${report}`);
   const until = fights.end ?? Date.now();
   const from = (fights.start ?? until) - WEEKS * 7 * 24 * 60 * 60 * 1000;
   const { parses, region } = await parsesFor(client, actor.name, actor.server, reportZones(fights), 'hps', report);
@@ -35,7 +36,7 @@ export async function healerKillScores(client: WclReader, report: string, fightI
   const fights = await client.fights(report);
   const model = new FightModel(await fetchHealerFight(client, report, fightId, fights));
   const f = model.data.fight;
-  if (!f.kill) throw new Error(`Fight ${fightId} in ${report} isn't a kill`);
+  if (!f.kill) throw new BadRequest(`Fight ${fightId} in ${report} isn't a kill`);
   return {
     report,
     fight: fightId,

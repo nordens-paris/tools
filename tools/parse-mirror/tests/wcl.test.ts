@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, mock, test } from 'node:test';
 
-import { gameNames } from '../server/analysis/healer/data.ts';
+import { gameNamedAuras, gameNames } from '../server/analysis/healer/data.ts';
 import { iconByTalents } from '../server/analysis/raidAudit.ts';
 import { detectConsumes } from '../server/data/consumes.ts';
 import { enchantable } from '../server/data/db.ts';
@@ -52,12 +52,13 @@ test('non-English logs get the English spell names back', () => {
   const fights = { lang: 'ko' } as WclFightsResponse;
   const events = [{ ability: { guid: 12328, name: '죽음의 소원' } }] as unknown as WclEvent[];
   const auras = { auras: [{ guid: 12328, name: '죽음의 소원' }] };
-  gameNames(fights, [events], [auras]);
-  assert.equal(events[0].ability!.name, 'Death Wish');
-  assert.equal(auras.auras[0].name, 'Death Wish');
+  assert.equal(gameNames(fights, events)[0].ability!.name, 'Death Wish');
+  assert.equal(gameNamedAuras(fights, auras).auras[0].name, 'Death Wish');
+  // Copies: the answers may be shared, so the originals keep their names.
+  assert.equal(events[0].ability!.name, '죽음의 소원');
+  assert.equal(auras.auras[0].name, '죽음의 소원');
   const english = [{ ability: { guid: 12328, name: 'Unchanged' } }] as unknown as WclEvent[];
-  gameNames({ lang: 'en' } as WclFightsResponse, [english]);
-  assert.equal(english[0].ability!.name, 'Unchanged');
+  assert.equal(gameNames({ lang: 'en' } as WclFightsResponse, english)[0].ability!.name, 'Unchanged');
 });
 
 test('potions are found by their cast, as the WoWSims item', () => {

@@ -2,6 +2,7 @@
 // mitigation, threat, cooldowns) and context that depends on the raid and the boss (damage taken,
 // the size of the hits).
 import type { HealerRow, TankAnalysis, TankBossMelee, TankFinding, TankMetrics, TankOpenerVerdict } from '../../../shared/types.ts';
+import { BadRequest } from '../../errors.ts';
 import { type TankSpec, tankSpecFor } from '../../specs/tanks.ts';
 import type { WclReader } from '../../wcl/reader.ts';
 import type { WclFightsResponse } from '../../wcl/types.ts';
@@ -299,7 +300,7 @@ export async function analyzeTank(client: WclReader, report: string, fightId: nu
   const data = await fetchTankFight(client, report, fightId, source, fights);
   const spec = tankSpecIn(data);
   if (!spec) {
-    throw new Error(`${data.tank.name} (${data.tank.icon.replace('-', ' ')}) isn't tanking on this kill.`);
+    throw new BadRequest(`${data.tank.name} (${data.tank.icon.replace('-', ' ')}) isn't tanking on this kill.`);
   }
   const model = new FightModel(data.raid);
   const you = tankMetrics(data, model, spec);

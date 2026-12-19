@@ -9,7 +9,11 @@ export const simItemId = (id: number) => ITEM_ALIASES[id] ?? id;
 
 // Tank-relevant stats on items and enchants (str, agi, sta, def, dodge, parry, block...). WoW Forever has no gems.
 type Stats = Record<string, number>;
-const stats = tankStats as { items: Record<string, Stats>; gems?: Record<string, Stats>; enchants: Record<string, Stats> };
+const stats = tankStats as { items: Record<string, Stats>; gems?: Record<string, Stats>; enchants: Record<string, Stats>; shields?: number[] };
+const shields = new Set(stats.shields ?? []);
+
+/** Whether an item from a log is a shield. */
+export const isShield = (id: number) => shields.has(simItemId(id));
 
 /** Sum of the tank-relevant stats on a player's gear, gems and enchants (no set bonuses or procs). */
 export function gearStats(gear: { id: number; permanentEnchant?: number; gems?: { id: number }[] }[]): Stats {

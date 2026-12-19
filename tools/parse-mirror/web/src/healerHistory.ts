@@ -6,12 +6,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ANETHERON, healerScore, healingSplit, heldBack, usualIdle, usualShare, type HealerScore, type HealerScoreRef, type HealingSplit, type HeldBack } from '../../shared/healerScore.ts';
 import ref from '../../shared/healerScoreRef.json';
 import type { HealerAnalysis, HealerHistory, HealerKillRef, HealerKillScores } from '../../shared/types.ts';
-import { healerKillScores } from '../../server/analysis/healer/history.ts';
 import { getHealerHistory, getHealerKill } from './api.ts';
 import { getApiKey } from './apiKey.ts';
 import { browserClient } from './wclBrowser.ts';
 
 export const scoreRef = ref as HealerScoreRef;
+
+/**
+ * The healer analysis that scores a kill here, loaded the first time a kill needs it: with the sim's spell names it's a
+ * third of the page's code, and most visits never score a healer kill in the browser.
+ */
+const healerAnalysis = () => import('../../server/analysis/healer/history.ts');
 
 /** About this many requests per kill, for the button. */
 export const REQUESTS_PER_KILL = 8;
@@ -176,7 +181,7 @@ export function useRollingScore(a: HealerAnalysis): RollingScore {
     const worker = async () => {
       for (let k = queue.shift(); k && !cancelled.current; k = queue.shift()) {
         try {
-          const scores = wcl ? await healerKillScores(wcl, k.report, k.fight) : await getHealerKill(k.report, k.fight);
+          const scores = wcl ? await (await healerAnalysis()).healerKillScores(wcl, k.report, k.fight) : await getHealerKill(k.report, k.fight);
           await save(scores);
           if (!cancelled.current) setStored((s) => [...s.filter((x) => !(x.report === scores.report && x.fight === scores.fight)), scores]);
         } catch (err) {

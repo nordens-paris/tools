@@ -3,7 +3,7 @@
 // a pull, but not the stance held from before it unless combatant info lists it; what the warrior cast before their
 // first swap tells: Revenge or Shield Block only in Defensive Stance, Overpower only in Battle Stance, Whirlwind only
 // in Berserker Stance.
-import { loadJson } from '../data/db.ts';
+import stanceData from '../../data/wowsims/warrior-stances.json' with { type: 'json' };
 import type { WclEvent } from '../wcl/types.ts';
 
 export type Stance = 'Battle' | 'Defensive' | 'Berserker';
@@ -16,7 +16,8 @@ export const STANCE_SPELL: Record<Stance, number> = { Battle: 2457, Defensive: 7
 export const SIM_STANCE: Record<Stance, string> = { Battle: 'WarriorStanceBattle', Defensive: 'WarriorStanceDefensive', Berserker: 'WarriorStanceBerserker' };
 
 type StanceData = { byId: Record<string, Stance[]>; byName: Record<string, Stance[]> };
-const data = () => loadJson<StanceData>('warrior-stances.json');
+// An import, not a file read: the tank analysis also runs in the browser (web/src/roleBrowser.ts).
+const data = () => stanceData as StanceData;
 
 /** The stances a spell can be cast in (by id, else by name), or undefined when any will do. */
 export function stancesFor(id: number | undefined, name?: string): Stance[] | undefined {

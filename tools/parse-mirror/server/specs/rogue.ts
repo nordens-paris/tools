@@ -51,8 +51,11 @@ const rogueBase = {
   talentPresets: [
     { name: 'Asn Muti', talents: '00530311231251031-32030302020103-001' },
     { name: 'Combat SS', talents: '00530320201-3200132202012321551' },
-    { name: 'Death Mark with Slice', talents: '00530301-320003-025210231321101151' },
-    { name: 'Death Mark no Slice', talents: '005320011-320003-025210231321101151' },
+    { name: 'Combat BS', talents: '005303002-3203030202012321351-005' },
+    { name: 'Death Mark no Slice', talents: '005320012-320002-025210231321101151' },
+    { name: 'Death Mark with Slice', talents: '005303012-320001-025210231321101151' },
+    { name: 'Combat Venom', talents: '00530320241001-320013220201232115' },
+    { name: 'Hemo Seal Fate', talents: '0053031121135102-02-0052030313210001' },
   ],
 } satisfies Partial<SpecConfig>;
 
@@ -60,9 +63,10 @@ const rogueSim = {
   specField: 'rogue',
   specOptions: () => ({ options: { classOptions: {} } }),
   aplFile: 'rogue.apl.json',
-  // The APL's switches, from what the player did: daggers from behind, their own Expose Armor, a stealth opener,
-  // Ambush, and Vanish for another opener.
+  // The APL's switches, from what the player did: Slice and Dice, daggers from behind, their own Expose Armor, a
+  // stealth opener, Ambush, and Vanish for another opener.
   aplVariables: (_gear: unknown, { used }: { used: string[] }) => ({
+    'Use Slice and Dice': on(used.includes('Slice and Dice')),
     'Use Backstab': on(used.includes('Backstab')),
     'Use Expose Armor': on(used.includes('Expose Armor')),
     'Start In Stealth': on(STEALTH_OPENERS.some((s) => used.includes(s))),
@@ -77,7 +81,7 @@ const rogueSim = {
   ],
   notes: [
     'Talents come from the log; the rotation is WoWSims Forever’s rogue APL, which picks Mutilate, Hemorrhage or Sinister Strike from your talents.',
-    'Backstab, your own Expose Armor, a stealth opener, Ambush and Vanish are used only if you used them in the log.',
+    'Slice and Dice, Backstab, your own Expose Armor, a stealth opener, Ambush and Vanish are used only if you used them in the log.',
     'Poisons come from your weapons in the log. Adrenaline Rush and Blade Flurry are used when you first used them, or never if you didn’t.',
   ],
   knockOn: 'combo points, energy and poison procs',

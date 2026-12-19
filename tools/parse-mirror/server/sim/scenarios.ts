@@ -163,13 +163,20 @@ export async function runScenarios(
   const baseline = sim(yourSetup);
   // Players' own sims go first: their luck sims can only start once those are back.
   const ownSims = new Map(players.map((raw) => [raw, raw === you ? baseline : sim(setupFromRaw(raw, spec), envOf(raw), raw.fight.durationSec, encounterOf(raw))]));
-  const scenarioPromise = Promise.all(scenarios.map((s, i) => (i === 0 ? baseline : sim(s.player, s.env))));
+  // A what-if or a compared player whose sim fails (an item or talent string WoWSims rejects) is left out with a
+  // note; only your own sim failing fails the run.
+  const failures: string[] = [];
+  const leftOut = (what: string) => (err: unknown) => {
+    failures.push(`${what} was left out: ${(err as Error).message}`);
+    return undefined;
+  };
+  const scenarioPromise = Promise.all(scenarios.map((s, i) => (i === 0 ? baseline : sim(s.player, s.env).catch(leftOut(`The “${s.label}” what-if`)))));
 
   // Execution: actual DPS vs what the sim says each player's own setup can do on their own kill
   // time, with luck worked out against that same setup.
   const groupValues: { own?: number[]; onYourTime?: number[] }[] = [];
   const executionPromise = Promise.all(
-    players.map(async (raw): Promise<SimPlayerResult> => {
+    players.map(async (raw): Promise<SimPlayerResult | undefined> => {
       const setup = setupFromRaw(raw, spec);
       const env = envOf(raw);
       const own = await ownSims.get(raw)!;
@@ -206,26 +213,31 @@ export async function runScenarios(
           : {}),
         abilities: abilityRows(raw, own.player, iterations, luck),
       };
-    }),
+    }).map((p, i) => (players[i] === you ? p : p.catch(leftOut(`${players[i].fight.name}'s sim`)))),
   );
-  const [scenarioSims, execution] = await Promise.all([scenarioPromise, executionPromise]);
-  const baselineSim = scenarioSims[0];
+  const [scenarioSims, executionRows] = await Promise.all([scenarioPromise, executionPromise]);
+  const execution = executionRows.filter((e): e is SimPlayerResult => !!e);
+  const baselineSim = scenarioSims[0]!;
   // The sims' noise in the tiles' group averages goes on your row (the tiles are against you).
   const groupSe = groupGapSe(baselineSim.values, groupValues);
   const yourRow = execution.find((e) => !e.rank);
   if (groupSe && yourRow?.noise) yourRow.noise.group = groupSe;
-  const results: SimScenarioResult[] = scenarios.map((s, i) => {
-    const deltaSe = i > 0 ? pairedSe(baselineSim.values, scenarioSims[i].values) : undefined;
-    return {
-      key: s.key,
-      label: s.label,
-      description: s.description,
-      changes: s.changes,
-      dps: scenarioSims[i].avg,
-      stdev: scenarioSims[i].stdev,
-      deltaVsBaseline: scenarioSims[i].avg - baselineSim.avg,
-      ...(deltaSe !== undefined ? { deltaSe } : {}),
-    };
+  const results: SimScenarioResult[] = scenarios.flatMap((s, i) => {
+    const got = scenarioSims[i];
+    if (!got) return [];
+    const deltaSe = i > 0 ? pairedSe(baselineSim.values, got.values) : undefined;
+    return [
+      {
+        key: s.key,
+        label: s.label,
+        description: s.description,
+        changes: s.changes,
+        dps: got.avg,
+        stdev: got.stdev,
+        deltaVsBaseline: got.avg - baselineSim.avg,
+        ...(deltaSe !== undefined ? { deltaSe } : {}),
+      },
+    ];
   });
 
   if (group.mode === 'baseline') {
@@ -249,6 +261,7 @@ export async function runScenarios(
     scenarios: results,
     execution,
     notes: [
+      ...failures,
       `Raid buffs detected for you: ${yourEnv.detected.join(', ') || 'none'}.`,
       `Your talents: ${you.fight.talentSource === 'log' ? 'from the log' : 'standard build with your split (no talent tree in the log)'} (${you.fight.talents}).`,
       ...spec.sim.notes,

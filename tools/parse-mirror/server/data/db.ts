@@ -80,7 +80,5 @@ export function enchantLabel(effectId: number, slot: string): string | undefined
   if (!word || !ENCHANT_NAME_SLOTS[word] || ENCHANT_NAME_SLOTS[word].includes(slot) || !stats.length) return e.n;
   return stats.map(([i, v]) => `+${v} ${STAT_NAMES[Number(i)] ?? `stat ${i}`}`).join(', ');
 }
-/** WoW Forever has no gems; kept for the code that still lists a log's gems. */
-export const gemInfo = (_id: number): { n: string; i: string; q: number } | undefined => undefined;
 
 export const loadJson = load;

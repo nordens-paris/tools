@@ -8,7 +8,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const CACHE_DIR = path.resolve('.cache/armory');
+// The same root as the Warcraft Logs cache (PARSE_MIRROR_CACHE, server/wcl/client.ts).
+const CACHE_DIR = path.join(path.resolve(process.env.PARSE_MIRROR_CACHE ?? '.cache'), 'armory');
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MISS_TTL_MS = 6 * 60 * 60 * 1000;
 const TIMEOUT_MS = 8_000;

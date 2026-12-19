@@ -5,6 +5,7 @@
 // guildmate's pc: Node.js, the Warcraft Logs key, npm ci, build, start. See docs/operations.md.
 //
 //   node scripts/package-windows.mjs <release tag, parse-mirror-v<package.json version>>
+import crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,4 +33,8 @@ fs.writeFileSync(path.join(app, 'VERSION'), `${tag}\n`);
 for (const bat of ['Start Parse Mirror.bat', 'Update Parse Mirror.bat']) fs.copyFileSync(path.join('windows', bat), path.join(top, bat));
 const zip = path.join(out, 'parse-mirror-windows.zip');
 execSync(`"${tar}" -a -c -f "${zip}" -C "${out}" "Parse Mirror"`, { stdio: 'inherit' });
-console.log(`${zip}: ${(fs.statSync(zip).size / 1024 / 1024).toFixed(1)} MB`);
+// The updater checks the download against GitHub's digest of the asset; this file is the same sum for a release
+// whose assets have no digest (or for checking by hand).
+const sum = crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex');
+fs.writeFileSync(`${zip}.sha256`, `${sum}  parse-mirror-windows.zip\n`);
+console.log(`${zip}: ${(fs.statSync(zip).size / 1024 / 1024).toFixed(1)} MB, sha256 ${sum}`);

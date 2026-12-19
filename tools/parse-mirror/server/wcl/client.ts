@@ -15,6 +15,7 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 
 import { game } from '../game.ts';
+import { Limiter, allPages, fetchJson, reportOfEndpoint, sleep, slimEvent } from './fetchCore.ts';
 import { dropDungeonRuns, normalizeCombatantInfo } from './forever.ts';
 import type {
   WclCombatantInfo,
@@ -28,13 +29,17 @@ import type {
 } from './types.ts';
 import { rankingsFromV2, wclV2 } from './v2.ts';
 
-const CACHE_DIR = path.resolve('.cache/wcl');
+/** Where the caches live: `.cache`, or PARSE_MIRROR_CACHE (tests point it at an empty folder). */
+export const CACHE_ROOT = path.resolve(process.env.PARSE_MIRROR_CACHE ?? '.cache');
+const CACHE_DIR = path.join(CACHE_ROOT, 'wcl');
 export const RANKINGS_TTL_MS = 6 * 60 * 60 * 1000;
 /** Fight list of a report that ended less than this long ago: it may still be logging. */
 const LIVE_REPORT_MS = 12 * 60 * 60 * 1000;
 const LIVE_FIGHTS_TTL_MS = 5 * 60 * 1000;
-/** Requests at once. Each takes ~0.4 s, so this sets the speed; the per-minute window still applies. */
+/** Requests at once per API key. Each takes ~0.4 s, so this sets the speed; the per-minute window still applies. */
 const MAX_CONCURRENT = Number(process.env.WCL_CONCURRENCY ?? 8);
+/** Requests at once over all keys (the server's own and visitors'), so many visitors can't swamp the server. */
+const MAX_CONCURRENT_ALL = MAX_CONCURRENT * 3;
 /** Pause when the short window has fewer requests left than this. */
 const WINDOW_RESERVE = 25;
 const WINDOW_MS = 60 * 1000;
@@ -48,14 +53,15 @@ interface Quota {
   sent: number[];
 }
 const quotas = new Map<string, Quota>();
+/** Kept per key at most: keys not used for an hour go first. */
+const KEYS_KEPT = 1000;
 
 /**
- * Longest Retry-After worth waiting out inside a request. Warcraft Logs also rate limits single
- * endpoints (character parses, after many lookups) for a quarter of an hour or more; waiting that
- * out left pages stuck on "Fetching logs", so those fail fast until the time is up instead.
+ * Warcraft Logs also rate limits single endpoints (character parses, after many lookups) for a quarter of an hour or
+ * more. A Retry-After longer than MAX_RETRY_WAIT_MS (fetchCore.ts) isn't waited out (that left pages stuck on "Fetching
+ * logs"): those calls fail fast until the time is up instead.
+ * Per API key (hash) and endpoint kind ("parses/character"): rate limited until this time.
  */
-const MAX_RETRY_WAIT_MS = 20_000;
-/** Per API key (hash) and endpoint kind ("parses/character"): rate limited until this time. */
 const blockedUntil = new Map<string, number>();
 
 export interface QuotaStatus {
@@ -69,12 +75,60 @@ const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
 export const cachePath = (key: string) => path.join(CACHE_DIR, crypto.createHash('sha1').update(key).digest('hex'));
 
-/** A cached response: gzipped (event data shrinks about 10x), or plain JSON from older caches. */
+/**
+ * Answers read or written lately, parsed, in front of the disk cache: the top players of a boss come back in the next
+ * analysis of it, and unzipping and parsing them again was a quarter of a cached analysis's CPU. Oldest out first, by
+ * the size of their JSON (in memory they take about twice that). Callers share these objects, so they never change
+ * them; the tests freeze them (PARSE_MIRROR_FREEZE_CACHE) to catch one that does.
+ */
+const memory = new Map<string, { data: unknown; mtimeMs: number; size: number }>();
+const MEMORY_MAX_BYTES = Number(process.env.WCL_MEMORY_CACHE_MB ?? 32) * 1024 * 1024;
+let memoryBytes = 0;
+const FREEZE = !!process.env.PARSE_MIRROR_FREEZE_CACHE;
+
+function deepFreeze(value: unknown) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value)) deepFreeze(v);
+  }
+}
+
+function remember(base: string, data: unknown, mtimeMs: number, size: number) {
+  if (size > MEMORY_MAX_BYTES / 4) return;
+  if (FREEZE) deepFreeze(data);
+  forget(base);
+  memory.set(base, { data, mtimeMs, size });
+  memoryBytes += size;
+  for (const [key, entry] of memory) {
+    if (memoryBytes <= MEMORY_MAX_BYTES) break;
+    memory.delete(key);
+    memoryBytes -= entry.size;
+  }
+}
+
+function forget(base: string) {
+  const old = memory.get(base);
+  if (!old) return;
+  memory.delete(base);
+  memoryBytes -= old.size;
+}
+
+/** A cached response: from memory, else from disk, gzipped (event data shrinks about 10x) or plain JSON from older caches. */
 export async function readCache<T>(base: string): Promise<{ data: T; mtimeMs: number } | undefined> {
+  const kept = memory.get(base);
+  if (kept) {
+    // Most recently used last.
+    memory.delete(base);
+    memory.set(base, kept);
+    return { data: kept.data as T, mtimeMs: kept.mtimeMs };
+  }
   for (const [ext, zipped] of [['.json.gz', true], ['.json', false]] as const) {
     try {
       const [stat, buf] = await Promise.all([fs.stat(base + ext), fs.readFile(base + ext)]);
-      return { data: JSON.parse((zipped ? await gunzip(buf) : buf).toString('utf8')) as T, mtimeMs: stat.mtimeMs };
+      const text = (zipped ? await gunzip(buf) : buf).toString('utf8');
+      const data = JSON.parse(text) as T;
+      remember(base, data, stat.mtimeMs, text.length);
+      return { data, mtimeMs: stat.mtimeMs };
     } catch {
       // Not there (or broken): try the next format.
     }
@@ -86,17 +140,20 @@ export async function readCache<T>(base: string): Promise<{ data: T; mtimeMs: nu
 export async function writeCache(base: string, data: unknown) {
   await fs.mkdir(CACHE_DIR, { recursive: true });
   const tmp = `${base}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  await fs.writeFile(tmp, await gzip(JSON.stringify(data)));
+  const text = JSON.stringify(data);
+  await fs.writeFile(tmp, await gzip(text));
   await fs.rename(tmp, `${base}.json.gz`);
+  remember(base, data, Date.now(), text.length);
 }
 
 /** Oldest responses go first when the cache outgrows this. A kill's raid-wide events are a few MB. */
 const CACHE_MAX_BYTES = Number(process.env.WCL_CACHE_MB ?? 2048) * 1024 * 1024;
 
-/** Trims the disk cache to its size limit; run at startup. */
-export async function pruneCache() {
-  const names = await fs.readdir(CACHE_DIR).catch(() => [] as string[]);
-  const files = await Promise.all(names.map(async (name) => ({ file: path.join(CACHE_DIR, name), ...(await fs.stat(path.join(CACHE_DIR, name))) })));
+/** Trims the disk caches (Warcraft Logs answers, armory lookups) to their size limit; run at startup and hourly. */
+export async function pruneCache(dirs = [CACHE_DIR, path.join(CACHE_ROOT, 'armory')]) {
+  // Oldest first across the caches. A file another request removed meanwhile is just left out.
+  const lists = await Promise.all(dirs.map(async (dir) => ((await fs.readdir(dir).catch(() => [] as string[])) as string[]).map((name) => path.join(dir, name))));
+  const files = (await Promise.all(lists.flat().map(async (file) => ({ file, ...(await fs.stat(file).catch(() => ({ size: 0, mtimeMs: 0 }))) })))).filter((f) => f.size);
   let total = files.reduce((sum, f) => sum + f.size, 0);
   for (const f of files.sort((a, b) => a.mtimeMs - b.mtimeMs)) {
     if (total <= CACHE_MAX_BYTES) break;
@@ -113,26 +170,37 @@ export async function pruneCache() {
 const fightLists = new Map<string, { at: number; list: Promise<WclFightsResponse> }>();
 const FIGHT_LISTS_KEPT = 200;
 
-/** Report data requests in flight, so identical concurrent requests share one fetch. */
+/**
+ * Report data requests in flight, so identical concurrent requests share one fetch. Per key: if Warcraft Logs refuses
+ * one visitor's key, another visitor asking for the same thing at the same time mustn't get that refusal.
+ */
 const inflight = new Map<string, Promise<unknown>>();
 
-let active = 0;
-const queue: (() => void)[] = [];
-
-export async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (active >= MAX_CONCURRENT) {
-    await new Promise<void>((resolve) => queue.push(resolve));
+/** All keys together, and each key on its own: one visitor's busy or rate-limited key doesn't hold up the others. */
+const allKeys = new Limiter(MAX_CONCURRENT_ALL);
+const perKey = new Map<string, Limiter>();
+function limiterFor(keyId: string): Pick<Limiter, 'run'> {
+  let own = perKey.get(keyId);
+  if (!own) {
+    own = new Limiter(MAX_CONCURRENT);
+    perKey.set(keyId, own);
   }
-  active++;
-  try {
-    return await fn();
-  } finally {
-    active--;
-    queue.shift()?.();
-  }
+  const mine = own;
+  return { run: (fn) => mine.run(() => allKeys.run(fn)) };
 }
 
-export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Forgets keys not used for an hour, once many have been seen (visitors bring their own). */
+function forgetOldKeys() {
+  if (quotas.size <= KEYS_KEPT) return;
+  const hourAgo = Date.now() - 60 * 60 * 1000;
+  for (const [keyId, q] of quotas) {
+    if ((q.sent.at(-1) ?? 0) > hourAgo) continue;
+    quotas.delete(keyId);
+    perKey.delete(keyId);
+  }
+  for (const [blockKey, until] of blockedUntil) if (until < Date.now()) blockedUntil.delete(blockKey);
+}
+
 
 export class WclClient {
   private keyId: string;
@@ -155,61 +223,38 @@ export class WclClient {
   }
 
   private async fetchWithQuota(url: string, endpoint: string): Promise<unknown> {
+    forgetOldKeys();
     const q = quotas.get(this.keyId) ?? { updatedAt: 0, sent: [] };
     quotas.set(this.keyId, q);
     const kind = endpoint.split('/').slice(0, 2).join('/');
     const blockKey = `${this.keyId} ${kind}`;
     const rateLimited = (until: number) =>
       new Error(`Warcraft Logs is rate limiting ${kind} requests for another ${Math.ceil((until - Date.now()) / 60_000)} min.`);
-    for (let attempt = 0; ; attempt++) {
-      const until = blockedUntil.get(blockKey) ?? 0;
-      if (until > Date.now()) throw rateLimited(until);
-      // Nearly out of the short window: wait for it to refill instead of getting a 429.
-      const sinceUpdate = Date.now() - q.updatedAt;
-      if (q.remaining !== undefined && q.remaining < WINDOW_RESERVE && sinceUpdate < WINDOW_MS) await sleep(WINDOW_MS - sinceUpdate);
-      const now = Date.now();
-      q.sent = q.sent.filter((t) => t > now - 60 * 60 * 1000);
-      q.sent.push(now);
-      let res: Response;
-      try {
-        res = await fetch(url);
-      } catch (err) {
-        // Network hiccup: try a couple more times before giving up.
-        if (attempt < 2) {
-          await sleep(2_000 * 2 ** attempt);
-          continue;
-        }
-        throw new Error(`Couldn't reach Warcraft Logs (${(err as Error).message}).`);
-      }
-      const limit = Number(res.headers.get('x-ratelimit-limit'));
-      const remaining = Number(res.headers.get('x-ratelimit-remaining'));
-      if (limit) Object.assign(q, { limit, remaining, updatedAt: Date.now() });
-      // Rate limited: wait as long as the server asks, else back off 15s, 30s, 60s, 120s.
-      if (res.status === 429 && attempt < 4) {
-        const retryAfter = Number(res.headers.get('retry-after'));
-        if (retryAfter * 1000 > MAX_RETRY_WAIT_MS) {
-          blockedUntil.set(blockKey, Date.now() + retryAfter * 1000);
-          console.warn(`Warcraft Logs rate limited ${kind} for ${Math.round(retryAfter)} s`);
-          throw rateLimited(Date.now() + retryAfter * 1000);
-        }
-        await sleep(retryAfter > 0 ? retryAfter * 1000 : 15_000 * 2 ** attempt);
-        continue;
-      }
-      // Warcraft Logs is briefly down or overloaded: retry twice.
-      if (res.status >= 500 && attempt < 2) {
-        await sleep(2_000 * 2 ** attempt);
-        continue;
-      }
-      if (res.status === 401 || res.status === 403) {
-        const said = ((await res.json().catch(() => undefined)) as { error?: string } | undefined)?.error;
-        throw new Error(`Warcraft Logs refused the request${said ? ` (${said})` : ''}. The key must be a v1 client key from your Warcraft Logs profile, and the report must be public.`);
-      }
-      if (!res.ok) {
-        const body = await res.text();
-        throw new Error(`Warcraft Logs ${endpoint} failed (${res.status}): ${body.slice(0, 200)}`);
-      }
-      return res.json();
-    }
+    return fetchJson(url, limiterFor(this.keyId), {
+      before: async () => {
+        const until = blockedUntil.get(blockKey) ?? 0;
+        if (until > Date.now()) throw rateLimited(until);
+        // Nearly out of the short window: wait for it to refill instead of getting a 429.
+        const sinceUpdate = Date.now() - q.updatedAt;
+        if (q.remaining !== undefined && q.remaining < WINDOW_RESERVE && sinceUpdate < WINDOW_MS) await sleep(WINDOW_MS - sinceUpdate);
+        const now = Date.now();
+        q.sent = q.sent.filter((t) => t > now - 60 * 60 * 1000);
+        q.sent.push(now);
+      },
+      seen: (res) => {
+        const limit = Number(res.headers.get('x-ratelimit-limit'));
+        const remaining = Number(res.headers.get('x-ratelimit-remaining'));
+        if (limit) Object.assign(q, { limit, remaining, updatedAt: Date.now() });
+      },
+      tooLong: (ms) => {
+        blockedUntil.set(blockKey, Date.now() + ms);
+        console.warn(`Warcraft Logs rate limited ${kind} for ${Math.round(ms / 1000)} s`);
+        return rateLimited(Date.now() + ms);
+      },
+      refused: (said) =>
+        new Error(`Warcraft Logs refused the request${said ? ` (${said})` : ''}. The key must be a v1 client key from your Warcraft Logs profile, and the report must be public.`),
+      failed: (status, body) => new Error(`Warcraft Logs ${endpoint} failed (${status}): ${body}`),
+    });
   }
 
   /** `slim` trims a response before it's cached (and is part of the cache key). */
@@ -221,7 +266,7 @@ export class WclClient {
   ): Promise<T> {
     // translate=true makes non-English logs return English ability names. Only use it when
     // needed: it maps to modern names, which we then fix up by spell ID (see spellName()).
-    const report = endpoint.match(/^report\/(?!fights\/)[^/]+\/(?:[^/]+\/)?([A-Za-z0-9]+)$/)?.[1];
+    const report = reportOfEndpoint(endpoint);
     const all = report && (await this.fights(report)).lang !== 'en' ? { ...params, translate: 'true' } : params;
     const query = new URLSearchParams(Object.entries(all).map(([k, v]) => [k, String(v)]));
     const cacheKey = `${this.host}/v1/${endpoint}?${query}${slim ? `#${slim.key}` : ''}`;
@@ -240,21 +285,22 @@ export class WclClient {
       return data;
     }
 
-    const pending = inflight.get(cacheKey);
+    const flightKey = `${this.keyId} ${cacheKey}`;
+    const pending = inflight.get(flightKey);
     if (pending) return pending as Promise<T>;
     const fetching = (async () => {
       query.set('api_key', this.apiKey);
       const url = `https://${this.host}/v1/${endpoint}?${query}`;
-      const raw = (await withSlot(() => this.fetchWithQuota(url, endpoint))) as T;
+      const raw = (await this.fetchWithQuota(url, endpoint)) as T;
       const data = slim ? slim.apply(raw) : raw;
       await writeCache(base, data);
       return data;
     })();
-    inflight.set(cacheKey, fetching);
+    inflight.set(flightKey, fetching);
     try {
       return await fetching;
     } finally {
-      inflight.delete(cacheKey);
+      inflight.delete(flightKey);
     }
   }
 
@@ -316,18 +362,15 @@ export class WclClient {
       apply: (page: Page): Page => ({
         ...page,
         // Combatant info is all fields of its own: gear, talents and stats.
-        events: page.events.map((e) => (e.type === 'combatantinfo' ? e : (Object.fromEntries(fields.filter((f) => f in e).map((f) => [f, e[f]])) as WclEvent))),
+        events: page.events.map((e) => slimEvent(e, fields)),
       }),
     };
-    const events: WclEvent[] = [];
-    let from = start;
-    for (let page = 0; page < 50; page++) {
-      const res = await this.get<Page>(`report/events/${view}/${report}`, { start: from, end, ...params }, undefined, slim);
-      events.push(...res.events);
-      if (!res.nextPageTimestamp || res.nextPageTimestamp >= end) break;
-      from = res.nextPageTimestamp;
-    }
-    return events;
+    return allPages<WclEvent>(
+      (from) => this.get<Page>(`report/events/${view}/${report}`, { start: from, end, ...params }, undefined, slim),
+      start,
+      end,
+      (got, reached) => console.warn(`Warcraft Logs events/${view} for ${report} stopped after ${got} events at ${reached} of ${end}: the rest is left out.`),
+    );
   }
 
   /** Everyone's gear, stats and auras at the pull: one call for the whole raid. */

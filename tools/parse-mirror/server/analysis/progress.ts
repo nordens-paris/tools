@@ -2,6 +2,7 @@
 // first, from a single (cached) Warcraft Logs request.
 import type { ProgressSummary } from '../../shared/types.ts';
 import type { WclClient } from '../wcl/client.ts';
+import { BadRequest } from '../errors.ts';
 import { mayHeal } from '../specs/healers.ts';
 import { HEALER_PARSE_SPECS, isPending, parsesFor } from './characters.ts';
 import { reportZones } from '../wcl/forever.ts';
@@ -9,7 +10,7 @@ import { reportZones } from '../wcl/forever.ts';
 export async function progressSummary(client: WclClient, report: string, source: number): Promise<ProgressSummary> {
   const fights = await client.fights(report);
   const actor = fights.friendlies.find((a) => a.id === source);
-  if (!actor) throw new Error(`Player ${source} not found in report ${report}`);
+  if (!actor) throw new BadRequest(`Player ${source} not found in report ${report}`);
   // Every raid in the log: one can hold Onyxia and Hyjal.
   const dps = await parsesFor(client, actor.name, actor.server, reportZones(fights), 'dps', report);
   // Healers rank on healing: whichever the character has more kills of.

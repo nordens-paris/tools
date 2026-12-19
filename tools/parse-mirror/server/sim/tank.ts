@@ -120,7 +120,16 @@ export async function runTankSims(
     .filter((x): x is { p: (typeof x)['p']; raw: PlayerFightRaw } => !!x.raw?.combatant?.gear?.length);
   for (const x of simInput.players.filter((_, i) => raws[i] && !raws[i]!.combatant?.gear?.length)) warnings.push(`Skipped ${x.name}: no gear in their log`);
   log(`Simming ${players.length} tanks, their openers and your gear swaps`);
-  const own = players.map(({ p, raw }) => Promise.all([sim(setupFromRaw(raw, spec), raw, p.durationSec, p.metrics.dtps), sim(setupFromRaw(raw, spec), raw, OPENER_SEC, p.metrics.dtps)]));
+  // A peer or a gear swap whose sim fails (something WoWSims rejects) is left out with a warning; only your own sims
+  // failing fail the run.
+  const leftOut = (what: string) => (err: unknown) => {
+    warnings.push(`Left out ${what}: ${(err as Error).message}`);
+    return undefined;
+  };
+  const own = players.map(({ p, raw }) => {
+    const both = Promise.all([sim(setupFromRaw(raw, spec), raw, p.durationSec, p.metrics.dtps), sim(setupFromRaw(raw, spec), raw, OPENER_SEC, p.metrics.dtps)]);
+    return p.you ? both : both.catch(leftOut(`${p.name}'s sims`));
+  });
 
   // Your setup with a peer's gear: the most survivable and the highest-threat peer.
   const peerRaws = players.filter((x) => !x.p.you);
@@ -135,12 +144,16 @@ export async function runTankSims(
   const swapSims = swaps.map((s) => {
     const setup = { ...yourSetup, gear: s.x.raw.combatant!.gear };
     const healing = simInput.players[0].metrics.dtps;
-    return Promise.all([sim(setup, yours, simInput.players[0].durationSec, healing), sim(setup, yours, OPENER_SEC, healing)]);
+    return Promise.all([sim(setup, yours, simInput.players[0].durationSec, healing), sim(setup, yours, OPENER_SEC, healing)]).catch(leftOut(`the “${s.label}” swap`));
   });
 
   const [ownResults, swapResults] = await Promise.all([Promise.all(own), Promise.all(swapSims)]);
-  const rows: TankSimPlayer[] = players.map(({ p }, i) => {
-    const [full, opener] = ownResults[i].map(out);
+  const simmed = players.flatMap(({ p }, i) => {
+    const got = ownResults[i];
+    return got ? [{ p, got }] : [];
+  });
+  const rows: TankSimPlayer[] = simmed.map(({ p, got }) => {
+    const [full, opener] = got.map(out);
     const actualOpener = p.metrics.opener.threat / p.metrics.opener.windowSec;
     return {
       name: p.name,
@@ -167,12 +180,14 @@ export async function runTankSims(
   const threatMedian = peerMedian((r) => r.threatPct);
   for (const r of rows) r.relativePct = threatMedian ? (r.threatPct / threatMedian) * 100 : 0;
 
-  const [base, baseOpener] = ownResults[0].map(out);
+  const [base, baseOpener] = ownResults[0]!.map(out);
   const scenarios: TankSimScenario[] = [
     { key: 'baseline', label: 'Your setup', description: 'Your gear, talents, consumes and raid buffs from the log, tanking the boss for your kill time.', tps: base.tps, dtps: base.dtps, openerTps: baseOpener.tps, deltaTps: 0, deltaDtps: 0 },
-    ...swaps.map((s, i) => {
-      const [full, opener] = swapResults[i].map(out);
-      return { key: s.key, label: s.label, description: s.description, changes: gearChanges(yours, s.x.raw), tps: full.tps, dtps: full.dtps, openerTps: opener.tps, deltaTps: full.tps - base.tps, deltaDtps: full.dtps - base.dtps };
+    ...swaps.flatMap((s, i) => {
+      const got = swapResults[i];
+      if (!got) return [];
+      const [full, opener] = got.map(out);
+      return [{ key: s.key, label: s.label, description: s.description, changes: gearChanges(yours, s.x.raw), tps: full.tps, dtps: full.dtps, openerTps: opener.tps, deltaTps: full.tps - base.tps, deltaDtps: full.dtps - base.dtps }];
     }),
   ];
 

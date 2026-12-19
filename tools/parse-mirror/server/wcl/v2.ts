@@ -9,7 +9,8 @@
 // only, and neither it nor the secret is ever logged. Without them every method returns an empty
 // result and warns once, so a server without a v2 client still starts.
 import { game } from '../game.ts';
-import { RANKINGS_TTL_MS, cachePath, readCache, sleep, withSlot, writeCache } from './client.ts';
+import { RANKINGS_TTL_MS, cachePath, readCache, writeCache } from './client.ts';
+import { Limiter, MAX_RETRY_WAIT_MS, sleep } from './fetchCore.ts';
 import type { WclParse, WclRaidRanking, WclRaidRankingsResponse, WclRanking, WclRankingsResponse } from './types.ts';
 
 /** Empty answers ("rankings not open yet", nobody ranked) are asked again this soon. */
@@ -19,7 +20,12 @@ const GUILD_REPORTS_TTL_MS = 60 * 60 * 1000;
 const SERVERS_TTL_MS = 24 * 60 * 60 * 1000;
 /** A token is fetched again this long before Warcraft Logs says it expires. */
 const TOKEN_MARGIN_MS = 5 * 60 * 1000;
-const MAX_RETRY_WAIT_MS = 20_000;
+/** A request with no answer by then is given up (and tried again): a hung connection mustn't hold a place forever. */
+const REQUEST_TIMEOUT_MS = 30_000;
+/** Report regions kept in memory. */
+const REGIONS_KEPT = 2000;
+/** Requests at once on the server's v2 client; its own places, apart from the v1 keys'. */
+const MAX_CONCURRENT = Number(process.env.WCL_CONCURRENCY ?? 8);
 
 /** Whether this game's rankings and parses come from v2 (WoW Forever has no v1 rankings). */
 export const rankingsFromV2 = () => game.id === 'forever';
@@ -171,6 +177,7 @@ export class WclV2 {
   private tokenFetch?: Promise<string>;
   private warned = false;
   private inflight = new Map<string, Promise<unknown>>();
+  private limiter = new Limiter(MAX_CONCURRENT);
   /** Per region: server name (lower case) -> slug. */
   private slugs = new Map<string, Promise<Map<string, string>>>();
 
@@ -204,6 +211,7 @@ export class WclV2 {
             authorization: `Basic ${Buffer.from(`${this.clientId}:${this.clientSecret}`).toString('base64')}`,
           },
           body: 'grant_type=client_credentials',
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         // The body may echo what was sent; only the status goes into the message.
         if (!res.ok) throw new Error(`Warcraft Logs refused the v2 client credentials (${res.status}). Check WCL_CLIENT_ID and WCL_CLIENT_SECRET.`);
@@ -219,52 +227,61 @@ export class WclV2 {
     return this.tokenFetch;
   }
 
-  /** One GraphQL request: a fresh token on 401, retries on 429 and 5xx as in the v1 client. */
+  /**
+   * One GraphQL request: a fresh token on 401, retries on timeouts, 429 and 5xx as in the v1 client. A place in the
+   * limiter is held only while a request is in flight, not during the waits between tries.
+   */
   async query<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-    return withSlot(async () => {
-      let refreshed = false;
-      for (let attempt = 0; ; attempt++) {
-        const token = await this.accessToken();
-        let res: Response;
+    let refreshed = false;
+    for (let attempt = 0; ; attempt++) {
+      const token = await this.accessToken();
+      const outcome = await this.limiter.run(async (): Promise<{ res: Response; text: string } | { error: Error }> => {
         try {
-          res = await fetch(`https://${this.host}/api/v2/client`, {
+          const res = await fetch(`https://${this.host}/api/v2/client`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
             body: JSON.stringify({ query, variables }),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
           });
+          return { res, text: await res.text() };
         } catch (err) {
-          if (attempt < 2) {
-            await sleep(2_000 * 2 ** attempt);
-            continue;
-          }
-          throw new Error(`Couldn't reach Warcraft Logs (${(err as Error).message}).`);
+          return { error: err as Error };
         }
-        if (res.status === 401 && !refreshed) {
-          // Expired or revoked early: one new token, then give up.
-          refreshed = true;
-          this.token = undefined;
-          continue;
-        }
-        if (res.status === 429 && attempt < 4) {
-          const retryAfter = Number(res.headers.get('retry-after'));
-          if (retryAfter * 1000 > MAX_RETRY_WAIT_MS) {
-            console.warn(`Warcraft Logs v2 rate limited for ${Math.round(retryAfter)} s`);
-            throw new Error(`Warcraft Logs is rate limiting rankings requests for another ${Math.ceil(retryAfter / 60)} min.`);
-          }
-          await sleep(retryAfter > 0 ? retryAfter * 1000 : 15_000 * 2 ** attempt);
-          continue;
-        }
-        if (res.status >= 500 && attempt < 2) {
+      });
+      if ('error' in outcome) {
+        if (attempt < 2) {
           await sleep(2_000 * 2 ** attempt);
           continue;
         }
-        if (res.status === 401 || res.status === 403) throw new Error(`Warcraft Logs refused the v2 request (${res.status}). Check WCL_CLIENT_ID and WCL_CLIENT_SECRET.`);
-        if (!res.ok) throw new Error(`Warcraft Logs v2 failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
-        const body = (await res.json()) as { data?: T; errors?: { message: string }[] };
-        if (body.errors?.length) throw new Error(`Warcraft Logs v2: ${body.errors[0].message}`);
-        return body.data as T;
+        const why = outcome.error.name === 'TimeoutError' ? 'no answer in time' : outcome.error.message;
+        throw new Error(`Couldn't reach Warcraft Logs (${why}).`);
       }
-    });
+      const { res, text } = outcome;
+      if (res.status === 401 && !refreshed) {
+        // Expired or revoked early: one new token, then give up.
+        refreshed = true;
+        this.token = undefined;
+        continue;
+      }
+      if (res.status === 429 && attempt < 4) {
+        const retryAfter = Number(res.headers.get('retry-after'));
+        if (retryAfter * 1000 > MAX_RETRY_WAIT_MS) {
+          console.warn(`Warcraft Logs v2 rate limited for ${Math.round(retryAfter)} s`);
+          throw new Error(`Warcraft Logs is rate limiting rankings requests for another ${Math.ceil(retryAfter / 60)} min.`);
+        }
+        await sleep(retryAfter > 0 ? retryAfter * 1000 : 15_000 * 2 ** attempt);
+        continue;
+      }
+      if (res.status >= 500 && attempt < 2) {
+        await sleep(2_000 * 2 ** attempt);
+        continue;
+      }
+      if (res.status === 401 || res.status === 403) throw new Error(`Warcraft Logs refused the v2 request (${res.status}). Check WCL_CLIENT_ID and WCL_CLIENT_SECRET.`);
+      if (!res.ok) throw new Error(`Warcraft Logs v2 failed (${res.status}): ${text.slice(0, 200)}`);
+      const body = JSON.parse(text) as { data?: T; errors?: { message: string }[] };
+      if (body.errors?.length) throw new Error(`Warcraft Logs v2: ${body.errors[0].message}`);
+      return body.data as T;
+    }
   }
 
   /** Disk-cached (shared with v1's cache folder); `ttl` decides by the answer how long it's good. */
@@ -417,6 +434,8 @@ export class WclV2 {
           return undefined;
         });
       this.regions.set(code, region);
+      // One per report looked up: the oldest go first (Map keeps insertion order).
+      if (this.regions.size > REGIONS_KEPT) this.regions.delete(this.regions.keys().next().value!);
     }
     return region;
   }

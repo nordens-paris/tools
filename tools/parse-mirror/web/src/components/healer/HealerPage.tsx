@@ -10,8 +10,6 @@ import { CooldownList, ManaChart, ManaSources, OverhealBars } from './HealerChar
 import { HealerScorePanel } from './HealerScore.tsx';
 import { DeathList, PeerTable, RowTable, SpellTable, fmtRow, iconOf, pct, rowTone } from './HealerTables.tsx';
 
-export const HEALER_TABS: HealerTab[] = ['Overview', 'Mana', 'Spells', 'Overheal', 'Response', 'Deaths', 'Peers'];
-
 const ROLE: Record<HealerAnalysis['you']['role'], string> = { tank: 'Tank healer', mixed: 'Tanks and raid', raid: 'Raid healer' };
 const MATCH: Record<HealerAnalysis['group']['match'], { label: string; pill: string }> = {
   close: { label: 'Close match', pill: 'ok' },

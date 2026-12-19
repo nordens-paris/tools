@@ -10,6 +10,7 @@ import type {
 } from '../../../shared/types.ts';
 import { healingKept, scoreInputs } from '../../../shared/healerScore.ts';
 import type { WclReader } from '../../wcl/reader.ts';
+import { BadRequest } from '../../errors.ts';
 import { median } from '../stats.ts';
 import { fetchHealerFight } from './data.ts';
 import { healerDeaths, healerMetrics, ownDeath, ownOverheal } from './metrics.ts';
@@ -38,7 +39,7 @@ export async function analyzeHealer(
   if (!spec) {
     const icon = model.icon(source).replace('-', ' ');
     // No list of supported DPS specs here: it would pull every spec into the browser (roleBrowser.ts).
-    throw new Error(`${model.name(source)} (${icon}) isn't healing on this kill.`);
+    throw new BadRequest(`${model.name(source)} (${icon}) isn't healing on this kill.`);
   }
   const you = healerMetrics(model, source);
   const warnings: string[] = [];
