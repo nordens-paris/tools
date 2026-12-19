@@ -18,6 +18,7 @@ import { wclV2 } from '../wcl/v2.ts';
 import { FREE_MANA_DEBUFFS, freeManaOf, isBossEnemy, normalizeCombatantInfo } from '../wcl/forever.ts';
 import { flasksAtPulls, pullsOf } from './flasks.ts';
 import { assumedClassBuffs, longBuffEvents, longBuffUptimes, withAssumedBuffs, withLongBuffs } from './longBuffs.ts';
+import { assumedEventBuffs } from './eventBuffs.ts';
 import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclFightsResponse, WclTableAuras, WclTableEntry } from '../wcl/types.ts';
 
 // Warcraft Logs gear array index -> slot name. Shirt (3) and tabard (18) are skipped.
@@ -984,7 +985,10 @@ async function collectFight(
   // Class buffs from a mage, priest, druid or paladin in the kill count as up all fight: the log loses them.
   const raidIcons = fights.friendlies.filter((a) => a.fights.some((f) => f.id === fightId)).map((a) => a.icon);
   const assumed = assumedClassBuffs(raidIcons, actor.icon, !spec.caster).map((a) => ({ ...a, name: spellName(a.id, a.name) }));
-  const tableBuffs = withAssumedBuffs(withLongBuffs(buffsTable.auras.map((a) => toUptime(a, buffsTable.totalTime)), longBuffs), assumed);
+  // Battle Shout, Leader of the Pack, Moonkin Aura and a hunter's Trueshot Aura log only their changes: without any of
+  // their events the player had them all fight, when someone in the kill brings them (eventBuffs.ts).
+  const eventBuffs = assumedEventBuffs(raidIcons, actor.icon, buffsTable.auras.map((a) => a.guid)).map((a) => ({ ...a, name: spellName(a.id, a.name) }));
+  const tableBuffs = [...withAssumedBuffs(withLongBuffs(buffsTable.auras.map((a) => toUptime(a, buffsTable.totalTime)), longBuffs), assumed), ...eventBuffs];
   // Ticks of a blessing or totem the buff table already has (older logs, other servers) aren't added twice.
   const fromTicks = manaTicksAsBuffs(logEvents, source, start, end).filter((t) => !tableBuffs.some((b) => b.name === t.name || (t.id === MANA_TIDE ? b.name.startsWith('Mana Tide') : WISDOM_IDS.includes(b.id))));
   // WoW Forever's combatant info doesn't list the new flasks: flasks.ts finds them elsewhere in the log, for the whole

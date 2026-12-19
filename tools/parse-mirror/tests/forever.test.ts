@@ -1081,6 +1081,52 @@ test('auras that share a slot count as one: Faerie Fire or Curse of Recklessness
   }
 });
 
+test('Battle Shout and the crit auras without any event count as up when someone brings them; Trueshot Aura is for hunters', async () => {
+  const { assumedEventBuffs } = await import('../server/analysis/eventBuffs.ts');
+  const names = (icons: string[], player: string, logged: number[] = [], seen: number[] = []) => assumedEventBuffs(icons, player, logged, seen).map((a) => a.name);
+  const raid = ['Warrior-Protection', 'Druid-Feral', 'Hunter-Marksmanship', 'Mage-Fire'];
+  assert.deepEqual(names(raid, 'Rogue-Combat'), ['Battle Shout', 'Leader of the Pack']);
+  assert.deepEqual(names(raid, 'Hunter-Survival'), ['Battle Shout', 'Trueshot Aura', 'Leader of the Pack']);
+  // Any event of it in the player's table keeps the log's own bands (an expiry, a death, a late rebuff).
+  assert.deepEqual(names(raid, 'Rogue-Combat', [11551]), ['Leader of the Pack']);
+  // Nobody to bring it: nothing assumed, unless the kill's log shows it on someone.
+  assert.deepEqual(names(['Mage-Fire', 'Hunter-Beast Mastery'], 'Hunter-Beast Mastery'), []);
+  assert.deepEqual(names(['Mage-Fire'], 'Hunter-Beast Mastery', [], [20906, 24907]), ['Trueshot Aura', 'Moonkin Aura']);
+
+  // The raid page: no Trueshot Aura row; Battle Shout up all fight without events, its gaps kept with them.
+  const table = (auras: { guid: number; name: string; bands: [number, number][] }[]) => ({
+    totalTime: 100_000,
+    auras: auras.map((a) => ({ ...a, totalUptime: a.bands.reduce((s, [x, y]) => s + y - x, 0), bands: a.bands.map(([startTime, endTime]) => ({ startTime, endTime })) })),
+  }) as never;
+  const actors = [{ id: 1, name: 'W', icon: 'Warrior-Fury' }, { id: 2, name: 'H', icon: 'Hunter-Marksmanship' }] as never;
+  const silent = playerRaidBuffs('Warrior-Fury', table([]), actors);
+  assert.deepEqual(silent.find((r) => r.name === 'Battle Shout'), { name: 'Battle Shout', icon: 'ability_warrior_battleshout', uptime: 100, target: 90, assumed: true });
+  assert.equal(silent.find((r) => r.name === 'Trueshot Aura'), undefined);
+  // A hunter's raid buffs: no Trueshot Aura (their own analysis has it), and no melee attack power buffs.
+  const hunter = playerRaidBuffs('Hunter-Marksmanship', table([]), [...(actors as unknown as object[]), { id: 3, name: 'P', icon: 'Paladin-Holy' }] as never).map((r) => r.name);
+  for (const name of ['Trueshot Aura', 'Battle Shout', 'Blessing of Might']) assert.ok(!hunter.includes(name), name);
+  assert.ok(hunter.includes('Blessing of Kings'));
+  const lapsed = playerRaidBuffs('Warrior-Fury', table([{ guid: 11551, name: 'Battle Shout', bands: [[0, 25_000], [75_000, 100_000]] }]), actors);
+  assert.deepEqual(lapsed.find((r) => r.name === 'Battle Shout'), { name: 'Battle Shout', icon: 'ability_warrior_battleshout', uptime: 50, target: 90 });
+
+  // The whole raid's coverage: per player, the per-ability table (rows are players, guid their character's).
+  const { raidBuffCoverage } = await import('../server/analysis/raidAudit.ts');
+  const band = (a: number, b: number) => ({ startTime: a, endTime: b });
+  const client = {
+    fights: async () => ({ fights: [{ id: 1, start_time: 0, end_time: 100_000 }] }),
+    events: async () => [],
+    table: async (_view: string, _report: string, range: { abilityid?: number }) =>
+      range.abilityid === 11551
+        ? { totalTime: 100_000, auras: [{ id: 1, guid: 9001, name: 'W', totalUptime: 50_000, bands: [band(0, 25_000), band(75_000, 100_000)] }] }
+        : { totalTime: 100_000, auras: [{ guid: 11551, name: 'Battle Shout', totalUptime: 50_000, bands: [band(0, 25_000), band(75_000, 100_000)] }] },
+  } as never;
+  const players = [{ id: 1, name: 'W', icon: 'Warrior-Fury' }, { id: 2, name: 'R', icon: 'Rogue-Combat' }, { id: 3, name: 'H', icon: 'Hunter-Marksmanship' }] as never;
+  const cover = await raidBuffCoverage(client, 'r', { id: 1, start_time: 0, end_time: 100_000 } as WclFight, players);
+  // The warrior's lapse counts; the rogue, without events, counts as covered; the hunter isn't helped: (50 + 100) / 2.
+  assert.equal(Math.round(cover['Battle Shout']), 75);
+  assert.equal(cover['Trueshot Aura'], undefined);
+});
+
 test("one player's whole-log events come in one request, for the long buffs and the flask search", async () => {
   const { longBuffEvents } = await import('../server/analysis/longBuffs.ts');
   const { pullsOf } = await import('../server/analysis/flasks.ts');

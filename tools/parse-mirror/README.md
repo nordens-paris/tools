@@ -194,10 +194,10 @@ With a link with only `source=` you get **your raid**:
   red if something was missing. **Analyze** opens the full comparison for a boss.
 - **Next to your raid:** your DPS next to the raid's others of the same class (or the raid's top three
   with the same kind of damage, if you're the only one), as a difference per boss.
-- **Your raid setup:** your own uptime of the raid buffs that raise your damage (Battle Shout, Trueshot
-  Aura, Leader of the Pack or Moonkin Aura, blessings…) and of the boss debuffs that raise exactly your damage. In WoW
-  Forever buffs and totems reach the whole raid, so a gap is a missing class, a late rebuff or being out of an
-  aura's range: the raid's setup, not your play.
+- **Your raid setup:** your own uptime of the raid buffs that raise your damage (Battle Shout, Leader of the
+  Pack or Moonkin Aura, blessings…; for hunters Trueshot Aura, not Battle Shout or Blessing of Might) and of the
+  boss debuffs that raise exactly your damage. In WoW Forever buffs and totems reach the whole raid, so a gap is a
+  missing class, a late rebuff or being out of an aura's range: the raid's setup, not your play.
 
 ![Progress](docs/images/17-progress.png)
 
@@ -220,13 +220,17 @@ their healing parses.
   the boss's attack power alike. Improved Shadow Bolt, Shadow Weaving, Improved Scorch and Winter's Chill raise only
   their own caster's damage in WoW Forever, so they aren't listed. Low on every debuff for one boss usually means the
   boss couldn't be attacked for part of the fight.
-- **Raid buffs:** coverage per kill for each raid buff someone in the raid can bring: the share of the
-  players it helps that had it, times the share of the kill (Battle Shout and Trueshot Aura count over physical
-  DPS and tanks, Arcane Intellect over mana users, Mark of the Wild over everyone). Leader of the Pack and Moonkin
-  Aura give the whole raid the same crit, so they're one row: the time either was up. WoW Forever's log loses the
-  long class buffs, so Arcane Intellect, Fortitude, Mark of the Wild and the blessings are marked **assumed**: up
-  all fight when a mage, priest, druid or paladin was in the kill, one blessing per paladin (Kings, then Might or
-  Wisdom by role). Shaman totems aren't in the log, so they aren't listed.
+- **Raid buffs:** coverage per kill for each raid buff someone in the raid can bring: the share of the players it
+  helps that had it, times the share of the kill (Battle Shout and Blessing of Might count over melee DPS and tanks,
+  as they give only melee attack power, Arcane Intellect over mana users, Mark of the Wild over everyone). Leader of
+  the Pack and Moonkin Aura give the whole raid the same crit, so they're one row: the time either was up. Battle
+  Shout and the crit auras show in the log only when they change (a buff someone had at the pull and kept has no
+  event), so a player with none of their events counts as covered when a warrior, feral or moonkin was in the kill;
+  an expiry, a death or a late rebuff still shows as a gap. Trueshot Aura gives only ranged attack power, so it's on
+  each hunter's own analysis, under the same rule. WoW Forever's log loses the long class buffs, so Arcane
+  Intellect, Fortitude, Mark of the Wild and the blessings are marked **assumed**: up all fight when a mage, priest,
+  druid or paladin was in the kill, one blessing per paladin (Kings, then Might or Wisdom by role). Shaman totems
+  aren't in the log, so they aren't listed.
 - **Potions:** drunk during the kill, or just before the pull: Warcraft Logs has no events before the pull, but a
   potion's buff in the player's auras at the pull counts, marked "(pre-pull)".
 - **Gear check:** missing enchants and hit under the cap (for the

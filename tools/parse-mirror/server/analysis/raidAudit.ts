@@ -13,6 +13,7 @@ import { BUFF_SLOTS, DEBUFF_SLOTS, tableUptime } from './auraSlots.ts';
 import { WCL_SLOTS, hitChance } from './collect.ts';
 import { normalizeCombatantInfo } from '../wcl/forever.ts';
 import { LONG_BUFFS, assumedClassBuffs, longBuffEvents, longBuffPct, longBuffUptimes } from './longBuffs.ts';
+import { assumedEventBuffs } from './eventBuffs.ts';
 import type { AuraUptime } from '../../shared/types.ts';
 
 type Info = WclCombatantInfo & { sourceID: number };
@@ -143,18 +144,21 @@ const CASTER = /^(Mage|Warlock|Priest-Shadow|Shaman-Elemental|Druid-Balance)/;
 const MANA_USER = /^(Mage|Warlock|Priest|Shaman|Druid-(Balance|Restoration)|Paladin|Hunter)/;
 const PHYSICAL = /^(Warrior-(Fury|Arms)|Rogue|Shaman-Enhancement|Druid-Feral|Paladin-Retribution|Hunter)/;
 const PHYSICAL_OR_TANK = /^(Warrior|Rogue|Shaman-Enhancement|Druid-(Feral|Guardian)|Paladin-Retribution|Hunter)/;
+// Battle Shout and Blessing of Might give only melee attack power: not a hunter's (ranged) damage.
+const MELEE_OR_TANK = /^(Warrior|Rogue|Shaman-Enhancement|Druid-(Feral|Guardian)|Paladin-Retribution)/;
 
 // Raid buffs, with the classes or specs that bring each. In WoW Forever buffs and totems reach the whole raid (only a
 // shadow priest's Dark Inspiration and Tremor Totem stay in the party), so a gap means nobody brought it, a late
-// rebuff or a player out of an aura's range. Shaman totems aren't in the log, so they aren't here.
+// rebuff or a player out of an aura's range. Shaman totems aren't in the log, so they aren't here. Trueshot Aura gives
+// only ranged attack power, so it's on a hunter's own analysis instead. Battle Shout, Leader of the Pack and Moonkin
+// Aura show only when they change: a player without any of their events counts as covered (eventBuffs.ts).
 // for: who it helps, which is who its coverage is counted over.
 const [CRIT_SLOT] = BUFF_SLOTS;
-const RAID_BUFFS: { name: string; by: string[]; names: string[]; ids: number[]; icon: string; for: 'all' | 'physical' | 'mana' | 'caster' }[] = [
-  { name: 'Battle Shout', by: ['Warrior'], names: ['Battle Shout'], ids: [11551, 25289], icon: 'ability_warrior_battleshout', for: 'physical' },
-  { name: 'Trueshot Aura', by: ['Hunter'], names: ['Trueshot Aura'], ids: [20906, 19506], icon: 'ability_trueshot', for: 'physical' },
+const RAID_BUFFS: { name: string; by: string[]; names: string[]; ids: number[]; icon: string; for: 'all' | 'melee' | 'mana' | 'caster' }[] = [
+  { name: 'Battle Shout', by: ['Warrior'], names: ['Battle Shout'], ids: [11551, 25289], icon: 'ability_warrior_battleshout', for: 'melee' },
   // One slot: either gives the whole raid its crit (BUFF_SLOTS).
   { name: CRIT_SLOT.name, by: ['Druid-Feral', 'Druid-Guardian', 'Druid-Balance'], names: CRIT_SLOT.members, ids: [24932, 24907], icon: 'spell_nature_unyeildingstamina', for: 'all' },
-  { name: 'Blessing of Might', by: ['Paladin'], names: ['Greater Blessing of Might', 'Blessing of Might'], ids: [25782, 25916, 19838, 25291], icon: 'spell_holy_fistofjustice', for: 'physical' },
+  { name: 'Blessing of Might', by: ['Paladin'], names: ['Greater Blessing of Might', 'Blessing of Might'], ids: [25782, 25916, 19838, 25291], icon: 'spell_holy_fistofjustice', for: 'melee' },
   { name: 'Arcane Intellect', by: ['Mage'], names: ['Arcane Intellect', 'Arcane Brilliance'], ids: [10157, 23028], icon: 'spell_holy_magicalsentry', for: 'mana' },
   { name: 'Blessing of Wisdom', by: ['Paladin'], names: ['Greater Blessing of Wisdom', 'Blessing of Wisdom'], ids: [25894, 25918, 19854, 25290], icon: 'spell_holy_sealofwisdom', for: 'mana' },
   { name: 'Blessing of Kings', by: ['Paladin'], names: ['Greater Blessing of Kings', 'Blessing of Kings'], ids: [25898, 20217], icon: 'spell_magic_magearmor', for: 'all' },
@@ -164,7 +168,7 @@ const RAID_BUFFS: { name: string; by: string[]; names: string[]; ids: number[]; 
 const RAID_BUFF_TARGET = 90;
 
 const helps = (b: (typeof RAID_BUFFS)[number], icon: string) =>
-  b.for === 'all' || (b.for === 'physical' ? PHYSICAL_OR_TANK : b.for === 'mana' ? MANA_USER : CASTER).test(icon);
+  b.for === 'all' || (b.for === 'melee' ? MELEE_OR_TANK : b.for === 'mana' ? MANA_USER : CASTER).test(icon);
 const isRaidBuff = (b: (typeof RAID_BUFFS)[number], a: { guid: number; name: string }) => b.ids.includes(a.guid) || b.names.includes(spellName(a.guid, a.name));
 const canBring = (by: string[], actors: WclActor[]) => by.filter((x) => actors.some((a) => a.icon === x || a.icon.startsWith(`${x}-`)));
 
@@ -196,9 +200,17 @@ export async function raidBuffCoverage(client: WclClient, report: string, f: Wcl
       const perPlayer = new Map<number, WclAura[]>();
       for (const guid of seen) {
         const t = await client.table<{ totalTime: number; auras: (WclAura & { id: number })[] }>('buffs', report, { ...range, abilityid: guid });
-        for (const a of t.auras) if (helped.has(a.id)) perPlayer.set(a.id, [...(perPlayer.get(a.id) ?? []), a]);
+        // That table's rows are players (their guid is the character's): each keeps the buff's ID instead.
+        for (const a of t.auras) if (helped.has(a.id)) perPlayer.set(a.id, [...(perPlayer.get(a.id) ?? []), { ...a, guid }]);
       }
-      const total = [...perPlayer.values()].reduce((s, auras) => s + Math.min(all.totalTime, tableUptime(auras)), 0);
+      // Battle Shout and the crit auras log only their changes: a player with none of a brought one's events had it.
+      const total = players
+        .filter((p) => helped.has(p.id))
+        .reduce((s, p) => {
+          const auras = perPlayer.get(p.id) ?? [];
+          const assumed = assumedEventBuffs(icons, p.icon, auras.map((a) => a.guid), seen).some((a) => b.ids.includes(a.id));
+          return s + (assumed ? all.totalTime : Math.min(all.totalTime, tableUptime(auras)));
+        }, 0);
       out[b.name] = Math.min(100, (total / (helped.size * all.totalTime)) * 100);
     }),
   );
@@ -236,9 +248,11 @@ export function playerRaidBuffs(icon: string, table: WclTableAuras, actors: WclA
     const best = tableUptime(table.auras.filter((a) => isRaidBuff(b, a)));
     // Long class buffs: the best of the table, the whole log's events and the assumed ones (see longBuffs.ts).
     const assumed = longBuffPct(assumedClassBuffs(actors.map((a) => a.icon), icon, PHYSICAL_OR_TANK.test(icon)), b.name) ?? 0;
-    const uptime = Math.max(table.totalTime ? Math.min(100, (best / table.totalTime) * 100) : 0, longBuffPct(long, b.name) ?? 0, assumed);
+    // Battle Shout and the crit auras: up all fight without any of their events, when someone brings them (eventBuffs.ts).
+    const eventAssumed = assumedEventBuffs(actors.map((a) => a.icon), icon, table.auras.map((a) => a.guid)).some((a) => b.ids.includes(a.id)) ? 100 : 0;
+    const uptime = Math.max(table.totalTime ? Math.min(100, (best / table.totalTime) * 100) : 0, longBuffPct(long, b.name) ?? 0, assumed, eventAssumed);
     if (!uptime && !canBring(b.by, actors).length) continue;
-    out.push({ name: b.name, icon: b.icon, uptime, target: RAID_BUFF_TARGET, ...(assumed ? { assumed: true } : {}) });
+    out.push({ name: b.name, icon: b.icon, uptime, target: RAID_BUFF_TARGET, ...(assumed || eventAssumed ? { assumed: true } : {}) });
   }
   return out;
 }
