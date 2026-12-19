@@ -3,6 +3,7 @@
 // events, and the rest is fetched page by page). Report data is cached forever, so a second healer
 // from the same raid costs nothing.
 import type { WclReader } from '../../wcl/reader.ts';
+import { BadRequest } from '../../errors.ts';
 import { isPlayer, type WclActor, type WclCombatantInfo, type WclEvent, type WclFight, type WclFightsResponse } from '../../wcl/types.ts';
 import { ANETHERON } from '../../../shared/healerScore.ts';
 import { spellName } from '../../data/spellNames.ts';
@@ -87,26 +88,32 @@ export const FIELDS = [
 
 /**
  * Back to the game's own names the analyses match on (WoWSims Forever's spell names): non-English logs are
- * fetched with translate=true, which gives modern names.
+ * fetched with translate=true, which gives modern names. Copies: the client's answers may be shared with other
+ * requests (the browser keeps them in memory), so they're never changed.
  */
-export function gameNames(fights: WclFightsResponse, events: WclEvent[][], auras: { auras: { guid: number; name: string }[] }[] = []) {
-  if (fights.lang === 'en') return;
-  for (const list of events) for (const e of list) if (e.ability) e.ability.name = spellName(e.ability.guid, e.ability.name);
-  for (const table of auras) for (const a of table.auras) a.name = spellName(a.guid, a.name);
+export function gameNames<E extends WclEvent>(fights: WclFightsResponse, events: E[]): E[] {
+  if (fights.lang === 'en') return events;
+  return events.map((e) => (e.ability ? { ...e, ability: { ...e.ability, name: spellName(e.ability.guid, e.ability.name) } } : e));
+}
+
+/** gameNames for an aura table. */
+export function gameNamedAuras<T extends { auras: { guid: number; name: string }[] } | undefined>(fights: WclFightsResponse, table: T): T {
+  if (fights.lang === 'en' || !table) return table;
+  return { ...table, auras: table.auras.map((a) => ({ ...a, name: spellName(a.guid, a.name) })) };
 }
 
 /** Raid-wide healer data for one fight. */
 export async function fetchHealerFight(client: WclReader, report: string, fightId: number, fights?: WclFightsResponse): Promise<HealerFightData> {
   const fl = fights ?? (await client.fights(report));
   const fight = fl.fights.find((f) => f.id === fightId);
-  if (!fight) throw new Error(`Fight ${fightId} not found in report ${report}`);
+  if (!fight) throw new BadRequest(`Fight ${fightId} not found in report ${report}`);
   const players = fl.friendlies.filter((a) => isPlayer(a) && a.fights.some((f) => f.id === fightId));
   const [s, e] = [fight.start_time, fight.end_time];
   const range = { start: s, end: e };
   // Casts, buffs, mana and combatant info in one request. It also has what those views leave out:
   // pets' casts, players' melee swings and enemies' buffs. Deaths stay apart: only that view tells
   // Feign Death from a real one.
-  const [healing, damage, log, deaths, healingDone, meleeTaken, debuffs] = await Promise.all([
+  const [healingFetched, damageFetched, logFetched, deathsFetched, healingDone, meleeTaken, debuffs] = await Promise.all([
     client.events('healing', report, s, e, {}, FIELDS),
     client.events('damage-taken', report, s, e, {}, FIELDS),
     client.events('summary', report, s, e, { filter: `type in (${[...CAST_TYPES, ...BUFF_TYPES, 'resourcechange', 'combatantinfo'].map((t) => `"${t}"`).join(', ')})` }, [...FIELDS, 'targetIsFriendly']),
@@ -119,7 +126,7 @@ export async function fetchHealerFight(client: WclReader, report: string, fightI
         .map(async ([key, d]) => [key, await client.events('debuffs', report, s, e, { filter: `ability.name = "${d.name}"` }, FIELDS)] as const),
     ),
   ]);
-  gameNames(fl, [healing, damage, log, deaths]);
+  const [healing, damage, log, deaths] = [healingFetched, damageFetched, logFetched, deathsFetched].map((list) => gameNames(fl, list));
   const ids = new Set(players.map((p) => p.id));
   return {
     report,

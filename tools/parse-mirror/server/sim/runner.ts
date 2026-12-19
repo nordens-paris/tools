@@ -77,7 +77,8 @@ export async function runSim(cliPath: string, request: unknown): Promise<SimDps>
     }
     const result = JSON.parse(await fs.readFile(outfile, 'utf8'));
     if (result.error) throw new Error(`WoWSims failed: ${String(result.error.message).split('\n')[0]}`);
-    const player = result.raidMetrics.parties[0].players[0];
+    const player = result.raidMetrics?.parties?.[0]?.players?.[0];
+    if (!player?.dps) throw new Error('WoWSims failed: no player in its result');
     const values = player.dps.allValues as number[] | undefined;
     return { avg: player.dps.avg, stdev: player.dps.stdev, ...(values?.length ? { values } : {}), player };
   } finally {

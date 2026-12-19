@@ -34,6 +34,24 @@ try {
   $zip = Join-Path $tmp $asset
   $url = ($release.assets | Where-Object name -eq $asset).browser_download_url
   Invoke-WebRequest $url -OutFile $zip -UseBasicParsing
+  # The download must be the file the release holds: GitHub's digest of the asset, or the release's .sha256 file.
+  $expected = ''
+  $digest = ($release.assets | Where-Object name -eq $asset).digest
+  if ($digest -like 'sha256:*') { $expected = $digest.Substring(7) }
+  else {
+    $sumAsset = $release.assets | Where-Object name -eq "$asset.sha256"
+    if ($sumAsset) {
+      # To a file: Windows PowerShell gives a download's content as bytes.
+      Invoke-WebRequest $sumAsset.browser_download_url -OutFile "$zip.sha256" -UseBasicParsing
+      $expected = ((Get-Content "$zip.sha256" -Raw).Trim() -split '\s+')[0]
+    }
+  }
+  if ($expected) {
+    $actual = (Get-FileHash $zip -Algorithm SHA256).Hash
+    if ($actual -ne $expected) { throw 'The download is damaged (its checksum is wrong). Try again later.' }
+  } else {
+    Say 'This release has no checksum, so the download could not be checked.' 'Yellow'
+  }
   Expand-Archive $zip (Join-Path $tmp 'x')
   $new = Get-ChildItem (Join-Path $tmp 'x') -Recurse -Directory -Filter app | Select-Object -First 1
   if (-not $new) { throw 'The package had no app folder.' }

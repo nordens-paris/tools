@@ -2,6 +2,7 @@
 // facts these rely on. Thresholds were tuned on nine BT/Hyjal kills.
 import { type OwnDeath, ownDeathOf } from '../../../shared/death.ts';
 import type { HealerDeath, HealerFightSummary, HealerMetrics, HealerRole, HealerSpellRow, HealerUpkeep } from '../../../shared/types.ts';
+import { BadRequest } from '../../errors.ts';
 import { AUTO_HEALS, DISPELS, HEALER_COOLDOWNS, HOTS } from '../../specs/healers.ts';
 import { median } from '../stats.ts';
 import { type FightModel, type LogEvent, manaOf } from './model.ts';
@@ -41,7 +42,7 @@ function healsByTarget(m: FightModel) {
 
 export function healerMetrics(m: FightModel, id: number): HealerMetrics {
   const spec = m.healers.get(id) ?? m.minorHealers.get(id);
-  if (!spec) throw new Error(`${m.name(id)} isn't one of this fight's healers`);
+  if (!spec) throw new BadRequest(`${m.name(id)} isn't one of this fight's healers`);
   const { T0, T1, durationSec: dur } = m;
   const mine = m.healing.filter((e) => e.sourceID === id);
   const mc = m.casts.filter((e) => e.sourceID === id && (e.type === 'cast' || e.type === 'begincast'));

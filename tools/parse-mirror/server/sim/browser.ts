@@ -72,6 +72,13 @@ export class BrowserSims {
     else job.reject(new Error(`WoWSims failed: ${outcome.error ?? 'no result'}`));
   }
 
+  /** A browser gave up the run: the jobs it holds go to the next browser that asks, without waiting. */
+  leave(runner: string) {
+    this.polled.delete(runner);
+    for (const job of this.jobs.values()) if (job.sentTo === runner) job.sentAt = 0;
+    this.notify();
+  }
+
   /** Wakes a waiting browser request (e.g. when the whole run is done). */
   notify() {
     for (const w of this.wake.splice(0)) w();

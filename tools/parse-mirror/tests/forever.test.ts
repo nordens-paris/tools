@@ -29,6 +29,7 @@ import { hunterAplFile, hunterBeastMastery, hunterPet, hunterPlaystyle, hunterSu
 import { simRatesByName } from '../server/sim/luck.ts';
 import { mageAplFile, mageArmor, mageArcane } from '../server/specs/mage.ts';
 import { addNames, addsOf } from '../server/analysis/adds.ts';
+import { rogueCombat } from '../server/specs/rogue.ts';
 import { buildRequest, encounterOf, rotationAdds } from '../server/sim/request.ts';
 import { parseArmoryPage, simRace } from '../server/armory/race.ts';
 import { curseOf, demonsOf, sacrificeTickPct, warlockAffliction, warlockAplFile, warlockWhatIfs } from '../server/specs/warlock.ts';
@@ -353,6 +354,13 @@ test("a weaver weaves as often as in the log, with every window and no weaving a
   const turret = { ...weaver, fight: hunterRaw(100, { 'Auto Shot': 30 }).fight } as PlayerFightRaw;
   assert.deepEqual(hunterWhatIfs(turret), []);
   assert.equal((hunterBeastMastery.sim.specOptions(turret, '') as typeof opts).options.classOptions.missedWeaves, undefined);
+});
+
+test('the rogue APL has every switch aplVariables sets, Slice and Dice only for rogues who cast it', () => {
+  const apl = JSON.parse(readFileSync('data/wowsims/rogue.apl.json', 'utf8')) as { valueVariables: { name: string }[] };
+  const vars = (used: string[]) => rogueCombat.sim.aplVariables!([], { used, ownAuras: [] }) as Record<string, unknown>;
+  for (const name of Object.keys(vars([]))) assert.ok(apl.valueVariables.some((v) => v.name === name), name);
+  assert.notDeepEqual(vars(['Slice and Dice'])['Use Slice and Dice'], vars([])['Use Slice and Dice']);
 });
 
 test("the hunter APLs cast the log's spell ids and have the toggles aplVariables sets", () => {

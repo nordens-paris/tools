@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 
 import type { AnalysisResult, GuildSummary, HealerAnalysis, HealerTab, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankTab } from '../../shared/types.ts';
 import { ApiError, analyze, getGuild, getProgress, runSim } from './api.ts';
@@ -19,22 +19,31 @@ import { DeathBanner } from './components/DeathBanner.tsx';
 import { Findings } from './components/Findings.tsx';
 import { FixFirst } from './components/FixFirst.tsx';
 import { Gear } from './components/Gear.tsx';
-import { GuildOverview } from './components/GuildOverview.tsx';
-import { HEALER_TABS, HealerPage } from './components/healer/HealerPage.tsx';
-import { TankPage, tankTabs } from './components/tank/TankPage.tsx';
 import { Landing } from './components/Landing.tsx';
 import { LogSearch } from './components/LogSearch.tsx';
 import { MetricTable } from './components/MetricTable.tsx';
 import { MiniSim } from './components/MiniSim.tsx';
-import { Progress } from './components/Progress.tsx';
-import { RaidOverview } from './components/RaidOverview.tsx';
 import { ReportHeader } from './components/ReportHeader.tsx';
 import { SimPanel } from './components/SimPanel.tsx';
 import { SummaryCards } from './components/SummaryCards.tsx';
 import { ThemeToggle } from './components/ThemeToggle.tsx';
 import { TopPlayers } from './components/TopPlayers.tsx';
 import { GroupContext } from './group.ts';
+import { HEALER_TABS, tankTabs } from './roleTabs.ts';
 import { parseRoute, rememberLast, routeUrl, type Route } from './route.ts';
+
+// Pages most visits never open (a DPS fight is the usual one) load when first shown, to keep the first download small.
+const GuildOverview = lazy(() => import('./components/GuildOverview.tsx').then((m) => ({ default: m.GuildOverview })));
+const RaidOverview = lazy(() => import('./components/RaidOverview.tsx').then((m) => ({ default: m.RaidOverview })));
+const Progress = lazy(() => import('./components/Progress.tsx').then((m) => ({ default: m.Progress })));
+const HealerPage = lazy(() => import('./components/healer/HealerPage.tsx').then((m) => ({ default: m.HealerPage })));
+const TankPage = lazy(() => import('./components/tank/TankPage.tsx').then((m) => ({ default: m.TankPage })));
+/** While one of those pages loads: a moment on a normal connection. */
+const pageLoading = (
+  <div className="loading">
+    <div className="spinner" />
+  </div>
+);
 
 const TABS = ['Overview', 'Rotation', 'Cooldowns', 'Consumes', 'Gear', 'Sim', 'Players'] as const;
 type Tab = (typeof TABS)[number];
@@ -107,18 +116,34 @@ export function App() {
     if (title) rememberLast(route, title);
   }, [route, analysis, role, raid, guild, progress]);
 
+  // The browser sims being waited for, so they can be given up when another page opens: they'd only keep this
+  // computer's cores busy. A run for the same analysis is joined rather than started twice (browserSims.ts).
+  const simRun = useRef<{ id: string; controller: AbortController } | undefined>(undefined);
+  /** Gives up the sims being waited for, unless they're for analysis `id`. */
+  const stopSimsExcept = (id?: string) => {
+    if (simRun.current && simRun.current.id !== id) {
+      simRun.current.controller.abort();
+      simRun.current = undefined;
+    }
+  };
+
   const startSim = async (id: string, token = latest.current) => {
+    stopSimsExcept(id);
+    const controller = simRun.current?.controller ?? new AbortController();
+    simRun.current = { id, controller };
     setSimLoading(true);
     setSimError(undefined);
     setSimProgress(undefined);
     try {
       const result =
         game.simMode === 'browser'
-          ? await runBrowserSims(id, (done, total) => token === latest.current && setSimProgress({ done, total }))
+          ? await runBrowserSims(id, (done, total) => token === latest.current && setSimProgress({ done, total }), controller.signal)
           : await runSim(id);
       for (const entry of fightCache.current.values()) if (entry.analysis.id === id) entry.sim = result;
       if (token === latest.current) setSim(result);
     } catch (err) {
+      // Given up because another page opened: nothing to show.
+      if ((err as Error).name === 'AbortError') return;
       const message = (err as Error).message;
       // The server forgot the analysis (restarted): drop it here too and run it again.
       if (message.startsWith('Analysis not found') && token === latest.current) {
@@ -129,6 +154,7 @@ export function App() {
       }
       if (token === latest.current) setSimError(message);
     } finally {
+      if (simRun.current?.controller === controller && !controller.signal.aborted) simRun.current = undefined;
       if (token === latest.current) setSimLoading(false);
     }
   };
@@ -144,6 +170,8 @@ export function App() {
       ++latest.current;
       setLoading(false);
     };
+    // Sims only run for the analysis on screen; a run for it is kept (back and forward, a tab switch).
+    stopSimsExcept(r.view === 'analysis' ? fightCache.current.get(fightKey(r))?.analysis.id : undefined);
     if (r.view === 'home') return leave();
     const loaded =
       (r.view === 'guild' && guild?.report === r.report) ||
@@ -332,59 +360,61 @@ export function App() {
           </div>
         )}
 
-        {guildShown && (
-          <GuildOverview guild={guildShown} onRaid={(source) => openRaid(guildShown.report, source)} onFight={(fight, source) => openFight(guildShown.report, fight, source)} />
-        )}
+        <Suspense fallback={pageLoading}>
+          {guildShown && (
+            <GuildOverview guild={guildShown} onRaid={(source) => openRaid(guildShown.report, source)} onFight={(fight, source) => openFight(guildShown.report, fight, source)} />
+          )}
 
-        {raidShown && (
-          <>
-            {sameReport(guild?.report) && (
-              <button className="ghost back" onClick={() => openGuild(raidShown.report)}>
-                ← Everyone in {raidShown.title}
+          {raidShown && (
+            <>
+              {sameReport(guild?.report) && (
+                <button className="ghost back" onClick={() => openGuild(raidShown.report)}>
+                  ← Everyone in {raidShown.title}
+                </button>
+              )}
+              <RaidOverview
+                raid={raidShown}
+                loading={loading}
+                onOpen={(fight) => openFight(raidShown.report, fight, raidShown.player.source)}
+                onProgress={() => openProgress(raidShown.report, raidShown.player.source)}
+                onGuild={() => openGuild(raidShown.report)}
+              />
+            </>
+          )}
+
+          {progressShown && (
+            <>
+              <button className="ghost back" onClick={() => openRaid(progressShown.report, progressShown.player.source)}>
+                ← {progressShown.player.name}'s raid
               </button>
-            )}
-            <RaidOverview
-              raid={raidShown}
-              loading={loading}
-              onOpen={(fight) => openFight(raidShown.report, fight, raidShown.player.source)}
-              onProgress={() => openProgress(raidShown.report, raidShown.player.source)}
-              onGuild={() => openGuild(raidShown.report)}
-            />
-          </>
-        )}
+              <Progress progress={progressShown} />
+            </>
+          )}
 
-        {progressShown && (
-          <>
-            <button className="ghost back" onClick={() => openRaid(progressShown.report, progressShown.player.source)}>
-              ← {progressShown.player.name}'s raid
-            </button>
-            <Progress progress={progressShown} />
-          </>
-        )}
+          {h && route.view === 'analysis' && (
+            <GroupContext.Provider value={{ short: 'Peer', players: 'peers' }}>
+              <HealerPage
+                analysis={h}
+                tab={roleTab(h) as HealerTab}
+                onTab={setTab}
+                onRaid={() => openRaid(h.report, h.you.source)}
+                picker={<BossPicker report={h.report} fight={h.fight} source={h.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />}
+              />
+            </GroupContext.Provider>
+          )}
 
-        {h && route.view === 'analysis' && (
-          <GroupContext.Provider value={{ short: 'Peer', players: 'peers' }}>
-            <HealerPage
-              analysis={h}
-              tab={roleTab(h) as HealerTab}
-              onTab={setTab}
-              onRaid={() => openRaid(h.report, h.you.source)}
-              picker={<BossPicker report={h.report} fight={h.fight} source={h.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />}
-            />
-          </GroupContext.Provider>
-        )}
-
-        {tk && route.view === 'analysis' && (
-          <GroupContext.Provider value={{ short: 'Peer', players: 'peers' }}>
-            <TankPage
-              analysis={tk}
-              tab={roleTab(tk) as TankTab}
-              onTab={setTab}
-              onRaid={() => openRaid(tk.report, tk.you.source)}
-              picker={<BossPicker report={tk.report} fight={tk.fight} source={tk.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />}
-            />
-          </GroupContext.Provider>
-        )}
+          {tk && route.view === 'analysis' && (
+            <GroupContext.Provider value={{ short: 'Peer', players: 'peers' }}>
+              <TankPage
+                analysis={tk}
+                tab={roleTab(tk) as TankTab}
+                onTab={setTab}
+                onRaid={() => openRaid(tk.report, tk.you.source)}
+                picker={<BossPicker report={tk.report} fight={tk.fight} source={tk.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />}
+              />
+            </GroupContext.Provider>
+          )}
+        </Suspense>
 
         {a && (
           <GroupContext.Provider value={a.comparison}>

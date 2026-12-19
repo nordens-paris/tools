@@ -1,13 +1,14 @@
 diff --git a/sim/encounters/register_all.go b/sim/encounters/register_all.go
 --- a/sim/encounters/register_all.go
 +++ b/sim/encounters/register_all.go
-@@ -10,6 +10,7 @@ func init() {
+@@ -10,7 +10,8 @@ func init() {
  	AddDefaultPresetEncounter()
  	addMovementAI()
  	addDynamicAddsAI()
 +	addTimedAddAI()
  	addCustomBossAI()
  	addOnyxia()
+ 	addUmbrinoth()
  }
 diff --git a/sim/encounters/timed_add_ai.go b/sim/encounters/timed_add_ai.go
 new file mode 100644

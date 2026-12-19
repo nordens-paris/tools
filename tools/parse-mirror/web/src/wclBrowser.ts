@@ -8,6 +8,7 @@
 // read, rankings and parses come from the server instead (/api/wcl/*, on its own v2 credentials).
 import type { WclReader } from '../../server/wcl/reader.ts';
 import type { WclCombatantInfo, WclEvent, WclFightsResponse, WclParse, WclRaidRankingsResponse, WclRankingsResponse, WclTableAuras } from '../../server/wcl/types.ts';
+import { Limiter, allPages, fetchJson, reportOfEndpoint, slimEvent } from '../../server/wcl/fetchCore.ts';
 import { dropDungeonRuns, normalizeCombatantInfo } from '../../server/wcl/forever.ts';
 import { game } from './game.ts';
 import { readStored, writeStored } from './wclStore.ts';
@@ -16,73 +17,36 @@ import { readStored, writeStored } from './wclStore.ts';
 const MAX_CONCURRENT = 6;
 /** Responses kept in memory (oldest go first): a tank page or raid page asks for some twice. */
 const KEPT_MAX = 400;
-/** Longest Retry-After worth waiting out; longer, and the fetch fails with a message. */
-const MAX_RETRY_WAIT_MS = 20_000;
+/** Rankings lookups through the server (which may itself wait on Warcraft Logs). */
+const SERVER_TIMEOUT_MS = 90_000;
 /** A report this recent may still be logging (as on the server). */
 const LIVE_REPORT_MS = 12 * 60 * 60 * 1000;
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class BrowserWcl implements WclReader {
   private fightLists = new Map<string, Promise<WclFightsResponse>>();
   /** Report data, rankings and parses: report data never changes, rankings rarely in a visit. */
   private keptData = new Map<string, Promise<unknown>>();
-  private active = 0;
-  private waiting: (() => void)[] = [];
+  private limiter = new Limiter(MAX_CONCURRENT);
 
   constructor(
     private apiKey: string,
     private host = game.reportHost,
   ) {}
 
-  private async slot<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.active >= MAX_CONCURRENT) await new Promise<void>((resolve) => this.waiting.push(resolve));
-    this.active++;
-    try {
-      return await fn();
-    } finally {
-      this.active--;
-      this.waiting.shift()?.();
-    }
-  }
-
   private async get<T>(endpoint: string, params: Record<string, string | number> = {}): Promise<T> {
     // Non-English logs: English ability names, as on the server (server/wcl/client.ts).
-    const report = endpoint.match(/^report\/(?!fights\/)[^/]+\/(?:[^/]+\/)?([A-Za-z0-9]+)$/)?.[1];
+    const report = reportOfEndpoint(endpoint);
     const all = report && (await this.fights(report)).lang !== 'en' ? { ...params, translate: 'true' } : params;
     const query = new URLSearchParams(Object.entries(all).map(([k, v]) => [k, String(v)]));
     query.set('api_key', this.apiKey);
     const url = `https://${this.host}/v1/${endpoint}?${query}`;
-    return this.slot(async () => {
-      for (let attempt = 0; ; attempt++) {
-        let res: Response;
-        try {
-          res = await fetch(url);
-        } catch {
-          if (attempt < 2) {
-            await sleep(2_000 * 2 ** attempt);
-            continue;
-          }
-          throw new Error("Couldn't reach Warcraft Logs.");
-        }
-        if (res.status === 429 && attempt < 4) {
-          const retryAfter = Number(res.headers.get('retry-after')) * 1000 || 15_000 * 2 ** attempt;
-          if (retryAfter > MAX_RETRY_WAIT_MS) throw new Error(`Warcraft Logs is rate limiting your key for another ${Math.ceil(retryAfter / 60_000)} min.`);
-          await sleep(retryAfter);
-          continue;
-        }
-        if (res.status >= 500 && attempt < 2) {
-          await sleep(2_000 * 2 ** attempt);
-          continue;
-        }
-        if (res.status === 401 || res.status === 403) {
-          const said = ((await res.json().catch(() => undefined)) as { error?: string } | undefined)?.error;
-          throw new Error(`Warcraft Logs refused the request${said ? ` (${said})` : ''}. Your key must be a v1 client key, and the report must be public.`);
-        }
-        if (!res.ok) throw new Error(`Warcraft Logs ${endpoint.split('/').slice(0, 2).join('/')} failed (${res.status}).`);
-        return (await res.json()) as T;
-      }
-    });
+    // The same tries, waits and timeout as the server's client (server/wcl/fetchCore.ts). Errors never quote the
+    // URL: it holds the key.
+    return (await fetchJson(url, this.limiter, {
+      tooLong: (ms) => new Error(`Warcraft Logs is rate limiting your key for another ${Math.ceil(ms / 60_000)} min.`),
+      refused: (said) => new Error(`Warcraft Logs refused the request${said ? ` (${said})` : ''}. Your key must be a v1 client key, and the report must be public.`),
+      failed: (status) => new Error(`Warcraft Logs ${endpoint.split('/').slice(0, 2).join('/')} failed (${status}).`),
+    })) as T;
   }
 
   fights(report: string) {
@@ -153,10 +117,10 @@ export class BrowserWcl implements WclReader {
   private fromServer<T>(path: string, params: Record<string, string | number>): Promise<T> {
     const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
     return this.remember(`server/${path}?${query}`, () =>
-      this.slot(async () => {
+      this.limiter.run(async () => {
         let res: Response;
         try {
-          res = await fetch(`/api/wcl/${path}?${query}`);
+          res = await fetch(`/api/wcl/${path}?${query}`, { signal: AbortSignal.timeout(SERVER_TIMEOUT_MS) });
         } catch {
           throw new Error("Couldn't reach the server.");
         }
@@ -192,15 +156,15 @@ export class BrowserWcl implements WclReader {
   }
 
   private async allEvents(view: string, report: string, start: number, end: number, params: Record<string, string | number>, fields?: readonly string[]) {
-    const events: WclEvent[] = [];
-    let from = start;
-    for (let page = 0; page < 50; page++) {
-      const res = await this.get<{ events: WclEvent[]; nextPageTimestamp?: number }>(`report/events/${view}/${report}`, { start: from, end, ...params });
-      for (const e of res.events) events.push(fields && e.type !== 'combatantinfo' ? (Object.fromEntries(fields.filter((f) => f in e).map((f) => [f, e[f]])) as WclEvent) : e);
-      if (!res.nextPageTimestamp || res.nextPageTimestamp >= end) break;
-      from = res.nextPageTimestamp;
-    }
-    return events;
+    return allPages<WclEvent>(
+      async (from) => {
+        const res = await this.get<{ events: WclEvent[]; nextPageTimestamp?: number }>(`report/events/${view}/${report}`, { start: from, end, ...params });
+        return fields ? { ...res, events: res.events.map((e) => slimEvent(e, fields)) } : res;
+      },
+      start,
+      end,
+      (got, reached) => console.warn(`Warcraft Logs events/${view} for ${report} stopped after ${got} events at ${reached} of ${end}: the rest is left out.`),
+    );
   }
 
   async combatantInfos(report: string, start: number, end: number) {

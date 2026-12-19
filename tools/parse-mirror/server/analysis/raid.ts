@@ -4,6 +4,7 @@
 // one event query (the same calls as the whole-raid page, so they're shared through the cache),
 // the player's buff table, plus cached rankings. The full analysis runs when a boss is opened.
 import type { RaidBoss, RaidSummary } from '../../shared/types.ts';
+import { BadRequest } from '../errors.ts';
 import { mayHeal } from '../specs/healers.ts';
 import { mayTank } from '../specs/tanks.ts';
 import { specForIcon } from '../specs/index.ts';
@@ -30,7 +31,7 @@ const MELEE_OR_HUNTER = /^(Warrior-(Fury|Arms)|Rogue|Shaman-Enhancement|Druid-Fe
 export async function raidSummary(client: WclClient, report: string, source: number, roles: 'server' | 'browser' | 'locked' = 'server'): Promise<RaidSummary> {
   const fights = await client.fights(report);
   const actor = fights.friendlies.find((a) => a.id === source);
-  if (!actor) throw new Error(`Player ${source} not found in report ${report}`);
+  if (!actor) throw new BadRequest(`Player ${source} not found in report ${report}`);
   const kills = fights.fights.filter((f) => f.boss && f.kill && actor.fights.some((af) => af.id === f.id));
   // A bare class icon ("Shaman") gets the spec its talents give on most kills (players swap specs
   // between bosses), unless they tanked the first kill. The combatant infos are needed per kill anyway.

@@ -26,6 +26,9 @@ const statMap = (stats) => {
   for (const [i, v] of Object.entries(stats ?? {})) if (v) m[i] = v;
   return Object.keys(m).length ? m : undefined;
 };
+// Enchants, random suffixes and consumables hold their stats as UnitStats ({ stats, pseudoStats }) since WoWSims
+// Forever 1.0.92; before, as a plain stats array.
+const unitStats = (o) => o?.unitStats?.stats ?? o?.stats;
 
 // Items. t: ItemType (13 weapon, 14 ranged); w: WeaponType (1 axe, 4 mace, 5 held in off-hand, 7 shield, 9 sword...);
 // h: HandType (1 main hand, 2 one hand, 3 off hand, 4 two hand); l: item level; st: stats; ws: weapon skill
@@ -48,7 +51,7 @@ for (const it of db.items) {
 const enchants = {};
 for (const e of db.enchants) {
   const row = { n: e.name, i: e.icon };
-  const st = statMap(e.stats);
+  const st = statMap(unitStats(e));
   if (st) row.st = st;
   enchants[e.effectId] = row;
 }
@@ -123,13 +126,14 @@ const pickStats = (stats) => {
   }
   return Object.keys(o).length ? o : undefined;
 };
-const tankStats = { items: {}, enchants: {} };
+// shields: item IDs of shields (WeaponType 7), for talents that need one (the tank analysis runs in the browser too).
+const tankStats = { items: {}, enchants: {}, shields: Object.keys(items).filter((id) => items[id].w === 7).map(Number) };
 for (const it of db.items) {
   const st = pickStats(it.scalingOptions?.['0']?.stats);
   if (st) tankStats.items[it.id] = st;
 }
 for (const e of db.enchants) {
-  const st = pickStats(e.stats);
+  const st = pickStats(unitStats(e));
   if (st) tankStats.enchants[e.effectId] = st;
 }
 
@@ -320,7 +324,7 @@ for (const cls of ['warrior', 'warlock', 'mage', 'priest', 'rogue', 'hunter', 's
   // Heart of the Wild's second effect, a dummy the bear forms carry (sim/druid/talents_restoration.go).
   const bearStamina = curves[17003]?.[1];
 
-  const suffixById = new Map(db.randomSuffixes.map((r) => [r.id, r.stats]));
+  const suffixById = new Map(db.randomSuffixes.map((r) => [r.id, unitStats(r)]));
   const suffixes = {};
   for (const it of db.items) {
     if (!it.randomSuffixOptions?.length) continue;

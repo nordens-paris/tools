@@ -27,7 +27,8 @@ runs on one core per worker, and per core about 1.6 times slower. Measured on an
 browser. The browser is busy the whole time: splitting each sim into blocks of iterations across the
 workers, as WoWSims' own page does, saved only 4 %. What helps is less work, so browser sims run 1,000
 iterations (35 s); over six specs every number moved by at most 4 DPS, inside the ± the page shows,
-with the same findings. If the server runs on your own machine, you can set `SIM_MODE=cli` in `.env`,
+with the same findings. The hosted site halves that again to 500: on a Bandalar kill no shown percentage moved by
+more than 0.33 points and no what-if by more than 2 DPS. Sims a browser has run before come from its own cache. If the server runs on your own machine, you can set `SIM_MODE=cli` in `.env`,
 while the hosted version uses the browser.
 
 ## Local development
@@ -85,9 +86,12 @@ the command line sim `bin/wowsimcli.exe` (sims on the pc's own cores).
   install has no Top 10; the script tests the client against Warcraft Logs' token endpoint before saving it, asks
   once on an install from before v0.9.0 too, and Enter alone skips it (`WCL_CLIENT_ID=` empty).
 - `windows/update.ps1` fetches the newest package from releases and replaces `app/`; `.env` and
-  `node_modules` move along.
+  `node_modules` move along. It checks the download against the SHA-256 digest GitHub gives every release asset
+  (or a `parse-mirror-windows.zip.sha256` asset, for a release without digests) and stops if it doesn't match.
 - Build the package from a committed tree with `node scripts/package-windows.mjs parse-mirror-vX.Y` (writes
-  `dist-windows/parse-mirror-windows.zip`, about 23 MB) and attach it to the release as an asset.
+  `dist-windows/parse-mirror-windows.zip`, about 23 MB, and its checksum in `parse-mirror-windows.zip.sha256`) and
+  attach the zip to the release as an asset. GitHub works out the digest the updater checks by itself; the `.sha256`
+  file doesn't need uploading.
 
 Every change on `main` gets a new third number in `package.json` (`0.3.1`, `0.3.2`), or a new second number for
 a bigger release (`0.4.0`), and its own section in
@@ -105,17 +109,20 @@ The scripts are saved as UTF-8 with BOM; otherwise Windows PowerShell shows non-
 | `WCL_API_KEY` | The server's Warcraft Logs v1 key (from the profile on forever.warcraftlogs.com, "V1 Client Key"). Optional: without it visitors must enter their own |
 | `WCL_CLIENT_ID` / `WCL_CLIENT_SECRET` | Warcraft Logs v2 client (forever.warcraftlogs.com/api/clients) for rankings, parses and raid rankings. Server only: set in `.env` and in the Render dashboard, never logged or shown. Without them rankings are empty, and the server writes one warning |
 | `WCL_V2_HOST` | Where the v2 API and tokens are fetched (default `classic.warcraftlogs.com`; `forever.warcraftlogs.com` has no v2 API) |
-| `WCL_CONCURRENCY` | Calls to Warcraft Logs at once (default 8). Each takes about 0.4 s, so this sets the speed; the per-minute limit still applies |
+| `WCL_CONCURRENCY` | Calls to Warcraft Logs at once per key (default 8; all keys together three times that). Each takes about 0.4 s, so this sets the speed; the per-minute limit still applies |
 | `ROLES_NEED_OWN_KEY` | `true`: healer and tank analyses and their panels only run with the visitor's own key, so they don't spend the server's hourly budget. Set in `render.yaml`; off locally. The old name `HEALERS_NEED_OWN_KEY` also works |
 | `SIM_MODE` | `browser` (default) or `cli` (WoWSims on the server; needs `WOWSIMS_CLI`) |
 | `WCL_HOST` | The site v1 report data is fetched from (default `classic.warcraftlogs.com`, which also reads WoW Forever logs) |
-| `SIM_ITERATIONS` | Iterations per sim on kills up to 5 minutes (default 1000 with `SIM_MODE=browser`, 2500 with `cli`); longer kills get fewer in proportion, for the same noise (`iterationsFor` in `server/sim/scenarios.ts`) |
+| `SIM_ITERATIONS` | Iterations per sim on kills up to 5 minutes (default 1000 with `SIM_MODE=browser`, 500 on Render, which sets `RENDER`, and 2500 with `cli`); longer kills get fewer in proportion, for the same noise (`iterationsFor` in `server/sim/scenarios.ts`) |
 | `SIM_PARALLEL` | Sims side by side with `cli` (default: cores minus one, at most 8) |
 | `VISITOR_LOOKUPS_PER_HOUR` | Lookups per hour per visitor on the server's key (default 60, 0 = no limit). With their own key there's no limit |
 | `MAX_ANALYSES` | Analyses kept in memory (default 50) |
+| `MAX_UPLOADS_MB` | Memory for tank analyses that browsers send for sims, all together (default 64) |
 | `API_PORT` / `PORT` | The server's port. Locally `API_PORT` (5174, from `.env`); hosts like Render set `PORT`, which is used when `API_PORT` isn't set |
 | `HOST` | Where the server listens. Default: `127.0.0.1` with `API_PORT` (a local install has no login), otherwise every network interface, which hosts need |
-| `WCL_CACHE_MB` | Largest size of `.cache/wcl` in MB (default 2048). The oldest responses are deleted at startup |
+| `WCL_CACHE_MB` | Largest size of `.cache/wcl` and `.cache/armory` together in MB (default 2048). The oldest responses are deleted at startup and every hour |
+| `WCL_MEMORY_CACHE_MB` | Recent Warcraft Logs answers kept parsed in memory, in MB of JSON (default 32; they take about twice that) |
+| `SIM_BROTLI` | `1`: `npm run build` also writes a brotli copy of the sim (about 25 s), as it does on Render (which sets `RENDER`). Browsers only take it over HTTPS |
 
 ## Free hosting
 

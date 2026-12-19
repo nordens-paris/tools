@@ -180,8 +180,10 @@ the times in its target inputs, so a sim can fight a log's adds; see [Adds](#add
   the sim; the difference was the play (late start, pauses, Sunder Armor over Mortal Strike).
 - **Rogue (Assassination, Combat, Subtlety):** full analysis and sim with the sim's one rogue APL
   (`rogue.apl.json`), which picks Mutilate, Hemorrhage or Sinister Strike from the talents. Its
-  variables (Use Backstab, Use Expose Armor, Start In Stealth, Use Ambush Opener, Use Vanish for Damage)
-  are set from what the player did. The three specs share `server/specs/rogue.ts`.
+  variables (Use Slice and Dice, Use Backstab, Use Expose Armor, Start In Stealth, Use Ambush Opener, Use Vanish
+  for Damage) are set from what the player did. Slice and Dice became a variable between WoWSims 1.0.74 and 1.0.101
+  (off by default; the sim's UI turns it on with 3 points in Improved Slice and Dice), in place of a talent check.
+  The three specs share `server/specs/rogue.ts`.
 - **Enhancement Shaman:** full analysis and sim. The sim has no `apls/` file for Enhancement; the rotation
   is in the spec's saved build (`ui/specs/shaman/enhancement/builds/default.build.json`, `player.rotation`)
   and is extracted to `shaman-enhancement.apl.json` (`aplFromBuild` in `extract-wowsims-data.mjs`). Shamans
@@ -235,7 +237,7 @@ the times in its target inputs, so a sim can fight a log's adds; see [Adds](#add
   of Wrath at the end.
 - **Feral Druid (cat):** full analysis and sim with the sim's one cat APL (`adaptive.apl.siml` → `druid-feral.apl.json`),
   which adapts to the talents itself; it has no `simpleRotation`. Warcraft Logs gives bears the same `Druid-Feral` icon:
-  `roleOf` in `server/index.ts` sends a druid who was in bear form longer than in Cat Form to the tank page
+  `roleOf` in `server/analysis/role.ts` sends a druid who was in bear form longer than in Cat Form to the tank page
   (`inBearForm` in `analysis/tank/data.ts`, `auraIcons`/`rivalAura` in `specs/tanks.ts`). Not the share of the fight, since
   a bear who died early was only in form for part of it. On a kill's melee-taken table a bear off-tanking adds has the
   same icon, so `isTanking` counts a `Druid-Feral` who took a fifth of the melee and was in bear form as a tank, and the

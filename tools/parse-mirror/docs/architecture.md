@@ -16,7 +16,8 @@ web (React)  ──/api──▶  server (Express)  ──▶  Warcraft Logs v1 
 
 | Folder | Contents |
 |---|---|
-| `server/wcl/` | Warcraft Logs v1 client with disk cache and rate limit handling; v2 client (GraphQL) for rankings and parses |
+| `server/index.ts`, `server/app.ts`, `server/http/` | `index.ts` reads the settings and starts the server; the routes are in `app.ts` (`createApp`, which tests run with a fake client); per-visitor limits, security headers and the sim routes in `http/` |
+| `server/wcl/` | Warcraft Logs v1 client with disk cache and rate limit handling; v2 client (GraphQL) for rankings and parses; `fetchCore.ts`, the request handling both v1 readers (server and browser) share |
 | `server/analysis/` | Fetches one player's fight, finds the comparison group, builds metrics and findings |
 | `server/analysis/healer/` | The healer analysis: raid-wide data, metrics, peers from well-played raids, comparison |
 | `server/sim/` | Builds WoWSims requests from the log, runs what-ifs, luck and "where does the difference come from" |
@@ -34,10 +35,18 @@ web (React)  ──/api──▶  server (Express)  ──▶  Warcraft Logs v1 
   takes about a tenth; older uncompressed files are still read). `events(..., fields)` only stores
   the fields that are used: raid-wide events have position, stats and much more on every line. Exception: the fight list
   for a report that ended less than 12 hours ago is refreshed every 5 minutes (it can still
-  be logging). A fight list saved within 12 hours of the report's last fight is fetched again, so a list from the middle of a raid doesn't stick. Rankings and a player's parses are cached for 6 hours. The cache is trimmed at startup (`WCL_CACHE_MB`). Identical requests in flight
-  at the same time share one call.
+  be logging). A fight list saved within 12 hours of the report's last fight is fetched again, so a list from the middle of a raid doesn't stick. Rankings and a player's parses are cached for 6 hours. The cache (with the armory lookups in `.cache/armory`) is trimmed at startup and every hour
+  (`WCL_CACHE_MB`). The answers read or written lately are also kept parsed in memory (`WCL_MEMORY_CACHE_MB`, 32 MB
+  of JSON), which takes about two thirds off a cached analysis's CPU; callers share those objects, so nothing may
+  change them (the replay tests freeze them to catch it). Identical requests for the same key in flight at the same
+  time share one call: another key's refusal is never passed on.
+- **Requests** (`server/wcl/fetchCore.ts`, shared with the browser's reader): each call has 60 s to answer, and a
+  network error or timeout is tried twice more. The limit on calls at once is held only while a call is out, never
+  while waiting for a retry or the rate window. Event views come page by page, at most 50 pages (500,000 events);
+  a view cut off there is logged.
 - **Rate limits.** Every response has `x-ratelimit-limit`/`x-ratelimit-remaining` for a window of
-  about a minute (800 on the current plan). The client runs at most 8 calls at once (`WCL_CONCURRENCY`) and pauses
+  about a minute (800 on the current plan). The client runs at most 8 calls at once per key (`WCL_CONCURRENCY`), and three times that for all keys together, so
+  one visitor's slow or rate-limited key doesn't hold up the others; it pauses
   when fewer than 25 are left. On 429 it waits as the server asks (otherwise 15–120 s), and on
   network errors or 5xx it retries twice. Warcraft Logs also limits single endpoints
   on their own: after many character lookups `parses/character` can give 429 with `Retry-After` of a
@@ -241,7 +250,8 @@ loaded only when such a page opens) with the same code as the server: `server/an
 `server/analysis/tank` and `raidRoles.ts` take a `WclReader` (`server/wcl/reader.ts`), which both
 the server's client and `web/src/wclBrowser.ts` implement; Warcraft Logs' v1 API allows calls from
 the browser (CORS). The browser client keeps fight lists, tables, events and rankings in memory
-(at most 400 answers) and runs 6 calls at once. So the code must not read files: tank stats on gear
+(at most 400 answers) and runs 6 calls at once, with the server's tries, timeouts and page cap (`fetchCore.ts`). So
+the code must not read files: tank stats on gear
 come from `server/data/gear.ts` as a JSON import, and the error messages don't name the supported
 DPS specs (that would pull in every spec file).
 
@@ -362,7 +372,17 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
     sim a job and gives the browser up to 24 at a time. The browser fetches jobs
     (`GET /api/sim/:id/jobs`, long poll), gives each job to a free Web Worker (one per core,
     at most 6, or 10 with at least 8 GB of memory; the module is compiled once and shared) and sends
-    the results back (`POST /api/sim/:id/results`). Workers close a minute after the last sim.
+    the results back (`POST /api/sim/:id/results`, tried again after a network error). Workers close a minute after
+    the last sim. A sim that runs 10 minutes fails, and its worker is replaced (a stuck WebAssembly sim can't be
+    stopped otherwise). Opening the same analysis twice joins one run; leaving it gives the run up
+    (`POST /api/sim/:id/leave`), so the server hands its jobs to the next browser at once. Finished sims are kept in
+    the browser's IndexedDB with the report data (`sim:<sim build>:<SHA-256 of the request>`): with the fixed seed the
+    same request gives the same result, so a top player's sims come back from it in the next analysis of that boss and
+    spec (20 of 36 sims in a test). The hosted site runs 500 iterations, other installs 1000 (`SIM_ITERATIONS`).
+  - **The sim download:** `wowsim.wasm.gz`, 6.8 MB. The hosted site's build also writes a brotli copy (4.9 MB,
+    `vite.config.ts`), which the server sends to browsers that take brotli (only over HTTPS).
+  - **Failures:** a compared player whose sims fail (gear or talents WoWSims rejects) or a what-if that fails is left
+    out with a note; tank sims leave out a peer or gear swap with a warning. Only your own sim failing fails the run.
     Jobs not answered within 90 s are sent out again, and after 20 s if the browser
     that had them has stopped asking. A worker that crashes, or a job over 10 minutes,
     gives an error instead of hanging, and the next run gets new workers. The sim files' URLs have
@@ -422,11 +442,26 @@ without sims (`tests/dpsGap.test.ts`).
 | `POST /api/sim` `{analysisId}` | Starts sims for an analysis (with `SIM_MODE=cli`: waits and returns the result) |
 | `GET /api/sim/:id/jobs` | Browser sims: pending jobs, or the finished result |
 | `POST /api/sim/:id/results` | Browser sims: results of jobs that ran |
+| `POST /api/sim/:id/leave?runner` | Browser sims: this browser gave the run up |
+| `POST /api/tank/sims` `{analysis, simInput}` | A tank analysis made in the browser, kept for its sims (own key only) |
 | `GET /api/wcl/rankings/:encounter/:classId/:specId?page&metric` | v2 rankings in v1's shape (`metric`: `dps` or `hps`) |
 | `GET /api/wcl/raid-rankings/:encounter/:metric?page` | v2 raid rankings (`metric`: `speed` or `execution`) |
 | `GET /api/wcl/parses/:region/:server/:name?zone&metric` | A character's parses from v2 in v1's shape |
 
 Analyses are kept in memory (the latest 50, `MAX_ANALYSES`), so the sim step can reuse the
-fetched data. Lookups on the server's Warcraft Logs key are limited per visitor
+fetched data; the oldest go first, but never while their sims run. Tank analyses sent from browsers are at most
+5 MB each and 64 MB together (`MAX_UPLOADS_MB`); one sent again keeps the copy already here. Other request bodies
+are at most 1 MB.
+
+Errors: the visitor's own mistakes (a bad report code, a trash fight, a player who isn't in the report) are
+`BadRequest` (`server/errors.ts`) and answer 400; a healer or tank view without the visitor's key on the hosted site
+403 with `needsKey`; Warcraft Logs failures 502. Every answer is JSON, unknown API paths and bodies that are too large
+or not JSON included.
+
+Every answer carries a Content-Security-Policy (`server/http/security.ts`: the page's own files, Google Fonts,
+Wowhead's tooltips, Warcraft Logs; no inline scripts, which is why the theme and tooltip settings are in
+`web/public/boot.js`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and
+`X-Frame-Options: DENY`. A local install (listening on 127.0.0.1) answers only requests addressed to `localhost`,
+`127.0.0.1` or `[::1]`, so a web page can't reach it through a name of its own (DNS rebinding). Lookups on the server's Warcraft Logs key are limited per visitor
 (`VISITOR_LOOKUPS_PER_HOUR`); a healer or tank analysis counts as three lookups and their panels as two. With
 their own key there's no limit. `/api/wcl/*` has its own limit of 600 lookups an hour per visitor.

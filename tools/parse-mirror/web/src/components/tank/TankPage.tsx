@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { median as med } from '../../../../server/analysis/stats.ts';
 import type { TankAnalysis, TankMetrics, TankTab } from '../../../../shared/types.ts';
 import { abilityIcon, fmt, fmtDate, fmtTime, wclUrl } from '../../format.ts';
+import { SIM_CLASSES } from '../../roleTabs.ts';
 import { DeathBanner, DeathPill } from '../DeathBanner.tsx';
 import { Findings } from '../Findings.tsx';
 import { Hint } from '../Hint.tsx';
@@ -11,10 +12,6 @@ import { RowTable, fmtRow, iconOf, pct, rowTone } from '../healer/HealerTables.t
 import { TankOpener } from './TankOpener.tsx';
 import { TankSim } from './TankSim.tsx';
 
-const TANK_TABS: TankTab[] = ['Overview', 'Survivability', 'Swings', 'Mitigation', 'Threat', 'Cooldowns', 'Sim', 'Peers'];
-/** Classes whose tank sim is ported to WoWSims Forever (server/specs/tank-sim.ts); the others get no Sim tab yet. */
-const SIM_CLASSES = new Set(['Warrior', 'Paladin', 'Druid']);
-export const tankTabs = (a: TankAnalysis): TankTab[] => TANK_TABS.filter((t) => t !== 'Sim' || SIM_CLASSES.has(a.you.className));
 
 const ROLE: Record<TankMetrics['role'], string> = { main: 'Main tank', off: 'Off-tank', adds: 'Add tank' };
 const MATCH: Record<TankAnalysis['group']['match'], { label: string; pill: string }> = {

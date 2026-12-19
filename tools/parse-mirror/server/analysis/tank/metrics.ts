@@ -2,7 +2,8 @@
 // mitigation, cooldowns, threat (WoWSims' threat values, see specs/tanks.ts) and how well they held
 // the enemy they tanked. HP, deaths and tanks come from the healer FightModel.
 import type { TankBossMelee, TankFightSummary, TankGear, TankMetrics, TankOpener, TankOpenerAction, TankRole } from '../../../shared/types.ts';
-import { itemInfo } from '../../data/db.ts';
+import { BadRequest } from '../../errors.ts';
+import { isShield } from '../../data/gear.ts';
 import { gearStats } from '../../data/gear.ts';
 import { talentRank } from '../../data/talents.ts';
 import { CAT_FORM_MULT, type ThreatRule, type TankSpec, tankSpecFor } from '../../specs/tanks.ts';
@@ -31,9 +32,8 @@ const THREAT_PER_HEAL = 0.5;
 const VAMPIRIC_TOUCH_MANA = 34919;
 /** Heals and mana gains that make no threat in the sim (the spell's NO_THREAT attribute: Shield Specialization's mana). */
 const NO_THREAT = new Set<number>(noThreatIds as number[]);
-/** The off-hand in combatant info's gear list, and a shield's weapon type in the item data. */
+/** The off-hand in combatant info's gear list. */
 const OFF_HAND_SLOT = 16;
-const SHIELD = 7;
 
 /** One thing that made threat; `cast` has no target (counts on whoever they tanked), `resource` is a rage or mana gain or a heal. */
 interface ThreatEvent {
@@ -92,7 +92,7 @@ export function talentThreatMult(spec: TankSpec, info: Combatant | undefined): n
   if (!t) return 1;
   if (t.shieldOnly && info?.gear?.length) {
     const offHand = info.gear[OFF_HAND_SLOT]?.id;
-    if (!offHand || itemInfo(offHand)?.w !== SHIELD) return 1;
+    if (!offHand || !isShield(offHand)) return 1;
   }
   if (t.perRank) {
     const rank = info?.talentsString ? talentRank(spec.className, info.talentsString, t.name) : t.perRank.length;
@@ -144,7 +144,7 @@ function gearOf(data: TankFightData, spec: TankSpec): TankGear | undefined {
 const MAIN_TANK_SHARE = 0.4;
 
 export function tankMetrics(data: TankFightData, model = new FightModel(data.raid), spec = tankSpecIn(data)): TankMetrics {
-  if (!spec) throw new Error(`${data.tank.name} isn't tanking on this kill.`);
+  if (!spec) throw new BadRequest(`${data.tank.name} isn't tanking on this kill.`);
   const id = data.tank.id;
   const { T0, T1, durationSec: dur } = model;
   const totalMs = data.buffs.totalTime || T1 - T0;
