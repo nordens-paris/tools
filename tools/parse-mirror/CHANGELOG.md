@@ -9,6 +9,22 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.9 (19 December 2026) · Windows package
+
+### Fixed
+
+- **Battle Shout, Leader of the Pack and Moonkin Aura no longer show low uptimes that weren't real.** WoW Forever's
+  log only shows these buffs when they change: a player who had one at the pull and kept it all fight has no event,
+  so Warcraft Logs left them out (in one kill, 8 of 20 players looked like they had no Leader of the Pack). Such
+  a player now counts as having it all fight when someone in the kill brings it: a warrior, a feral or guardian
+  druid, a moonkin, or a Marksmanship hunter. Real gaps still count: an expired Battle Shout, a late rebuff, or the
+  caster dying or shifting out of form. This applies to the raid pages, the analysis and the sims, so more sims now
+  get these buffs, as they had them in the raid.
+- **Trueshot Aura is gone from the raid buffs.** It gives only ranged attack power in WoW Forever, so it's now an
+  uptime on each hunter's own analysis, under the same rule, and only hunters are told when they lacked it.
+- **Battle Shout and Blessing of Might no longer count hunters** on the raid page: they give only melee attack power,
+  so a hunter without them lost nothing. Hunters aren't told when they lacked Blessing of Might either.
+
 ## v0.9.8 (19 December 2026) · Windows package
 
 A round of fixes from a review of the whole code.

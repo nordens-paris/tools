@@ -153,7 +153,8 @@ const hunterBase = {
   gcdSec: 1.5,
   cooldowns: ['Rapid Fire', 'Bestial Wrath', ...RACIALS, 'Frenzy Potion', 'Restore Mana', ...TRINKETS],
   castLabels: { 'Restore Mana': 'Mana Potion' },
-  uptimes: ['Rapid Fire', 'Quick Shots', 'Quick Strikes', 'Strider Kick', 'Rapid Killing'],
+  // Trueshot Aura gives only ranged attack power, so it's compared here rather than on the raid page.
+  uptimes: ['Rapid Fire', 'Quick Shots', 'Quick Strikes', 'Strider Kick', 'Rapid Killing', 'Trueshot Aura'],
   debuffUptimes: ['Serpent Sting', "Hunter's Mark"],
   expectedAbilities: [],
   // Hit rating from the gear, 10 per 1%, against 8% (a level 63 boss's miss on special attacks, ranged and melee alike).

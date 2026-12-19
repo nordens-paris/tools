@@ -11,6 +11,8 @@ import { BUFF_SLOTS, slotFor } from './auraSlots.ts';
 
 // Raid buffs a player can miss: in WoW Forever they reach the whole raid, but only when someone brings them and the
 // player stays in range. Leader of the Pack and Moonkin Aura give the same crit, so either one will do (BUFF_SLOTS).
+// Trueshot Aura gives only ranged attack power, so it's a hunter's alone; Blessing of Might only melee attack power, so
+// it isn't a hunter's.
 const PERSONAL_RAID_BUFFS = [
   'Leader of the Pack or Moonkin Aura',
   'Trueshot Aura',
@@ -27,6 +29,7 @@ const hasBuff = (buffs: { name: string; assumed?: boolean }[], b: string, logged
 const RAID_PROVIDED = [
   'Power Infusion',
   'Battle Shout',
+  'Trueshot Aura',
   'Innervate',
   'Rallying Cry of the Dragonslayer',
   "Warchief's Blessing",
@@ -434,7 +437,7 @@ export function buildFindings(
   }
   // Only buffs seen in the log: assumed shaman totems are a guess on both sides.
   const missingBuffs = PERSONAL_RAID_BUFFS.filter(
-    (b) => !hasBuff(you.buffs, b) && most(share(top, (p) => hasBuff(p.buffs, b, true))),
+    (b) => (spec.className === 'Hunter' ? b !== 'Greater Blessing of Might' : b !== 'Trueshot Aura') && !hasBuff(you.buffs, b) && most(share(top, (p) => hasBuff(p.buffs, b, true))),
   );
   if (missingBuffs.length) {
     findings.push({
