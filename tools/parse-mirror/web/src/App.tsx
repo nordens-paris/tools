@@ -4,7 +4,7 @@ import type { AnalysisResult, CharacterRaids, GuildSummary, HealerAnalysis, Heal
 import { ApiError, analyze, getCharacterRaids, getGuild, getProgress, runSim } from './api.ts';
 import { raidSummary, roleAnalysisHere } from './roles.ts';
 import { KEY_CHANGED, openKeyForm } from './apiKey.ts';
-import { runBrowserSims } from './browserSims.ts';
+import { preloadSim, runBrowserSims } from './browserSims.ts';
 import { rememberCharacter } from './characters.ts';
 import { game } from './game.ts';
 import { version } from '../../package.json';
@@ -244,7 +244,11 @@ export function App() {
         setSimError(undefined);
         setSimLoading(false);
         // Healer and tank analyses run in this browser on the visitor's own key; DPS on the server.
-        const result = (await roleAnalysisHere(r.report, r.fight, r.source)) ?? (await analyze(r.report, r.fight, r.source, r.vs ?? 'auto', r.refs));
+        const here = await roleAnalysisHere(r.report, r.fight, r.source);
+        if (token !== latest.current) return;
+        // The sims start as soon as the analysis is here: fetch the sim meanwhile.
+        if (!here && game.simMode === 'browser') preloadSim();
+        const result = here ?? (await analyze(r.report, r.fight, r.source, r.vs ?? 'auto', r.refs));
         if (token !== latest.current) return;
         if (result.kind === 'healer' || result.kind === 'tank') {
           keep(roleCache.current, roleKey(r), result);

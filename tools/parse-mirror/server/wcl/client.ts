@@ -414,6 +414,11 @@ export class WclClient {
     );
   }
 
+  /** Everyone's DPS percentile on a report's kills, in one v2 request (see v2.ts). */
+  reportPercentiles(report: string, kills: number[]) {
+    return wclV2().reportPercentiles(report, kills);
+  }
+
   /** Rankings, 100 per page (page 1 = ranks 1-100). */
   rankings(encounterId: number, classId: number, specId: number, page = 1, metric: 'dps' | 'hps' = 'dps'): Promise<WclRankingsResponse> {
     if (rankingsFromV2()) return wclV2().rankings(encounterId, classId, specId, page, metric);

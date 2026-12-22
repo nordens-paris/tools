@@ -336,6 +336,34 @@ test('parses: a report whose characters are all from one region is not searched 
   assert.equal(lookups(), 1);
 });
 
+test('report percentiles: every role in one query, and asked again soon while some are missing', async () => {
+  mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const row = (name: string, rankPercent: number | string, totalParses: number) => ({ name, server: { id: 1, name: 'PvP', region: 'EU' }, rankPercent, totalParses });
+  let late: ReturnType<typeof row> = row('Late', '-', 0);
+  const fake = fakeWcl(() =>
+    json(200, { data: { reportData: { report: { rankings: { data: [{ fightID: 4, roles: { tanks: { characters: [row('Tank', 91, 500)] }, healers: { characters: [] }, dps: { characters: [row('Zero', 0, 500), late] } } }] } } } } }),
+  );
+  const v2 = client();
+  const queries = () => fake.calls.filter((c) => c.query).length;
+  const tank = { fight: 4, name: 'Tank', server: 'PvP', percentile: 91 };
+  const zero = { fight: 4, name: 'Zero', server: 'PvP', percentile: 0 };
+  assert.deepEqual(await v2.reportPercentiles('PercentileReport', [4]), [tank, zero, { fight: 4, name: 'Late', server: 'PvP' }]);
+  // The defaults compare with other players' best parses.
+  assert.match(fake.calls.find((c) => c.query)!.query!, /playerMetric: dps, compare: Parses, timeframe: Historical/);
+  await v2.reportPercentiles('PercentileReport', [4]);
+  assert.equal(queries(), 1);
+  late = row('Late', 50, 500);
+  mock.timers.tick(EMPTY_TTL_MS + 1000);
+  assert.equal((await v2.reportPercentiles('PercentileReport', [4]))[2].percentile, 50);
+  assert.equal(queries(), 2);
+  // All there: kept for hours, unless a kill was added since.
+  mock.timers.tick(EMPTY_TTL_MS + 1000);
+  await v2.reportPercentiles('PercentileReport', [4]);
+  assert.equal(queries(), 2);
+  await v2.reportPercentiles('PercentileReport', [4, 9]);
+  assert.equal(queries(), 3);
+});
+
 test('guild reports come back in the v1 reports/guild shape', async () => {
   const fake = fakeWcl(() =>
     json(200, {

@@ -1,8 +1,8 @@
 // One player's whole raid: every boss kill in a report, with DPS, parse and the top 10, plus the
 // player's consumes, gear, the raid buffs and debuffs that matter for their damage, and how they did
-// next to their own raid. Per boss: the raid's damage table, combatant info, the debuff table and
-// one event query (the same calls as the whole-raid page, so they're shared through the cache),
-// the player's buff table, plus cached rankings. The full analysis runs when a boss is opened.
+// next to their own raid. One event request over the whole log, and per boss the raid's damage and
+// debuff tables (the same calls as the whole-raid page, so they're shared through the cache), the
+// player's buff table, plus cached rankings. The full analysis runs when a boss is opened.
 import type { RaidBoss, RaidSummary } from '../../shared/types.ts';
 import { BadRequest } from '../errors.ts';
 import { mayHeal } from '../specs/healers.ts';
@@ -15,9 +15,9 @@ import { dpsSpecFor } from './analyze.ts';
 import { isPending, optionalParses, parseOf, percentileOf } from './characters.ts';
 import { applyRoleRows, roleRowsOn } from './raidRoles.ts';
 import { isTanking } from './tank/data.ts';
-import { NOT_DPS, consumesAt, debuffsFor, diedAt, fetchRaidEvents, gearIssues, iconByTalents, playerRaidBuffs, potionsUsed, raidDebuffs } from './raidAudit.ts';
+import { NOT_DPS, consumesAt, debuffsFor, diedAt, fetchRaidLog, gearIssues, iconByTalents, killEvents, playerRaidBuffs, potionsUsed, raidDebuffs } from './raidAudit.ts';
 import { flasksAtPulls } from './flasks.ts';
-import { longBuffEvents, longBuffUptimes } from './longBuffs.ts';
+import { buffEventsIn, longBuffUptimes } from './longBuffs.ts';
 import { reportZones } from '../wcl/forever.ts';
 import { median } from './stats.ts';
 
@@ -54,24 +54,26 @@ export async function raidSummary(client: WclClient, report: string, source: num
   const here = roles === 'server' && (can.heal || can.tank);
 
   const lookups = optionalParses();
-  const [parses, perBoss, longEvents] = await Promise.all([
+  const [parses, perKill, log] = await Promise.all([
     lookups.of(client, actor.name, actor.server, reportZones(fights), 'dps', report),
     Promise.all(
       kills.map(async (f) => {
-        const [damage, extra, ownBuffs, rankings, roleRows] = await Promise.all([
+        const [damage, debuffs, ownBuffs, rankings, roleRows] = await Promise.all([
           client.table('damage-done', report, { start: f.start_time, end: f.end_time }),
-          fetchRaidEvents(client, report, f),
+          client.bossDebuffs(report, f.start_time, f.end_time),
           client.buffs(report, f.start_time, f.end_time, source),
           spec ? client.rankings(f.boss, spec.wcl.classId, spec.wcl.specId).catch(() => undefined) : undefined,
           here ? roleRowsOn(client, report, f.id, source, fights, can) : undefined,
         ]);
         const inFight = players.filter((p) => p.fights.some((x) => x.id === f.id));
-        return { fight: f, damage, ...extra, ownBuffs, rankings, inFight, roleRows };
+        return { fight: f, damage, debuffs, ownBuffs, rankings, inFight, roleRows };
       }),
     ),
-    // The player's long class buffs over the whole log (see longBuffs.ts).
-    longBuffEvents(client, report, fights, actor.name),
+    kills.length ? fetchRaidLog(client, report, fights) : [],
   ]);
+  const perBoss = perKill.map((b) => ({ ...b, ...killEvents(log, b.fight) }));
+  // The long class buffs and flasks over the whole log (see longBuffs.ts).
+  const longEvents = buffEventsIn(log);
 
   // Compared with others of the same class in the raid; with none, the raid's top three DPS of the
   // same kind (physical or spells).

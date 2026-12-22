@@ -265,8 +265,8 @@ the times in its target inputs, so a sim can fight a log's adds; see [Adds](#add
   Warcraft Logs' table has it only on a kill where it ended (a death). With the talent and no buff in the fight, the
   kill counts as the sim build's sacrifice (`BUILD_SACRIFICE`: the Imp for Affliction and Shadow Brand, the Succubus
   for Fire Brand), unless the player's DoT ticks (Corruption, Bane of Agony, Wrack, Siphon Life; Immolate for fire)
-  were 84-90 % of the upper quartile of their other boss fights in the report with the same flask, elixirs and food
-  at the pull (`sacrificeTickPct`; one request for the ticks over the whole report; the combatant infos come with the
+  of two of those the player cast were 84-90 % of the upper quartile of their other boss fights in the report with the same flask, elixirs and food
+  at the pull (`sacrificeTickPct`; one request for plain hits on bosses over the whole report, which fits one page of 5,000 events; the combatant infos come with the
   player's long buffs, see `playerLogEvents`).
   Then it counts as missing: a finding and a "With Demonic Sacrifice" what-if. On a guild raid, the warlock who
   forgot on Bandalar ticked 86.8 % (1/1.15 is 87 %), and every other kill of both warlocks 98-100 %. Assuming the
@@ -463,7 +463,7 @@ fights the adds you engaged, not the ones you ignored: not hitting adds at all s
 - **Parses:** a fresh kill is listed in a character's rankings before Warcraft Logs works out its percentile: 0 %
   out of 0 parses. `isPending` (`server/analysis/characters.ts`) treats that as no parse yet, so it isn't shown as
   a 0 parse. The raid and whole-raid pages work without parses: a rate limit leaves them out with a note
-  (`optionalParses`).
+  (`optionalParses`, `raidPercentiles`).
 
 ## Known gaps
 

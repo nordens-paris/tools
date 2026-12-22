@@ -20,9 +20,35 @@ test('paired standard error uses the per-iteration differences', () => {
   assert.ok(Math.hypot(meanSe(a)!, meanSe(b)!) > 20 * pairedSe(a, b)!);
 });
 
-test('no per-iteration values, or different iteration counts, give no standard error', () => {
+test('a compared player with half your iterations: the error is that of the two averages as shown', () => {
+  // Many runs of two sims sharing most of their noise, 40 iterations against 20: how far the shown difference
+  // (all 40 against 20) really spreads is what pairedSe has to say.
+  let seed = 1;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const normal = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+  const avg = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+  const gaps: number[] = [];
+  const predicted: number[] = [];
+  const pairedOnly: number[] = [];
+  for (let run = 0; run < 4000; run++) {
+    const you = Array.from({ length: 40 }, () => 1000 + 50 * normal());
+    const them = you.slice(0, 20).map((v) => v + 100 + 10 * normal());
+    gaps.push(avg(them) - avg(you));
+    predicted.push(pairedSe(you, them)! ** 2);
+    pairedOnly.push(pairedSe(you.slice(0, 20), them)! ** 2);
+    if (!run) close(pairedSe(them, you), pairedSe(you, them)!);
+  }
+  const m = avg(gaps);
+  const real = Math.sqrt(avg(gaps.map((g) => (g - m) ** 2)));
+  const said = Math.sqrt(avg(predicted));
+  assert.ok(Math.abs(said / real - 1) < 0.05, `${said} against ${real}`);
+  // Pairing only the shared iterations would claim far less noise than there is.
+  assert.ok(Math.sqrt(avg(pairedOnly)) < real / 2);
+});
+
+test('no per-iteration values give no standard error', () => {
   assert.equal(pairedSe(undefined, [1, 2]), undefined);
-  assert.equal(pairedSe([1, 2, 3], [1, 2]), undefined);
+  assert.equal(pairedSe([1, 2, 3], [1]), undefined);
   assert.equal(meanSe([5]), undefined);
 });
 
@@ -130,7 +156,12 @@ test('group noise averages the paired differences to you per iteration', () => {
   close(g.gearSe, se(you.map((v, i) => (a.onYourTime[i] + b.onYourTime[i]) / 2 - v)));
   close(g.killSe, se(you.map((_, i) => (a.own[i] - a.onYourTime[i] + b.own[i] - b.onYourTime[i]) / 2)));
   close(g.playSe, se(you.map((v, i) => (a.own[i] + b.own[i]) / 2 - v)));
-  // A sim without its iterations: no group noise.
+  // With more iterations of yours the group's stay paired with your first ones.
+  const longer = groupGapSe([...you, 1020, 980], [a, b])!;
+  close(longer.killSe, g.killSe);
+  close(longer.gearSe, pairedSe([...you, 1020, 980], you.map((_, i) => (a.onYourTime[i] + b.onYourTime[i]) / 2))!);
+  // A group sim with fewer than the others, or without its iterations: no group noise.
+  assert.equal(groupGapSe(you, [a, { own: b.own.slice(1), onYourTime: b.onYourTime.slice(1) }]), undefined);
   assert.equal(groupGapSe(you, [a, { own: b.own }]), undefined);
 });
 

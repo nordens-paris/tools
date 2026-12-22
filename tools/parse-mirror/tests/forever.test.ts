@@ -1142,22 +1142,31 @@ test('Battle Shout and the crit auras without any event count as up when someone
   const lapsed = playerRaidBuffs('Warrior-Fury', table([{ guid: 11551, name: 'Battle Shout', bands: [[0, 25_000], [75_000, 100_000]] }]), actors);
   assert.deepEqual(lapsed.find((r) => r.name === 'Battle Shout'), { name: 'Battle Shout', icon: 'ability_warrior_battleshout', uptime: 50, target: 90 });
 
-  // The whole raid's coverage: per player, the per-ability table (rows are players, guid their character's).
+  // The whole raid's coverage, from the raid log's events.
   const { raidBuffCoverage } = await import('../server/analysis/raidAudit.ts');
-  const band = (a: number, b: number) => ({ startTime: a, endTime: b });
-  const client = {
-    fights: async () => ({ fights: [{ id: 1, start_time: 0, end_time: 100_000 }] }),
-    events: async () => [],
-    table: async (_view: string, _report: string, range: { abilityid?: number }) =>
-      range.abilityid === 11551
-        ? { totalTime: 100_000, auras: [{ id: 1, guid: 9001, name: 'W', totalUptime: 50_000, bands: [band(0, 25_000), band(75_000, 100_000)] }] }
-        : { totalTime: 100_000, auras: [{ guid: 11551, name: 'Battle Shout', totalUptime: 50_000, bands: [band(0, 25_000), band(75_000, 100_000)] }] },
-  } as never;
+  const event = (timestamp: number, type: string, guid: number, sourceID: number, targetID: number) => ({ timestamp, type, sourceID, targetID, ability: { guid, name: '' } });
+  const kill = { id: 1, start_time: 100_000, end_time: 200_000 } as WclFight;
+  const log = [
+    // Another pull's events don't count.
+    event(50_000, 'removebuff', 11551, 1, 2),
+    event(125_000, 'removebuff', 11551, 1, 1),
+    event(175_000, 'applybuff', 11551, 1, 1),
+    event(210_000, 'removebuff', 11551, 1, 2),
+  ] as WclEvent[];
   const players = [{ id: 1, name: 'W', icon: 'Warrior-Fury' }, { id: 2, name: 'R', icon: 'Rogue-Combat' }, { id: 3, name: 'H', icon: 'Hunter-Marksmanship' }] as never;
-  const cover = await raidBuffCoverage(client, 'r', { id: 1, start_time: 0, end_time: 100_000 } as WclFight, players);
+  const cover = raidBuffCoverage(log, kill, players);
   // The warrior's lapse counts; the rogue, without events, counts as covered; the hunter isn't helped: (50 + 100) / 2.
   assert.equal(Math.round(cover['Battle Shout']), 75);
   assert.equal(cover['Trueshot Aura'], undefined);
+
+  // Two druids' Leader of the Pack: up while either's is. Druid 1's is off 10-60 s, druid 2's from 40 s: down 40-60 s.
+  const druids = [{ id: 1, name: 'A', icon: 'Druid-Feral' }] as never;
+  const both = raidBuffCoverage(
+    [event(110_000, 'removebuff', 24932, 1, 1), event(140_000, 'removebuff', 24932, 2, 1), event(160_000, 'applybuff', 24932, 1, 1)] as WclEvent[],
+    kill,
+    druids,
+  );
+  assert.equal(Math.round(both['Leader of the Pack or Moonkin Aura']), 80);
 });
 
 test("one player's whole-log events come in one request, for the long buffs and the flask search", async () => {
@@ -1187,9 +1196,75 @@ test("one player's whole-log events come in one request, for the long buffs and 
   // Both asked the same thing, so the client's cache sends it once: one summary request over the whole log.
   assert.equal(new Set(requests).size, 1);
   assert.match(requests[0], /^summary \(target\.name="Tinky" and type in \("applybuff".*\) or \(type="combatantinfo" and source\.name="Tinky"\)$/);
-  // Everyone's long buffs (the raid pages) stay one buffs-view request.
-  await longBuffEvents(client, 'r', fights);
-  assert.match(requests.at(-1)!, /^buffs ability\.id in /);
+});
+
+test('the raid pages read everything but tables from one whole-log request, split per kill', async () => {
+  const { fetchRaidLog, killEvents, latestPull } = await import('../server/analysis/raidAudit.ts');
+  const info = (timestamp: number, sourceID: number) => ({ timestamp, type: 'combatantinfo', sourceID, auras: [], gear: [], talents: [] });
+  const log = [
+    info(1000, 1),
+    { timestamp: 5000, type: 'death', targetID: 1 },
+    { timestamp: 8500, type: 'cast', sourceID: 1, ability: { guid: 17531, name: 'Restore Mana' } },
+    info(10_000, 1),
+    info(10_000, 2),
+    { timestamp: 12_000, type: 'applybuff', sourceID: 1, targetID: 2, ability: { guid: 11551, name: 'Battle Shout' } },
+    { timestamp: 21_000, type: 'death', targetID: 2 },
+  ] as unknown as WclEvent[];
+  const asked: [string, number, number, string][] = [];
+  const client = {
+    events: async (view: string, _report: string, start: number, end: number, params: Record<string, string | number>) => {
+      asked.push([view, start, end, String(params.filter)]);
+      return log;
+    },
+  } as never;
+  const wipe = { id: 1, start_time: 1000, end_time: 6000 } as WclFight;
+  const kill = { id: 2, start_time: 10_000, end_time: 20_000 } as WclFight;
+  assert.equal(await fetchRaidLog(client, 'r', { fights: [wipe, kill, { id: 3, start_time: 30_000, end_time: 40_000 }] } as never), log);
+  const [view, start, end, filter] = asked[0];
+  assert.deepEqual([asked.length, view, start, end], [1, 'summary', 0, 40_000]);
+  for (const id of [11551, 24932, 24907, 10157, 25898]) assert.match(filter, new RegExp(`\\b${id}\\b`));
+  assert.match(filter, /type="combatantinfo" or type="death"/);
+
+  const got = killEvents(log, kill);
+  assert.deepEqual(got.infos.map((i) => i.sourceID), [1, 2]);
+  // The potion just before the pull and the death at the wipe's end (within 5 s): as the per-kill request gave them. No buffs, no later death.
+  assert.deepEqual(got.events.map((e) => e.timestamp), [5000, 8500]);
+  assert.equal(latestPull(log, [wipe, kill], 1)?.timestamp, 10_000);
+  assert.equal(latestPull(log, [wipe], 2), undefined);
+});
+
+test('whole-raid percentiles: one request, and a lookup only for players still without one', async () => {
+  const { raidPercentiles } = await import('../server/analysis/characters.ts');
+  const kills = [{ id: 1, boss: 3337, start_time: 0, end_time: 1000 }, { id: 2, boss: 3338, start_time: 500_000, end_time: 501_000 }] as WclFight[];
+  const fights = { start: 1_700_000_000_000, zone: 3002, fights: kills } as never;
+  const actor = (id: number, name: string, inKills: number[]) => ({ id, name, server: 'PvP', type: 'Druid', icon: 'Druid-Feral', fights: inKills.map((k) => ({ id: k })) });
+  const [done, late, away] = [actor(1, 'Done', [1, 2]), actor(2, 'Late', [1, 2]), actor(3, 'Away', [2])];
+  const rows = [
+    { fight: 1, name: 'Done', server: 'PvP', percentile: 0 },
+    { fight: 2, name: 'Done', server: 'PvP', percentile: 91 },
+    { fight: 1, name: 'Late', server: 'PvP', percentile: 40 },
+    { fight: 2, name: 'Late', server: 'PvP' },
+    { fight: 2, name: 'Away', server: 'PvP', percentile: 12 },
+  ];
+  const looked: string[] = [];
+  const parses = async (name: string) => {
+    looked.push(name);
+    return [{ encounterID: 3338, startTime: 1_700_000_500_000, percentile: 66.6, outOf: 100 }];
+  };
+  const got = await raidPercentiles({ reportPercentiles: async () => rows, parses } as never, 'r', fights, kills, async () => [done, late, away]);
+  assert.deepEqual(looked, ['Late']);
+  // 0 is a percentile too, and a player missing from a kill isn't looked up for it.
+  assert.deepEqual([got.of(done, kills[0]), got.of(done, kills[1]), got.of(late, kills[0]), got.of(late, kills[1]), got.of(away, kills[1])], [0, 91, 40, 66.6, 12]);
+  assert.equal(got.failed, undefined);
+
+  // An outage: the page says why, and nobody is looked up.
+  looked.length = 0;
+  const down = async () => {
+    throw new Error('Warcraft Logs is rate limiting rankings requests for another 9 min.');
+  };
+  const out = await raidPercentiles({ reportPercentiles: down, parses } as never, 'r', fights, kills, async () => [done]);
+  assert.match(out.failed ?? '', /rate limiting/);
+  assert.deepEqual([looked.length, out.of(done, kills[0])], [0, undefined]);
 });
 
 test("the player's own death: when, whether a resurrection brought them back, and a hunter's Feign Death left out", async () => {

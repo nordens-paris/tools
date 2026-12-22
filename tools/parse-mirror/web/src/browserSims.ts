@@ -38,6 +38,14 @@ function wasmModule() {
   return modulePromise;
 }
 
+/**
+ * Downloads and compiles the sim ahead of time, while the server still works on the analysis. Workers only start with
+ * the sims, since they hold a lot of memory. A failed download is tried again by the run that needs it.
+ */
+export function preloadSim(): void {
+  wasmModule().catch(() => {});
+}
+
 /** In Node (the tests) a waiting timer mustn't keep the process alive; browsers have no unref. */
 const unref = (timer: unknown) => (timer as { unref?: () => void }).unref?.();
 

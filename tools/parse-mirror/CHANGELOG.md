@@ -9,6 +9,40 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.15 (23 December 2026) · Windows package
+
+- **Sims finish about a third sooner:** the players you're compared with are simmed with half the iterations. Your own sims and the
+  what-ifs keep all of theirs. In tests, Fury took 16 seconds instead of 24, Enhancement 27 instead of 41, and Marksmanship with
+  only 3 sims at a time (a small laptop) 33 instead of 53. Kills over 5 minutes gain less, and on the website those over 10 minutes nothing.
+- **The ± on Gear & buffs, Kill time and Play grows by about 1 DPS at most** from this, and is worked out for the uneven number of iterations.
+- Compared players' sims saved in your browser run once more after this update.
+
+## v0.9.14 (22 December 2026)
+
+- **Sims start sooner on a first visit:** the page downloads the sim while Warcraft Logs is being read, instead of after the
+  analysis is finished. That saves about 1.3 seconds on a fast connection, and more on a slow one. Nothing extra is downloaded for healers and tanks on their own key.
+
+## v0.9.13 (22 December 2026)
+
+The whole-raid page and the DPS analysis ask Warcraft Logs for less.
+
+### Whole raid
+
+- **About a quarter of the requests:** 25 instead of 106 for a raid with 11 kills and 20 players, and 14 instead of 53 for 5 kills.
+  Gear, potions, deaths and raid buffs come from one request for the whole log, and everyone's parses from another. A player's
+  own raid page uses the same request, so it's cheaper too.
+- **Parses on the whole-raid page are now whole numbers** and Warcraft Logs' own estimate for that log. 9 in 10 are within a point
+  of the parse on the player's own page, and nearly all within 3. It can be more when Warcraft Logs ranked someone else's log of the
+  same kill, or read a druid as another spec there.
+- Everything else on the page is unchanged: checked on the guild's 7 latest raids.
+
+### DPS analysis
+
+- **Fewer requests for a first analysis with the top 10:** about 90 instead of 112 for a Fury warrior, 90 instead of 116 for an
+  Affliction warlock, and 11 fewer for other specs with their own debuffs. Debuff uptimes, Death Wish and damage taken now come with
+  the player's casts, and the Demonic Sacrifice check reads less of the log.
+- The numbers are the same: checked on 39 players of 11 specs. One warlock's DoT check moved by 0.2 points, without changing its result.
+
 ## v0.9.12 (22 December 2026) · Windows package
 
 Find your raids by name, and the guild's raids come with the tool.

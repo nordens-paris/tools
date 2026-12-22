@@ -19,28 +19,32 @@ export function meanSe(values?: number[]): number | undefined {
 }
 
 /**
- * Standard error of b's average minus a's, paired by iteration. Undefined without every
- * iteration's DPS from both, or when their iteration counts differ.
+ * Standard error of b's average minus a's, paired by iteration. Undefined without every iteration's DPS from both.
+ *
+ * One may have more iterations than the other (compared players get half of yours): the shorter one's are then the same
+ * seeds as the longer one's first. With n shared of N, the longer average is (n/N) × its shared part + the rest, so
+ * only that share of its noise can cancel, and its other N − n iterations add their own.
  */
 export function pairedSe(a?: number[], b?: number[]): number | undefined {
-  if (!a || !b || a.length !== b.length || a.length < 2) return undefined;
-  return sd(b.map((v, i) => v - a[i])) / Math.sqrt(a.length);
+  if (!a || !b || a.length < 2 || b.length < 2) return undefined;
+  const [long, short] = a.length >= b.length ? [a, b] : [b, a];
+  const [N, n] = [long.length, short.length];
+  const shared = sd(short.map((v, i) => v - (n / N) * long[i])) / Math.sqrt(n);
+  return N === n ? shared : Math.hypot(shared, (sd(long) * Math.sqrt(N - n)) / N);
 }
 
 /**
  * The sims' own noise in the tiles' group averages, from every iteration's DPS: per iteration, the
  * group's average difference to you (gear: their setup on your kill time − yours; kill: their own
  * kill time − your kill time; play: their own sim − yours), then its standard error. Paired by
- * iteration like pairedSe, so noise the sims share cancels. Undefined if any sim lacks its values.
+ * iteration like pairedSe, so noise the sims share cancels; you may have more iterations than the group, whose sims
+ * all have the same number. Undefined if any sim lacks its values.
  */
 export function groupGapSe(you: number[] | undefined, group: { own?: number[]; onYourTime?: number[] }[]): { gearSe: number; killSe: number; playSe: number } | undefined {
-  const n = you?.length ?? 0;
-  if (!you || n < 2 || !group.length || group.some((g) => g.own?.length !== n || g.onYourTime?.length !== n)) return undefined;
-  const per = (f: (g: (typeof group)[number], i: number) => number) => Array.from({ length: n }, (_, i) => group.reduce((s, g) => s + f(g, i), 0) / group.length);
-  const se = (xs: number[]) => sd(xs) / Math.sqrt(n);
-  return {
-    gearSe: se(per((g, i) => g.onYourTime![i] - you[i])),
-    killSe: se(per((g, i) => g.own![i] - g.onYourTime![i])),
-    playSe: se(per((g, i) => g.own![i] - you[i])),
-  };
+  const n = group[0]?.own?.length ?? 0;
+  if (!you || n < 2 || you.length < n || group.some((g) => g.own?.length !== n || g.onYourTime?.length !== n)) return undefined;
+  const average = (f: (g: (typeof group)[number]) => number[]) => Array.from({ length: n }, (_, i) => group.reduce((s, g) => s + f(g)[i], 0) / group.length);
+  const own = average((g) => g.own!);
+  const onYourTime = average((g) => g.onYourTime!);
+  return { gearSe: pairedSe(you, onYourTime)!, killSe: pairedSe(onYourTime, own)!, playSe: pairedSe(you, own)! };
 }

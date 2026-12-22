@@ -38,6 +38,12 @@ export const CLI_PARALLEL = Number(process.env.SIM_PARALLEL) || Math.max(1, Math
  */
 export const iterationsFor = (durationSec: number, iterations: number) => Math.max(250, Math.round(iterations * Math.min(1, 300 / durationSec)));
 
+/**
+ * Iterations for the compared players' sims: half of yours. They're most of the sims, and the page shows them as
+ * averages and medians over the group, where the noise of each one matters less.
+ */
+export const groupIterationsFor = (iterations: number) => Math.min(iterations, Math.max(250, Math.round(iterations / 2)));
+
 /** Wraps an async function so at most `limit` calls run at once; the rest wait in call order. */
 export function limited<A, T>(fn: (arg: A) => Promise<T>, limit: number): (arg: A) => Promise<T> {
   let active = 0;
@@ -67,8 +73,10 @@ export async function runScenarios(
   const { spec, you, top } = stored;
   const group = stored.result.comparison;
   const durationSec = you.fight.durationSec;
-  // One count for every sim of the analysis: noise.ts pairs their iterations.
+  // Your sims get the full count, the compared players' half; noise.ts pairs their iterations.
   iterations = iterationsFor(durationSec, iterations);
+  const groupIterations = groupIterationsFor(iterations);
+  const iterationsOf = (raw: PlayerFightRaw) => (raw === you ? iterations : groupIterations);
   const encounter = encounterOf(you);
   const envOf = (raw: PlayerFightRaw) => environmentOf(raw, spec);
 
@@ -105,8 +113,8 @@ export async function runScenarios(
   // A player's own kill is their length and their execute phase; "your kill time" is both of yours.
   // Every iteration's DPS comes back too, for the noise of differences between sims (noise.ts); it
   // isn't kept in the result.
-  const sim = (player: SimPlayerSetup, env = yourEnv, duration = durationSec, fight = encounter) =>
-    runLimited(buildRequest({ spec, player, env, durationSec: duration, encounter: fight, iterations, allValues: true }));
+  const sim = (player: SimPlayerSetup, env = yourEnv, duration = durationSec, fight = encounter, count = iterations) =>
+    runLimited(buildRequest({ spec, player, env, durationSec: duration, encounter: fight, iterations: count, allValues: true }));
 
   const scenarios: { key: string; label: string; description: string; changes?: string[]; player: SimPlayerSetup; env?: SimEnvironment }[] = [
     {
@@ -165,7 +173,7 @@ export async function runScenarios(
   log(`Simming ${scenarios.length} scenarios, and execution and luck for ${players.length} players`);
   const baseline = sim(yourSetup);
   // Players' own sims go first: their luck sims can only start once those are back.
-  const ownSims = new Map(players.map((raw) => [raw, raw === you ? baseline : sim(setupFromRaw(raw, spec), envOf(raw), raw.fight.durationSec, encounterOf(raw))]));
+  const ownSims = new Map(players.map((raw) => [raw, raw === you ? baseline : sim(setupFromRaw(raw, spec), envOf(raw), raw.fight.durationSec, encounterOf(raw), iterationsOf(raw))]));
   // A what-if or a compared player whose sim fails (an item or talent string WoWSims rejects) is left out with a
   // note; only your own sim failing fails the run.
   const failures: string[] = [];
@@ -185,8 +193,8 @@ export async function runScenarios(
       const own = await ownSims.get(raw)!;
       // The same setup on your kill time splits "setup" into gear and buffs vs kill length.
       const [luck, onYourTime, yours] = await Promise.all([
-        luckOf(raw, own, spec.caster, (bonus) => sim(setup, withBonusStats(env, bonus), raw.fight.durationSec, encounterOf(raw))),
-        raw === you ? own : sim(setup, env, durationSec),
+        luckOf(raw, own, spec.caster, (bonus) => sim(setup, withBonusStats(env, bonus), raw.fight.durationSec, encounterOf(raw), iterationsOf(raw))),
+        raw === you ? own : sim(setup, env, durationSec, encounter, groupIterations),
         baseline,
       ]);
       const gaps = unsimmed(raw);
@@ -214,7 +222,7 @@ export async function runScenarios(
               },
             }
           : {}),
-        abilities: abilityRows(raw, own.player, iterations, luck),
+        abilities: abilityRows(raw, own.player, iterationsOf(raw), luck),
       };
     }).map((p, i) => (players[i] === you ? p : p.catch(leftOut(`${players[i].fight.name}'s sim`)))),
   );

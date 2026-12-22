@@ -153,6 +153,11 @@ Every ± in the UI is a 95 % interval (1.96 standard errors). There are three ki
   gear sd(b − a) was only slightly under √2 × sd(a)), but the interval is still correct. A Fury kill with
   500 and 2,000 iterations: the what-if intervals went from ±25 to ±12.5, and the deltas were within
   them (raid buffs +74 and +60, rank 1 gear +344 and +333).
+- **Compared players get half your iterations** (at least 250), since they're most of the sims and are shown as averages and
+  medians over the group. Their iterations are the same seeds as your first ones, in the browser and with `wowsimcli`, so
+  they still pair; `pairedSe` adds the noise of your remaining iterations. At 500 and 250 iterations on six specs, the ± on
+  Gear & buffs grew from 2.6–5.8 to 3.0–6.5 DPS, Kill time from 1.1–3.1 to 1.5–4.1 and Play from 2.6–5.9 to 3.0–6.9 (sim noise only,
+  unscaled). The group's average sim moved by at most 2 DPS and your relative execution by at most 0.2 points.
 - **The tiles** (Gear & buffs, Kill time, Play, Luck) are averages over the group. The group is
   the comparison, not a sample: the question is how you did against exactly those players,
   not what another top 10 would say. So the tiles' ± only comes from what's measured with noise.
