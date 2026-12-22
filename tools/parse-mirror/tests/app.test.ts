@@ -237,6 +237,23 @@ test('the sim goes out with brotli to browsers that take it, when the build made
   assert.deepEqual(await get(port, 'gzip, deflate'), { encoding: 'gzip', body: 'gz copy' });
 });
 
+test('a built file from an older version is a 404, not the page', async () => {
+  const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-dist-'));
+  fs.mkdirSync(path.join(dist, 'assets'));
+  fs.writeFileSync(path.join(dist, 'index.html'), '<p>page</p>');
+  fs.writeFileSync(path.join(dist, 'assets', 'page-abc.js'), 'export {}');
+  try {
+    const get = await start({ dist });
+    const built = await get('/assets/page-abc.js');
+    assert.equal(built.status, 200);
+    assert.match(built.headers.get('cache-control')!, /max-age=31536000, immutable/);
+    assert.equal((await get('/assets/page-old.js')).status, 404);
+    assert.match((await get('/?r=x')).headers.get('content-type')!, /text\/html/);
+  } finally {
+    fs.rmSync(dist, { recursive: true, force: true });
+  }
+});
+
 test('a local install only answers requests addressed to localhost', async () => {
   const app = createApp({ wclHost: 'x', simMode: 'browser', iterations: 1, rolesNeedOwnKey: false, visitorLookupsPerHour: 0, maxAnalyses: 1, maxUploadBytes: 0, log: () => {}, localOnly: true });
   const server = app.listen(0, '127.0.0.1');

@@ -56,16 +56,16 @@ function simResistShare(r: SimRates): number {
 const ITEM_ACTIONS: Record<number, string> = { 10646: 'Goblin Sapper Charge' };
 
 /**
- * The sim's abilities by the names the log uses, with their totals over all iterations.
- * `allDamage` (Play by ability) also names what the luck analysis leaves out: other white attack tags, and item
- * actions (sappers), by the item's name. WoW Forever's Windfury Totem hit is its own spell (10610) on both sides.
- */
-/**
  * Sim actions reported under another spell than the log's: Flametongue Totem's hit is the totem's summon (16387,
  * tagged 1) in the sim and "Flametongue Attack" (16368) in the log.
  */
 const SIM_ACTION_NAMES: Record<number, string> = { 16387: 'Flametongue Attack' };
 
+/**
+ * The sim's abilities by the names the log uses, with their totals over all iterations.
+ * `allDamage` (Play by ability) also names what the luck analysis leaves out: other white attack tags, and item
+ * actions (sappers), by the item's name. WoW Forever's Windfury Totem hit is its own spell (10610) on both sides.
+ */
 export function simRatesByName(player: SimPlayerMetrics, allDamage = false): Map<string, SimRates> {
   const rates = new Map<string, SimRates>();
   // Pets' and guardians' abilities are "Pet: <name>", like the log side (see collect.ts).

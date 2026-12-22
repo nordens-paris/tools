@@ -22,8 +22,11 @@ const PERSONAL_RAID_BUFFS = [
   'Grace of Air',
   'Strength of Earth',
 ];
-const hasBuff = (buffs: { name: string; assumed?: boolean }[], b: string, logged = false) =>
-  buffs.some((x) => (slotFor(BUFF_SLOTS, b)?.members ?? [b]).includes(x.name) && !(logged && x.assumed));
+/** Whether a buff was up; a greater blessing also as the single-target one, which gives the same. */
+const hasBuff = (buffs: { name: string; assumed?: boolean }[], b: string, logged = false) => {
+  const names = slotFor(BUFF_SLOTS, b)?.members ?? [b, b.replace(/^Greater /, '')];
+  return buffs.some((x) => names.includes(x.name) && !(logged && x.assumed));
+};
 
 // Uptimes that come from other players (and world buffs), so a lower one is context rather than a mistake.
 const RAID_PROVIDED = [
@@ -513,6 +516,15 @@ function absoluteFindings(you: PlayerFight, caster: boolean): Finding[] {
       area: 'Gear',
       title: 'Below the hit cap',
       detail: `Your ${caster ? 'spells' : 'special attacks'} miss ${fmt(you.hit.capPct - you.hit.pct)}% of the time against this boss (hit ${fmt(you.hit.pct)}% of ${fmt(you.hit.capPct)}%). Hit is usually the best stat until the cap.`,
+    });
+  }
+  const bare = you.gear.filter((g) => g.canEnchant && !g.enchantId).map((g) => g.slot);
+  if (bare.length) {
+    findings.push({
+      severity: 'medium',
+      area: 'Gear',
+      title: `${bare.length} missing enchant${bare.length > 1 ? 's' : ''}`,
+      detail: `No enchant on: ${bare.join(', ')}.`,
     });
   }
   const has = (category: string) => you.consumes.some((c) => c.category === category);

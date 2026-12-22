@@ -42,7 +42,7 @@ export const tankSimSpecs: Record<string, SpecConfig> = {
     hit: warriorBase.hit,
     // The sim's builds (ui/specs/warrior/protection/presets.ts), only when the log has no talent tree.
     talentPresets: [
-      { name: 'Offensive', talents: '3-0505000501-050032120331021351' },
+      { name: 'Offensive', talents: '103-0505000500-050032120331021351' },
       { name: 'Balanced', talents: '04-05050005-050530120301021351' },
     ],
     sim: {

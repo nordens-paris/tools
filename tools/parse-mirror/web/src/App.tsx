@@ -16,6 +16,7 @@ import { Consumes } from './components/Consumes.tsx';
 import { ComparePicker } from './components/ComparePicker.tsx';
 import { Cooldowns } from './components/Cooldowns.tsx';
 import { DeathBanner } from './components/DeathBanner.tsx';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { Findings } from './components/Findings.tsx';
 import { FixFirst } from './components/FixFirst.tsx';
 import { Gear } from './components/Gear.tsx';
@@ -179,7 +180,19 @@ export function App() {
       (r.view === 'progress' && progress?.report === r.report && progress.player.source === r.source) ||
       matches(analysis, r) ||
       matchesRole(role, r);
-    if (loaded && !force) return leave();
+    if (loaded && !force) {
+      leave();
+      // Back on a fight whose sims were given up when another page opened: show what it has, or sim it again.
+      if (r.view === 'analysis' && matches(analysis, r)) {
+        const result = fightCache.current.get(fightKey(r))?.sim;
+        setSim(result);
+        if (result) {
+          setSimError(undefined);
+          setSimLoading(false);
+        } else if (simRun.current?.id !== analysis.id) void startSim(analysis.id);
+      }
+      return;
+    }
     const cachedRole = r.view === 'analysis' ? roleCache.current.get(roleKey(r)) : undefined;
     if (cachedRole && !force) {
       ++latest.current;
@@ -346,7 +359,7 @@ export function App() {
           </div>
         )}
 
-        {route.view === 'home' && <Landing onAnalyze={openFight} onRaid={openRaid} onGuild={openGuild} onProgress={openProgress} loading={loading} />}
+        {route.view === 'home' && <Landing onAnalyze={openFight} onRaid={openRaid} onGuild={openGuild} onOpen={go} loading={loading} />}
 
         {route.view !== 'home' && loading && (
           <div className="loading">
@@ -360,138 +373,140 @@ export function App() {
           </div>
         )}
 
-        <Suspense fallback={pageLoading}>
-          {guildShown && (
-            <GuildOverview guild={guildShown} onRaid={(source) => openRaid(guildShown.report, source)} onFight={(fight, source) => openFight(guildShown.report, fight, source)} />
-          )}
-
-          {raidShown && (
-            <>
-              {sameReport(guild?.report) && (
-                <button className="ghost back" onClick={() => openGuild(raidShown.report)}>
-                  ← Everyone in {raidShown.title}
-                </button>
-              )}
-              <RaidOverview
-                raid={raidShown}
-                loading={loading}
-                onOpen={(fight) => openFight(raidShown.report, fight, raidShown.player.source)}
-                onProgress={() => openProgress(raidShown.report, raidShown.player.source)}
-                onGuild={() => openGuild(raidShown.report)}
-              />
-            </>
-          )}
-
-          {progressShown && (
-            <>
-              <button className="ghost back" onClick={() => openRaid(progressShown.report, progressShown.player.source)}>
-                ← {progressShown.player.name}'s raid
-              </button>
-              <Progress progress={progressShown} />
-            </>
-          )}
-
-          {h && route.view === 'analysis' && (
-            <GroupContext.Provider value={{ short: 'Peer', players: 'peers' }}>
-              <HealerPage
-                analysis={h}
-                tab={roleTab(h) as HealerTab}
-                onTab={setTab}
-                onRaid={() => openRaid(h.report, h.you.source)}
-                picker={<BossPicker report={h.report} fight={h.fight} source={h.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />}
-              />
-            </GroupContext.Provider>
-          )}
-
-          {tk && route.view === 'analysis' && (
-            <GroupContext.Provider value={{ short: 'Peer', players: 'peers' }}>
-              <TankPage
-                analysis={tk}
-                tab={roleTab(tk) as TankTab}
-                onTab={setTab}
-                onRaid={() => openRaid(tk.report, tk.you.source)}
-                picker={<BossPicker report={tk.report} fight={tk.fight} source={tk.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />}
-              />
-            </GroupContext.Provider>
-          )}
-        </Suspense>
-
-        {a && (
-          <GroupContext.Provider value={a.comparison}>
-            <ReportHeader
-              analysis={a}
-              onRaid={() => openRaid(a.you.report, a.you.source)}
-              picker={
-                route.view === 'analysis' && (
-                  <BossPicker report={a.you.report} fight={a.you.fight} source={a.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />
-                )
-              }
-            />
-            {route.view === 'analysis' && (
-              <ComparePicker key={`${a.you.report}:${a.you.fight}:${a.you.source}`} analysis={a} loading={loading} onChange={(vs, refs) => go({ ...route, vs, refs })} />
+        <ErrorBoundary resetKey={routeUrl(route)}>
+          <Suspense fallback={pageLoading}>
+            {guildShown && (
+              <GuildOverview guild={guildShown} onRaid={(source) => openRaid(guildShown.report, source)} onFight={(fight, source) => openFight(guildShown.report, fight, source)} />
             )}
-            {a.tanked && (
-              <div className="banner warn">
-                You tanked this boss ({a.tanked.bossMeleePct}% of its melee damage). The comparison and the sim assume a DPS player, so the gap
-                below mostly measures the role, not your play.
-              </div>
-            )}
-            <DeathBanner
-              death={a.you.diedAtSec !== undefined ? { atSec: a.you.diedAtSec, backAtSec: a.you.backAtSec } : undefined}
-              durationSec={a.you.durationSec}
-              counts="DPS, idle time and Execution count the whole kill, so the time you were dead weighs on all of them: your sim fought all of it."
-            />
-            <SummaryCards analysis={a} sim={sim} />
 
-            {tab === 'Overview' && (
+            {raidShown && (
               <>
-                <FixFirst analysis={a} sim={sim} onTab={(t) => setTab(asTab(t))} />
-                <div className="grid-2">
-                  <Findings findings={a.findings} warnings={a.warnings} />
-                  <div className="stack">
-                    <MiniSim sim={sim} loading={simLoading} progress={simProgress} error={simError} onOpen={() => setTab('Sim')} />
-                    <CastingTimeline analysis={a} compact />
-                  </div>
-                </div>
+                {sameReport(guild?.report) && (
+                  <button className="ghost back" onClick={() => openGuild(raidShown.report)}>
+                    ← Everyone in {raidShown.title}
+                  </button>
+                )}
+                <RaidOverview
+                  raid={raidShown}
+                  loading={loading}
+                  onOpen={(fight) => openFight(raidShown.report, fight, raidShown.player.source)}
+                  onProgress={() => openProgress(raidShown.report, raidShown.player.source)}
+                  onGuild={() => openGuild(raidShown.report)}
+                />
               </>
             )}
-            {tab === 'Rotation' && (
+
+            {progressShown && (
               <>
-                <CastingTimeline analysis={a} />
-                <MetricTable title="Cast efficiency" subtitle="Casts as a share of the most casts possible on cooldown." rows={a.metrics.efficiency} top={a.top} />
-                <MetricTable title="Casts per minute" rows={a.metrics.casts} top={a.top} />
-                {a.metrics.summary.some((m) => m.key === 'addDps') && (
+                <button className="ghost back" onClick={() => openRaid(progressShown.report, progressShown.player.source)}>
+                  ← {progressShown.player.name}'s raid
+                </button>
+                <Progress progress={progressShown} />
+              </>
+            )}
+
+            {h && route.view === 'analysis' && (
+              <GroupContext.Provider value={{ short: 'Peer', players: 'peers' }}>
+                <HealerPage
+                  analysis={h}
+                  tab={roleTab(h) as HealerTab}
+                  onTab={setTab}
+                  onRaid={() => openRaid(h.report, h.you.source)}
+                  picker={<BossPicker report={h.report} fight={h.fight} source={h.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />}
+                />
+              </GroupContext.Provider>
+            )}
+
+            {tk && route.view === 'analysis' && (
+              <GroupContext.Provider value={{ short: 'Peer', players: 'peers' }}>
+                <TankPage
+                  analysis={tk}
+                  tab={roleTab(tk) as TankTab}
+                  onTab={setTab}
+                  onRaid={() => openRaid(tk.report, tk.you.source)}
+                  picker={<BossPicker report={tk.report} fight={tk.fight} source={tk.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />}
+                />
+              </GroupContext.Provider>
+            )}
+          </Suspense>
+
+          {a && (
+            <GroupContext.Provider value={a.comparison}>
+              <ReportHeader
+                analysis={a}
+                onRaid={() => openRaid(a.you.report, a.you.source)}
+                picker={
+                  route.view === 'analysis' && (
+                    <BossPicker report={a.you.report} fight={a.you.fight} source={a.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />
+                  )
+                }
+              />
+              {route.view === 'analysis' && (
+                <ComparePicker key={`${a.you.report}:${a.you.fight}:${a.you.source}`} analysis={a} loading={loading} onChange={(vs, refs) => go({ ...route, vs, refs })} />
+              )}
+              {a.tanked && (
+                <div className="banner warn">
+                  You tanked this boss ({a.tanked.bossMeleePct}% of its melee damage). The comparison and the sim assume a DPS player, so the gap
+                  below mostly measures the role, not your play.
+                </div>
+              )}
+              <DeathBanner
+                death={a.you.diedAtSec !== undefined ? { atSec: a.you.diedAtSec, backAtSec: a.you.backAtSec } : undefined}
+                durationSec={a.you.durationSec}
+                counts="DPS, idle time and Execution count the whole kill, so the time you were dead weighs on all of them: your sim fought all of it."
+              />
+              <SummaryCards analysis={a} sim={sim} />
+
+              {tab === 'Overview' && (
+                <>
+                  <FixFirst analysis={a} sim={sim} onTab={(t) => setTab(asTab(t))} />
+                  <div className="grid-2">
+                    <Findings findings={a.findings} warnings={a.warnings} />
+                    <div className="stack">
+                      <MiniSim sim={sim} loading={simLoading} progress={simProgress} error={simError} onOpen={() => setTab('Sim')} />
+                      <CastingTimeline analysis={a} compact />
+                    </div>
+                  </div>
+                </>
+              )}
+              {tab === 'Rotation' && (
+                <>
+                  <CastingTimeline analysis={a} />
+                  <MetricTable title="Cast efficiency" subtitle="Casts as a share of the most casts possible on cooldown." rows={a.metrics.efficiency} top={a.top} />
+                  <MetricTable title="Casts per minute" rows={a.metrics.casts} top={a.top} />
+                  {a.metrics.summary.some((m) => m.key === 'addDps') && (
+                    <MetricTable
+                      title="Damage on adds"
+                      subtitle="Warcraft Logs counts damage on adds, so it's part of your parse. Your sim fought the adds you hit."
+                      rows={a.metrics.summary.filter((m) => m.key === 'addShare' || m.key === 'addDps')}
+                      top={a.top}
+                    />
+                  )}
+                  <MetricTable title="Uptimes" subtitle="Buffs on you, and debuffs you keep on the boss." rows={a.metrics.uptimes} top={a.top} />
+                </>
+              )}
+              {tab === 'Cooldowns' && <Cooldowns analysis={a} />}
+              {tab === 'Consumes' && <Consumes analysis={a} />}
+              {tab === 'Gear' && (
+                <>
                   <MetricTable
-                    title="Damage on adds"
-                    subtitle="Warcraft Logs counts damage on adds, so it's part of your parse. Your sim fought the adds you hit."
-                    rows={a.metrics.summary.filter((m) => m.key === 'addShare' || m.key === 'addDps')}
+                    title="Hit chance"
+                    subtitle={`Hit from gear rating and talents, against the ${a.you.hit?.capPct ?? ''}% cap for ${a.spec.caster ? 'spells' : 'special attacks'} on ${
+                      a.you.hit?.raidCapPct !== undefined ? `a level 62 dungeon boss (${a.you.hit.raidCapPct}% on a raid boss)` : 'a level 63 raid boss'
+                    }${a.spec.caster ? '' : '; it drops with weapon skill'}.${
+                      a.you.expertise ? ` Expertise rating (10 per 1%) and weapon skill (0.1% per point) take away the boss’s ${a.you.expertise.capPoints / 10}% dodge.` : ''
+                    }`}
+                    rows={a.metrics.summary.filter((m) => m.key === 'hit' || m.key === 'expertise')}
                     top={a.top}
                   />
-                )}
-                <MetricTable title="Uptimes" subtitle="Buffs on you, and debuffs you keep on the boss." rows={a.metrics.uptimes} top={a.top} />
-              </>
-            )}
-            {tab === 'Cooldowns' && <Cooldowns analysis={a} />}
-            {tab === 'Consumes' && <Consumes analysis={a} />}
-            {tab === 'Gear' && (
-              <>
-                <MetricTable
-                  title="Hit chance"
-                  subtitle={`Hit from gear rating and talents, against the ${a.you.hit?.capPct ?? ''}% cap for ${a.spec.caster ? 'spells' : 'special attacks'} on ${
-                    a.you.hit?.raidCapPct !== undefined ? `a level 62 dungeon boss (${a.you.hit.raidCapPct}% on a raid boss)` : 'a level 63 raid boss'
-                  }${a.spec.caster ? '' : '; it drops with weapon skill'}.${
-                    a.you.expertise ? ` Expertise rating (10 per 1%) and weapon skill (0.1% per point) take away the boss’s ${a.you.expertise.capPoints / 10}% dodge.` : ''
-                  }`}
-                  rows={a.metrics.summary.filter((m) => m.key === 'hit' || m.key === 'expertise')}
-                  top={a.top}
-                />
-                <Gear analysis={a} />
-              </>
-            )}
-            {tab === 'Sim' && <SimPanel sim={sim} loading={simLoading} progress={simProgress} error={simError} onRetry={() => startSim(a.id)} />}
-            {tab === 'Players' && <TopPlayers analysis={a} />}
-          </GroupContext.Provider>
-        )}
+                  <Gear analysis={a} />
+                </>
+              )}
+              {tab === 'Sim' && <SimPanel sim={sim} loading={simLoading} progress={simProgress} error={simError} onRetry={() => startSim(a.id)} />}
+              {tab === 'Players' && <TopPlayers analysis={a} />}
+            </GroupContext.Provider>
+          )}
+        </ErrorBoundary>
       </main>
 
       <footer className="foot">

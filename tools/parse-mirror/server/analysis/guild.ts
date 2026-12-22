@@ -21,6 +21,8 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
 
   // Flask events from the whole log, for the new flasks combatant info doesn't list (see flasksAtPulls). One request.
   const longEvents = longBuffEvents(client, report, fights);
+  // Awaited below; if a kill's requests fail first, its own failure mustn't go unhandled.
+  longEvents.catch(() => {});
   const perBoss = await Promise.all(
     kills.map(async (f) => {
       const inFight = players.filter((p) => p.fights.some((x) => x.id === f.id));

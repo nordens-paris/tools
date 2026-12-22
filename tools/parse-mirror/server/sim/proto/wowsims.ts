@@ -20,7 +20,7 @@ export type BulkRankingStep = 'BulkRankingStepUnknown' | 'BulkRankingStepError' 
 export type Class = 'ClassUnknown' | 'ClassWarrior' | 'ClassPaladin' | 'ClassHunter' | 'ClassRogue' | 'ClassPriest' | 'ClassShaman' | 'ClassMage' | 'ClassWarlock' | 'ClassDruid' | 'ClassExtra1' | 'ClassExtra2' | 'ClassExtra3' | 'ClassExtra4' | 'ClassExtra5' | 'ClassExtra6' | number;
 export type ConsumableType = 'ConsumableTypeUnknown' | 'ConsumableTypePotion' | 'ConsumableTypeFlask' | 'ConsumableTypeFood' | 'ConsumableTypeScroll' | 'ConsumableTypeExplosive' | 'ConsumableTypeImbue' | 'ConsumableTypeOther' | 'ConsumableTypeHerb' | 'ConsumableTypeBandage' | 'ConsumableTypeDevice' | 'ConsumableTypeElixir' | 'ConsumableTypeConjured' | 'ConsumableTypeWeaponImbue' | number;
 export type ContentPhase = 'ContentPhaseNone' | 'ContentPhase1' | 'ContentPhaseUnknown' | number;
-export type CreatureFamily = 'CreatureFamilyUnknown' | 'CreatureFamilyNaga' | 'CreatureFamilySatyr' | 'CreatureFamilyAquatic' | 'CreatureFamilyEarthElemental' | 'CreatureFamilyFireElemental' | 'CreatureFamilyMountainGiant' | 'CreatureFamilySwine' | 'CreatureFamilyPlant' | 'CreatureFamilyTroll' | 'CreatureFamilyOrc' | 'CreatureFamilyOgre' | 'CreatureFamilyWolf' | 'CreatureFamilyWorgen' | 'CreatureFamilyMurloc' | 'CreatureFamilyFurbolg' | 'CreatureFamilyDwarf' | 'CreatureFamilyDinosaur' | 'CreatureFamilySerpentine' | 'CreatureFamilyElf' | number;
+export type CreatureFamily = 'CreatureFamilyUnknown' | 'CreatureFamilyNaga' | 'CreatureFamilySatyr' | 'CreatureFamilyAquatic' | 'CreatureFamilyEarthElemental' | 'CreatureFamilyFireElemental' | 'CreatureFamilyMountainGiant' | 'CreatureFamilySwine' | 'CreatureFamilyPlant' | 'CreatureFamilyTroll' | 'CreatureFamilyOrc' | 'CreatureFamilyOgre' | 'CreatureFamilyWolf' | 'CreatureFamilyWorgen' | 'CreatureFamilyMurloc' | 'CreatureFamilyFurbolg' | 'CreatureFamilyDwarf' | 'CreatureFamilyDinosaur' | 'CreatureFamilySerpentine' | 'CreatureFamilyElf' | 'CreatureFamilyWinged' | number;
 export type DpsWarriorSpec = 'DpsWarriorSpecNone' | 'DpsWarriorSpecFury' | 'DpsWarriorSpecArms' | number;
 export type DungeonDifficulty = 'DifficultyUnknown' | 'DifficultyDungeon' | 'DifficultyRaid' | number;
 export type EarthTotem = 'NoEarthTotem' | 'EarthElementalTotem' | 'TremorTotem' | 'EarthbindTotem' | 'StrengthOfEarthTotem' | number;
@@ -61,7 +61,7 @@ export type PriestOptions_Armor = 'NoArmor' | 'InnerFire' | number;
 export type ProcRateKind = 'ProcRateKindUnknown' | 'ProcRateKindPpm' | 'ProcRateKindChance' | number;
 export type ProcRateStatus = 'ProcRateStatusUnknown' | 'ProcRateStatusMeasured' | 'ProcRateStatusGameFiles' | 'ProcRateStatusObserved' | 'ProcRateStatusTbcCarryover' | 'ProcRateStatusVanillaCarryover' | number;
 export type Profession = 'ProfessionUnknown' | 'Alchemy' | 'Blacksmithing' | 'Enchanting' | 'Engineering' | 'Herbalism' | 'Inscription' | 'Leatherworking' | 'Mining' | 'Skinning' | 'Tailoring' | number;
-export type PseudoStat = 'PseudoStatMainHandDps' | 'PseudoStatOffHandDps' | 'PseudoStatRangedDps' | 'PseudoStatBlockValueMultiplier' | 'PseudoStatDodgePercent' | 'PseudoStatParryPercent' | 'PseudoStatSchoolHitPercentArcane' | 'PseudoStatSchoolHitPercentFire' | 'PseudoStatSchoolHitPercentFrost' | 'PseudoStatSchoolHitPercentHoly' | 'PseudoStatSchoolHitPercentNature' | 'PseudoStatSchoolHitPercentShadow' | 'PseudoStatMeleeHitPercent' | 'PseudoStatSpellHitPercent' | 'PseudoStatMeleeCritPercent' | 'PseudoStatSpellCritPercent' | 'PseudoStatBlockPercent' | 'PseudoStatMeleeSpeedMultiplier' | 'PseudoStatRangedSpeedMultiplier' | 'PseudoStatCastSpeedMultiplier' | 'PseudoStatMeleeHastePercent' | 'PseudoStatRangedHastePercent' | 'PseudoStatSpellHastePercent' | 'PseudoStatBlockValuePerStrength' | 'PseudoStatRangedHitPercent' | 'PseudoStatRangedCritPercent' | 'PseudoStatReducedCritTakenPercent' | 'PseudoStatExpertisePercent' | 'PseudoStatOffHandHitPercent' | 'PseudoStatOffHandCritPercent' | 'PseudoStatMainHandHitRating' | 'PseudoStatMainHandCritRating' | 'PseudoStatOffHandHitRating' | 'PseudoStatOffHandCritRating' | 'PseudoStatRangedHitRating' | 'PseudoStatRangedCritRating' | 'PseudoStatRangedCritSuppressionPercent' | 'PseudoStatFeralCombatSkill' | 'PseudoStatMainHandWeaponSkill' | 'PseudoStatOffHandWeaponSkill' | number;
+export type PseudoStat = 'PseudoStatMainHandDps' | 'PseudoStatOffHandDps' | 'PseudoStatRangedDps' | 'PseudoStatBlockValueMultiplier' | 'PseudoStatDodgePercent' | 'PseudoStatParryPercent' | 'PseudoStatSchoolHitPercentArcane' | 'PseudoStatSchoolHitPercentFire' | 'PseudoStatSchoolHitPercentFrost' | 'PseudoStatSchoolHitPercentHoly' | 'PseudoStatSchoolHitPercentNature' | 'PseudoStatSchoolHitPercentShadow' | 'PseudoStatMeleeHitPercent' | 'PseudoStatSpellHitPercent' | 'PseudoStatMeleeCritPercent' | 'PseudoStatSpellCritPercent' | 'PseudoStatBlockPercent' | 'PseudoStatMeleeSpeedMultiplier' | 'PseudoStatRangedSpeedMultiplier' | 'PseudoStatCastSpeedMultiplier' | 'PseudoStatMeleeHastePercent' | 'PseudoStatRangedHastePercent' | 'PseudoStatSpellHastePercent' | 'PseudoStatBlockValuePerStrength' | 'PseudoStatRangedHitPercent' | 'PseudoStatRangedCritPercent' | 'PseudoStatReducedCritTakenPercent' | 'PseudoStatExpertisePercent' | 'PseudoStatOffHandHitPercent' | 'PseudoStatOffHandCritPercent' | 'PseudoStatMainHandHitRating' | 'PseudoStatMainHandCritRating' | 'PseudoStatOffHandHitRating' | 'PseudoStatOffHandCritRating' | 'PseudoStatRangedHitRating' | 'PseudoStatRangedCritRating' | 'PseudoStatRangedCritSuppressionPercent' | 'PseudoStatFeralCombatSkill' | 'PseudoStatMainHandWeaponSkill' | 'PseudoStatOffHandWeaponSkill' | 'PseudoStatMainHandAverageHit' | 'PseudoStatOffHandAverageHit' | 'PseudoStatRangedAverageHit' | 'PseudoStatMainHandWeaponSpeed' | 'PseudoStatOffHandWeaponSpeed' | 'PseudoStatRangedAttacksPerSecond' | number;
 export type Race = 'RaceUnknown' | 'RaceBloodElf' | 'RaceDwarf' | 'RaceGnome' | 'RaceHuman' | 'RaceNightElf' | 'RaceOrc' | 'RaceTauren' | 'RaceTroll' | 'RaceUndead' | 'RaceHighOrderSkyborne' | 'RaceWindshaperSkyborne' | number;
 export type RaidFilterOption = 'RaidUnknown' | 'RaidMC' | 'RaidOny' | 'RaidBWL' | 'RaidZG' | 'RaidAQ20' | 'RaidAQ40' | 'RaidNaxx' | number;
 export type RangedWeaponType = 'RangedWeaponTypeUnknown' | 'RangedWeaponTypeBow' | 'RangedWeaponTypeCrossbow' | 'RangedWeaponTypeGun' | 'RangedWeaponTypeThrown' | 'RangedWeaponTypeWand' | 'RangedWeaponTypeIdol' | 'RangedWeaponTypeLibram' | 'RangedWeaponTypeTotem' | 'RangedWeaponTypeSigil' | number;
@@ -1107,6 +1107,7 @@ export interface Consumable {
   stun?: boolean;
   damages?: boolean;
   unitStats?: UnitStats;
+  stacksWithElixirs?: boolean;
 }
 export interface ConsumesSpec {
   flaskId?: number;
@@ -2719,6 +2720,8 @@ export interface StatWeightsStatData {
   unitStat?: number;
   modLow?: number;
   modHigh?: number;
+  weaponDps?: number;
+  weaponSpeed?: number;
 }
 export interface StatWeightsStatIterations {
   unitStat?: number;

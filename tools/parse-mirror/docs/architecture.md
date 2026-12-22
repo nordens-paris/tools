@@ -85,7 +85,8 @@ need to change.
   bosses with kills in one call (`encounterRankings` per boss); `rank` is computed from percentile and number of
   parses. A log can hold two raids (Onyxia, then Hyjal) but is filed under one zone, so `reportZones` (`forever.ts`)
   maps each boss fight's map ID (`zoneID`: 249, 2981, 3052) to its ranking zone, and the raid, guild, progress
-  and healer pages look parses up in each; one kill's own lookup uses that kill's zone. `raidRankings` uses `fightRankings` (healer and tank counts, damage taken, deaths,
+  and healer pages look parses up in each; one kill's own lookup uses that kill's zone. The region is remembered per
+  report (`characters.ts`): server names like "Normal" and "PvP" exist in every region, so a name alone is only a first guess. `raidRankings` uses `fightRankings` (healer and tank counts, damage taken, deaths,
   report code and pull time). `guildReports` (`reportData.reports`) is ready for a coming
   reference group.
 - **Cache.** The same folder, gzip, concurrency limit and 429/5xx handling as v1. Rankings and

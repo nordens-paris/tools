@@ -2,9 +2,10 @@
 // demon out, the demon sacrificed, the armor and the assigned curse as options). Forever turns Agony and Doom into
 // Banes, cast beside the curse a warlock is assigned (Elements, Recklessness or Weakness), and adds Wrack (Affliction),
 // Demonic Brand and Decimation (Searing Pain and Soul Fire Demonology), Incinerate and Bane of Havoc. WoWSims Forever's
-// rotations live in five saved builds (ui/specs/warlock/dps/builds, player.rotation): Affliction with Wrack, SM/Ruin,
-// Demonology with Fire Brand (Searing Pain) or Shadow Brand (Shadow Bolt), and Destruction. The sim's UI picks one from
-// its "simple" rotation; this picks it from the talents and what the player cast.
+// rotations live in saved builds (ui/specs/warlock/dps/builds, player.rotation): Affliction with Wrack, Demonology with
+// Fire Brand (Searing Pain) or Shadow Brand (Shadow Bolt), and Destruction. SM/Ruin's was dropped in 1.0.119; its last
+// version is data/rotations/warlock-sm-ruin.apl.json. The sim's UI picks one from its "simple" rotation; this picks it
+// from the talents and what the player cast.
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { detectConsumes } from '../data/consumes.ts';
 import { loadJson, spellName } from '../data/db.ts';
@@ -88,7 +89,9 @@ export function sacrificeTickPct(
       if (e.type !== 'damage' || !e.tick || e.ability?.name !== dot || e.hitType !== 1 || e.resisted || e.absorbed || typeof e.amount !== 'number') continue;
       const id = fightOf(e.timestamp);
       if (id === undefined) continue;
-      byFight.set(id, [...(byFight.get(id) ?? []), Number(e.unmitigatedAmount ?? e.amount)]);
+      const ticks = byFight.get(id) ?? [];
+      ticks.push(Number(e.unmitigatedAmount ?? e.amount));
+      byFight.set(id, ticks);
     }
     const medians = new Map([...byFight].filter(([, xs]) => xs.length >= 4).map(([id, xs]) => [id, median(xs)]));
     const own = medians.get(fightId);

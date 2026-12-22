@@ -64,6 +64,14 @@ function hpSpans(hp: BossHpPoint[] | undefined, gap: { start: number; duration: 
 const spansOverlap = (a: Span[], b: Span[]) =>
   a.some((x) => b.some((y) => x.boss === y.boss && x.lo - HP_SLACK_PCT <= y.hi && y.lo - HP_SLACK_PCT <= x.hi));
 
+/** A player's gaps as health ranges, worked out once: every gap is held against every other player's. */
+const spansCache = new WeakMap<GapPlayer, Span[][]>();
+function allSpans(p: GapPlayer): Span[][] {
+  let spans = spansCache.get(p);
+  if (!spans) spansCache.set(p, (spans = p.gaps.map((g) => hpSpans(p.bossHp, g))));
+  return spans;
+}
+
 const hasHp = (p: GapPlayer) => (p.bossHp?.length ?? 0) > 0;
 
 /** How many of `others` had a gap at the same point of the fight as `gap` of `p`. */
@@ -75,7 +83,7 @@ function sharedBy(p: GapPlayer, gap: { start: number; duration: number }, others
   }
   const mine = hpSpans(p.bossHp, gap);
   if (!mine.length) return 0;
-  return others.filter((o) => o.gaps.some((g) => spansOverlap(mine, hpSpans(o.bossHp, g)))).length;
+  return others.filter((o) => allSpans(o).some((theirs) => spansOverlap(mine, theirs))).length;
 }
 
 /** The players a gap is compared with: for HP alignment, only those with boss health. */

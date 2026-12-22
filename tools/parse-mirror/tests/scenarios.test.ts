@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { StoredAnalysis } from '../server/analysis/analyze.ts';
 import type { PlayerFightRaw } from '../server/analysis/collect.ts';
 import type { SimDps } from '../server/sim/runner.ts';
-import { runScenarios } from '../server/sim/scenarios.ts';
+import { limited, runScenarios } from '../server/sim/scenarios.ts';
 import { specs } from '../server/specs/index.ts';
 
 const you = JSON.parse(readFileSync('tests/fixtures/fury-fight.json', 'utf8')) as PlayerFightRaw;
@@ -40,6 +40,31 @@ test('a compared player whose sims fail is left out, with a note', async () => {
   assert.ok(!result.execution.some((e) => e.name === 'Fury Two'), 'the failed player is left out');
   assert.ok(result.execution.some((e) => e.name === 'Fury One'));
   assert.ok(result.notes.some((n) => /Fury Two.*left out.*WoWSims failed: test/.test(n)), result.notes.join('\n'));
+});
+
+test('the limit on sims at once holds when one finishes just as another is asked for', async () => {
+  // The new call comes 0 to 9 steps of the event loop's microtask queue after the first one finishes: at some of
+  // them the slot is free but the call that waited for it hasn't started.
+  for (let steps = 0; steps < 10; steps++) {
+    let running = 0;
+    let most = 0;
+    const finish: (() => void)[] = [];
+    const run = limited(async (_: number) => {
+      most = Math.max(most, ++running);
+      await new Promise<void>((resolve) => finish.push(resolve));
+      running--;
+    }, 1);
+    const calls = [run(1), run(2)];
+    finish.shift()!();
+    for (let i = 0; i < steps; i++) await null;
+    calls.push(run(3));
+    for (let done = 1; done < 3; done++) {
+      await new Promise((r) => setImmediate(r));
+      finish.shift()!();
+    }
+    await Promise.all(calls);
+    assert.equal(most, 1, `${steps} steps after`);
+  }
 });
 
 test('your own sim failing fails the run', async () => {

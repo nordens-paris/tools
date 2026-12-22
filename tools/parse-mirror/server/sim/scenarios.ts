@@ -42,13 +42,15 @@ export function limited<A, T>(fn: (arg: A) => Promise<T>, limit: number): (arg: 
   let active = 0;
   const waiting: (() => void)[] = [];
   return async (arg) => {
+    // A call that waited takes over the slot of the one that finished, so `active` already counts it.
     if (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
-    active++;
+    else active++;
     try {
       return await fn(arg);
     } finally {
-      active--;
-      waiting.shift()?.();
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
     }
   };
 }
@@ -385,12 +387,13 @@ async function luckOf(
   };
 }
 
+/** Categories where one consume doesn't replace another. */
+const STACKING: ConsumeUse['category'][] = ['Elixir', 'Juju & Zanza', 'Scroll'];
+
 /**
  * Your consumes with the top players' choices swapped in per category, and the elixirs, jujus and scrolls they
  * use that you don't added (in WoW Forever a flask and elixirs stack). Categories they don't use keep yours.
  */
-const STACKING: ConsumeUse['category'][] = ['Elixir', 'Juju & Zanza', 'Scroll'];
-
 function upgradeConsumes(you: PlayerFightRaw, top: ConsumeUse[], flags: Pick<SimPlayerSetup, 'flags' | 'conjuredId'>) {
   const list = [...you.consumes.list];
   const changes: string[] = [];

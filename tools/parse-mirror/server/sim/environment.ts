@@ -93,11 +93,10 @@ export function withConsumablesFrom(env: SimEnvironment, others: { buffs: AuraUp
     const ids = Object.entries(WORLD_BUFFS)
       .filter(([, b]) => b.name === sb.name)
       .map(([id]) => Number(id));
-    // Seconds of buff per fight, rescaled to this fight's length.
+    // Seconds of buff per fight, rescaled to this fight's length: at its best uptime where it shows under two IDs.
     const seconds = others
-      .map((o) => ({ b: o.buffs.find((b) => ids.includes(b.id)), d: o.durationSec }))
-      .filter((x) => x.b && x.b.uptimePct > 0)
-      .map((x) => (x.b!.uptimePct / 100) * x.d);
+      .map((o) => (Math.max(0, ...o.buffs.filter((b) => ids.includes(b.id)).map((b) => b.uptimePct)) / 100) * o.durationSec)
+      .filter((s) => s > 0);
     if (seconds.length < half || out.detected.some((d) => d.startsWith(sb.name))) continue;
     const uptime = Math.min(100, (seconds.reduce((s, v) => s + v, 0) / seconds.length / durationSec) * 100);
     addStatBuff(out, WORLD_BUFFS[Number(idStr)], uptime, ' (group)');

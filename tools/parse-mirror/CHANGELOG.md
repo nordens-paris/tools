@@ -9,6 +9,56 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.10 (22 December 2026) · Windows package
+
+The newest WoWSims, and fixes from another review of the whole code.
+
+### WoWSims Forever 1.0.122 (from 1.0.101)
+
+- **Items:** hotfixes as of 22 December, four new items, and proc rates counted again from the logs for many weapons and
+  trinkets. 21 items now have the stats they take away (Sonya's Darkened Glaive, Grips of Fading Life).
+- **Bosses have a creature family.** About 40 items hit some families much harder: Prism of Duality does three times
+  its damage to Elves (Tracker Stillwind, Elder Minderel), Secare'alas' proc to Winged bosses (Umbrinoth, Ravus and Darlissa),
+  Rotcleaver to Plants (Nythus). The sims left that out, so those items came out too weak on those bosses.
+- **Creature types for five more bosses:** Council of Thorns, Ravus and Darlissa, Del'lynar Songwood, Umbrinoth and Sonya
+  Darkhallow.
+- **Arms** uses Slam in the execute phase too, and Cleave from 30 rage instead of 40.
+- **Scroll of Cat Familiar** is recognized and simmed when the log shows its buff. The log's list of buffs at the pull
+  leaves it out, so one read before the pull can be missed.
+- **SM/Ruin warlocks** keep their own rotation. WoWSims dropped it, and its replacement did less than half the damage with
+  those talents.
+
+### Fixed
+
+- **A rune is no longer lost behind a healthstone:** if you used both, the sim's rotation got the healthstone.
+- **Sims start again when you come back to a fight.** Leaving a fight while its sims ran stopped them, and coming back
+  showed "Simming…" forever.
+- **Your parses show again for players outside the EU.** WoW Forever's servers ("Normal", "PvP") have the same name in
+  every region, and once one player was found in a region, everyone else was only looked up there. The region is now
+  remembered per report.
+- **A page left open during an update no longer goes blank.** It reloads itself once to get the new version, and a page
+  that fails to load says so, with a button to reload.
+- **"Continue" on the front page** opens the tab and comparison you were on, not just the fight.
+- **Gear:** a top ring or trinket you wear in the other slot now counts as "same as yours".
+- **Tank potions have their own names** (Major Healing Potion instead of TBC's Super Healing Potion), and every rank of
+  healthstone is listed.
+- **GCD usage** no longer counts a global cooldown past the end of the fight.
+- **Single-target blessings** count as the greater ones when the findings list raid buffs you lacked.
+- **World buffs in the consumes scenario** use the best uptime when a buff shows under two IDs, as your own setup does.
+- **More sims than allowed could run at once** on a server that sims itself, when one finished just as another started.
+- **Peers from your own kill:** the raid's deaths no longer include a hunter's Feign Death.
+
+### Changed
+
+- Without a group to compare with, the findings also list missing enchants.
+- The Windows starter rebuilds the page when only server or data files it uses have changed.
+
+### Faster
+
+- Browsers keep the page's own files between visits, and the logo is 40% smaller.
+- Looking up parses asks Warcraft Logs less: a report from one region isn't searched in another.
+- Less repeated work in the idle gap comparison and in healer and tank fights.
+
 ## v0.9.9 (19 December 2026) · Windows package
 
 ### Fixed

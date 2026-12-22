@@ -290,7 +290,9 @@ function isbShareOfHits(events: WclEvent[], source: number): number | undefined 
     if (typeof e.amount !== 'number' || typeof e.unmitigatedAmount !== 'number' || e.unmitigatedAmount <= 0) continue;
     // Crits and normal hits have different ratios; compare each with its own kind.
     const kind = typeof e.hitType === 'number' ? e.hitType : 1;
-    ratios.set(kind, [...(ratios.get(kind) ?? []), e.amount / e.unmitigatedAmount]);
+    const seen = ratios.get(kind) ?? [];
+    seen.push(e.amount / e.unmitigatedAmount);
+    ratios.set(kind, seen);
   }
   let withIsb = 0;
   let total = 0;
@@ -482,11 +484,6 @@ function petsOf(
   return { pets: pets.sort((a, b) => b.damage - a.damage), outcomes };
 }
 
-/**
- * How much of the fight a pet spent attacking, 0..100: from its first hit to its last, less any
- * stretch of 8 s or more without a hit (dead, called back, or passive). The run in at the pull counts
- * as not attacking, as it does in WoWSims.
- */
 const SCROLL_MS = 30 * 60_000;
 // Totems are dropped before the pull.
 const TOTEM_LEAD_MS = 120_000;
@@ -584,6 +581,11 @@ async function petScrollsOn(client: WclClient, report: string, fights: WclFights
   });
 }
 
+/**
+ * How much of the fight a pet spent attacking, 0..100: from its first hit to its last, less any
+ * stretch of 8 s or more without a hit (dead, called back, or passive). The run in at the pull counts
+ * as not attacking, as it does in WoWSims.
+ */
 function petUptimePct(damageEvents: WclEvent[], start: number, end: number, pet: number): number | undefined {
   const hits = damageEvents
     .filter((e) => e.type === 'damage' && e.sourceID === pet)
@@ -736,7 +738,7 @@ export function activeTime(
   const merged: [number, number][] = [];
   for (const [a, b] of busy) {
     const last = merged.at(-1);
-    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    if (last && a <= last[1]) last[1] = Math.max(last[1], Math.min(b, durationSec));
     else merged.push([Math.max(0, a), Math.min(b, durationSec)]);
   }
   const busySec = merged.reduce((s, [a, b]) => s + Math.max(0, b - a), 0);

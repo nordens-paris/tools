@@ -413,7 +413,6 @@ function stack3Uptime(m: FightModel, id: number, target: number) {
   return total / (m.T1 - m.T0);
 }
 
-/** Each death: how it happened, whether there was time to save them, and what the healers did. */
 /** The analysed player's own death on the kill, as `{ died }` (the model already leaves out a hunter's Feign Death). */
 export function ownDeath(m: FightModel, id: number): { died?: OwnDeath } {
   const died = ownDeathOf(
@@ -426,6 +425,7 @@ export function ownDeath(m: FightModel, id: number): { died?: OwnDeath } {
   return died ? { died } : {};
 }
 
+/** Each death: how it happened, whether there was time to save them, and what the healers did. */
 export function healerDeaths(m: FightModel): HealerDeath[] {
   // Boss abilities on a timer: group hits within 1.5 s, check the spacing is regular.
   const hits = new Map<string, number[]>();
@@ -446,7 +446,7 @@ export function healerDeaths(m: FightModel): HealerDeath[] {
   };
 
   return m.deaths().map(({ id, t }) => {
-    const last = [...m.damage].reverse().find((e) => e.targetID === id && e.timestamp <= t + 50);
+    const last = m.damage.findLast((e) => e.targetID === id && e.timestamp <= t + 50);
     const before = m.hpAt(id, (last?.timestamp ?? t) - 1);
     const points = m.hpPoints(id, t - 8000, t);
     // Time from the first reading under 50% (after the last one at 50%+) to the death; 0 when

@@ -152,7 +152,7 @@ function openerFinding(you: TankMetrics, peers: TankMetrics[], spec: TankSpec): 
     v.parts.luck >= gap / 4 ? 'Luck favoured the peers: fewer of their first attacks were avoided, or more crit.' : '',
     v.parts.rotation >= gap / 4 ? 'Once fighting, the rest is the rotation and gear: compare global cooldowns and abilities with the peers.' : '',
   ].filter(Boolean);
-  const lead = leads.join(' ')
+  const lead = leads.join(' ');
   return {
     severity: v.verdict === 'luck' ? 'low' : 'medium',
     tab: 'Threat',
@@ -270,7 +270,7 @@ async function sameKillPeers(
   spec: TankSpec,
   tanks: number,
 ): Promise<TankAnalysis['peers']> {
-  const raid = { tanks, healers: model.healers.size, deaths: model.data.deaths.length, durationSec: model.durationSec };
+  const raid = { tanks, healers: model.healers.size, deaths: model.deaths().length, durationSec: model.durationSec };
   const out: TankAnalysis['peers'] = [];
   for (const id of model.tanks.filter((t) => t !== source && tankSpecFor(model.icon(t))?.label === spec.label)) {
     const d = await fetchTankFight(client, report, fightId, id, fights).catch(() => undefined);

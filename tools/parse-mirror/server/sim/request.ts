@@ -243,7 +243,6 @@ function castsSpell(node: unknown, spellId: number): boolean {
 }
 const atOrAfter = (sec: number) => ({ cmp: { op: 'OpGe', lhs: { currentTime: {} }, rhs: { const: { val: `${sec.toFixed(1)}s` } } } });
 
-/** The player's rotation: the APL file with the spec's switches and the player's timed cooldowns. Exported for tests. */
 /**
  * How a player's sim rotation fights adds, after the spec's edits: 'aoe' when something it can do counts the targets
  * (its AoE switch at three, a warlock's Hellfire), 'none' when nothing does, so it stays on the boss. Hidden actions
@@ -259,6 +258,7 @@ export function rotationAdds(spec: SpecConfig, player: SimPlayerSetup): 'aoe' | 
   return (used + JSON.stringify(variables)).includes('"numberTargets"') ? 'aoe' : 'none';
 }
 
+/** The player's rotation: the APL file with the spec's switches and the player's timed cooldowns. Exported for tests. */
 export function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
   const { aplFile, timing, skipSpells = [], gear } = player;
   const apl = structuredClone(
@@ -452,6 +452,7 @@ export function buildRequest(opts: {
           name: encounter.name,
           level: boss.level,
           mobType: boss.mobType as never,
+          ...(boss.creatureFamily ? { creatureFamily: boss.creatureFamily as never } : {}),
           stats,
           swingSpeed: opts.tank?.swingSpeed ?? 2,
           // Only tank sims have the boss swing at the player, and they fit it from the log (sim/tank.ts); the rest
@@ -464,8 +465,8 @@ export function buildRequest(opts: {
           canCrush: true,
           damageSpread: 0.5,
         },
-        // The adds the player hit, each in its own window. Like the boss but out of the fight until it spawns, and
-        // they don't attack. Tank sims keep the boss alone: they model the boss's melee.
+        // The adds the player hit, each in its own window. Like the boss (but for its family, which adds often don't
+        // share) but out of the fight until it spawns, and they don't attack. Tank sims keep the boss alone: they model the boss's melee.
         ...(opts.tank ? [] : (encounter.adds ?? [])).map((add) => ({
           id: TIMED_ADD_ID,
           name: add.name,

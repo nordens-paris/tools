@@ -37,6 +37,8 @@ export function Gear({ analysis }: { analysis: AnalysisResult }) {
           }
           const sorted = [...counts.values()].sort((a, b) => b.n - a.n);
           const popular = slot.endsWith(' 2') ? sorted[1] : sorted[0];
+          // A ring or trinket counts as the same in either of its two slots.
+          const worn = !!popular && analysis.you.gear.some((g) => PAIRED(g.slot) === PAIRED(slot) && g.id === popular.item.id);
           const missingEnchant = mine?.canEnchant && !mine.enchantId;
           return (
             <div key={slot} className="gear-row">
@@ -45,7 +47,7 @@ export function Gear({ analysis }: { analysis: AnalysisResult }) {
               <div>
                 {popular ? (
                   <div className="popular">
-                    <ItemCell item={popular.item} same={popular.item.id === mine?.id} />
+                    <ItemCell item={popular.item} same={worn} />
                     <span className="pill">
                       {popular.n}/{withGear.length}
                     </span>

@@ -868,6 +868,23 @@ test('a log with two raids looks parses up in both zones, the region found once'
   assert.deepEqual(asked, ['EU/3001', 'US/3001', 'US/3002']);
 });
 
+test('the same server name in another region: characters are still found, and a report only asks its own region', async () => {
+  const { parsesFor } = await import('../server/analysis/characters.ts');
+  const asked: string[] = [];
+  const home: Record<string, string> = { 'Anna Eu': 'EU', 'Bob Us': 'US', 'Cara Us': 'US' };
+  const client = {
+    parses: async (n: string, _s: string, region: string) => {
+      asked.push(`${n}/${region}`);
+      return home[n] === region ? [{ encounterID: 1 } as unknown as WclParse] : [];
+    },
+  } as unknown as WclReader;
+  const region = async (name: string, report: string) => (await parsesFor(client, name, 'SharedName', undefined, 'dps', report)).region;
+  assert.equal(await region('Anna Eu', 'EuReport'), 'EU');
+  assert.equal(await region('Bob Us', 'UsReport'), 'US');
+  assert.equal(await region('Cara Us', 'UsReport'), 'US');
+  assert.deepEqual(asked, ['Anna Eu/EU', 'Bob Us/EU', 'Bob Us/US', 'Cara Us/US']);
+});
+
 test("Power Overwhelming's stacks give haste at their average over the kill, melee players included", async () => {
   const { averageStacks } = await import('../server/wcl/forever.ts');
   const po = (timestamp: number, type: string, stack?: number) => ({ timestamp, type, targetID: 5, ability: { guid: 1293537 }, ...(stack ? { stack } : {}) });
@@ -989,6 +1006,22 @@ test("WoW Forever's new flasks: from a flask event elsewhere in the log, or from
   assert.equal(bossInfo(3345).zoneId, 16597);
   assert.equal(bossInfo(3491).zoneId, 16871);
   assert.equal(bossInfo(251084).zoneId, undefined);
+});
+
+test("the boss's creature type and family are ones the sim knows, and every raid boss with one type has it", async () => {
+  const { bossInfo, game, RAID_ZONES } = await import('../server/game.ts');
+  const types = readFileSync('server/sim/proto/wowsims.ts', 'utf8');
+  const known = (name: string) => [...types.match(new RegExp(`export type ${name} = ([^;]*);`))![1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const [mobTypes, families] = [known('MobType'), known('CreatureFamily')];
+  for (const b of Object.values(game.bosses)) {
+    assert.ok(mobTypes.includes(b.mobType!), `${b.name}: ${b.mobType}`);
+    if (b.creatureFamily) assert.ok(families.includes(b.creatureFamily), `${b.name}: ${b.creatureFamily}`);
+  }
+  assert.equal(bossInfo(3488).creatureFamily, 'CreatureFamilyWinged');
+  assert.equal(bossInfo(3349).creatureFamily, undefined);
+  const names = Object.values(game.bosses).map((b) => b.name);
+  const missing = Object.values(RAID_ZONES).flatMap((z) => z.bosses).filter((b) => !names.some((n) => n.startsWith(b)));
+  assert.deepEqual(missing, ['Time-Lost Battalion', 'Sylvestris Dusksong']);
 });
 
 test('a new flask from the Stamina alone: what the player would have without one', async () => {

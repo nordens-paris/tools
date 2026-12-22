@@ -177,8 +177,9 @@ export function createApp(options: AppOptions): express.Express {
   app.disable('x-powered-by');
   if (options.localOnly) app.use(localHostsOnly());
   app.use(securityHeaders());
-  // The tank upload is parsed first, with its own limit; the general parser then leaves it alone.
-  app.use('/api/tank/sims', express.json({ limit: TANK_UPLOAD_LIMIT }));
+  // The tank upload is parsed first, with its own limit; the general parser then leaves it alone. Not compressed: its
+  // Content-Length is what counts against maxUploadBytes.
+  app.use('/api/tank/sims', express.json({ limit: TANK_UPLOAD_LIMIT, inflate: false }));
   app.use(express.json({ limit: BODY_LIMIT }));
 
   app.get('/api/config', (_req, res) => {
@@ -401,6 +402,11 @@ export function createApp(options: AppOptions): express.Express {
       const br = brotli && req.acceptsEncodings('br') === 'br';
       res.set({ 'Content-Type': 'application/wasm', 'Content-Encoding': br ? 'br' : 'gzip', 'Cache-Control': 'public, max-age=86400', Vary: 'Accept-Encoding' });
       res.sendFile(path.join(dist, 'sim', br ? 'wowsim.wasm.br' : 'wowsim.wasm.gz'));
+    });
+    // Built files have their content's hash in the name, so browsers keep them for good. One from an older build is a
+    // 404, not the page: the open tab then knows to reload (web/src/main.tsx).
+    app.use('/assets', express.static(path.join(dist, 'assets'), { immutable: true, maxAge: '1y' }), (_req, res) => {
+      res.status(404).type('text').send('Not found.');
     });
     app.use(express.static(dist));
     app.get(/^(?!\/api).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));

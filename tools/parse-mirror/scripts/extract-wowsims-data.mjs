@@ -188,7 +188,8 @@ copy('ui/specs/warrior/protection/apls/default.apl.json', 'warrior-protection.ap
 const aplFromBuild = (from, to) =>
   wanted(to) && fs.writeFileSync(path.join(out, to), JSON.stringify(JSON.parse(fs.readFileSync(path.join(src, from), 'utf8')).player.rotation, null, 2) + '\n');
 aplFromBuild('ui/specs/warlock/dps/builds/aff_wrack.build.json', 'warlock-aff-wrack.apl.json');
-aplFromBuild('ui/specs/warlock/dps/builds/sm_ruin.build.json', 'warlock-sm-ruin.apl.json');
+// WoWSims dropped its SM/Ruin build in 1.0.119, but players still run the talents: its last rotation (1.0.101) is ours.
+if (wanted('warlock-sm-ruin.apl.json')) fs.copyFileSync('data/rotations/warlock-sm-ruin.apl.json', path.join(out, 'warlock-sm-ruin.apl.json'));
 aplFromBuild('ui/specs/warlock/dps/builds/demo_fire_brand.build.json', 'warlock-demo-fire-brand.apl.json');
 aplFromBuild('ui/specs/warlock/dps/builds/demo_shadow_brand.build.json', 'warlock-demo-shadow-brand.apl.json');
 aplFromBuild('ui/specs/warlock/dps/builds/destro.build.json', 'warlock-destro.apl.json');
