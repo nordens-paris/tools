@@ -20,6 +20,12 @@ test('gear from combatant info: names, icons and the average item level, as coll
   assert.deepEqual(gearOf(undefined), { gear: [], avgItemLevel: 0 });
 });
 
+test('time on the global cooldown stops at the end of the fight', () => {
+  // Bloodthirst at 8.0 s and Whirlwind at 9.0 s of a 10 s fight: busy from 8.0 to 10.0, not to 10.5.
+  const { activePct } = activeTime([cast(8_000, 'Bloodthirst', 23894), cast(9_000, 'Whirlwind', 1680)], [], spec, 1, 0, 10);
+  assert.equal(Math.round(activePct * 10) / 10, 20);
+});
+
 test('casts are counted by name; abilities missing from the casts come from the damage table, but not totems', () => {
   const events = [cast(0, 'Bloodthirst', 23894), cast(6_000, 'Bloodthirst', 23894), cast(7_000, 'Whirlwind', 1680), cast(8_000, 'Bloodthirst', 23894, 'cast', 2)];
   const damage = [

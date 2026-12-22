@@ -7,6 +7,8 @@ export interface BossInfo {
   armor: number;
   /** WoWSims MobType; matters for gear and talents that only work on some creature types. */
   mobType: string;
+  /** WoWSims CreatureFamily, for the items that hit one harder (Prism of Duality on Elves, Secare'alas on Winged). */
+  creatureFamily?: string;
   /** The game zone (AreaTable ID in the sim's db.json) the fight is in; see ENCOUNTER_ZONES. */
   zoneId?: number;
 }
@@ -31,6 +33,8 @@ export interface GameProfile {
 // sim's default 3731 armor. Add each raid boss here by encounter ID once
 // Warcraft Logs lists it (scripts/dev/raid-encounters.ts prints them), with its mob type: the sim's bonuses against
 // undead, demons and other types (Mark of the Champion, Seal of the Dawn) only count when the target's type is set.
+// Its creature family too, for the items that only work on some (40 of them, Prism of Duality and Rotcleaver among them):
+// WoWSims counted those items' damage per boss in the logs, github.com/wowsims/forever/issues/1722.
 const FOREVER: GameProfile = {
   id: 'forever',
   name: 'WoW Forever',
@@ -43,22 +47,29 @@ const FOREVER: GameProfile = {
     251084: { name: 'Onyxia', mobType: 'MobTypeDragonkin' },
     // Hyjal Summit (3002) and Barrow Deeps (3003): each boss NPC's type from its Wowhead Forever tooltip
     // (nether.wowhead.com/forever/tooltip/npc/<id>, 12 December 2026). Left out, so of no type: Time-Lost Battalion
-    // (3339: a Giant, a Humanoid and a Dragonkin), Sylvestris and Stormwraith (3340: a Humanoid and a Beast) and the
-    // Council of Thorns (3347), whose members the logs don't mark as bosses.
+    // (3339: a Giant, a Humanoid and a Dragonkin) and Sylvestris and Stormwraith (3340: a Humanoid and a Beast). The
+    // types of 3347, 3485, 3487, 3488 and 3490 and the families are from WoWSims' issue 1722 (22 December 2026). No
+    // family where it changes with the boss's form (the Wild King) or no item shows one.
     3337: { name: 'Bandalar, Summit Guardian', mobType: 'MobTypeHumanoid' },
-    3338: { name: 'Old Gloomlurker', mobType: 'MobTypeElemental' },
-    3341: { name: 'Priestess of the Eclipse', mobType: 'MobTypeHumanoid' },
-    3342: { name: "The Restoration of Ala'ro", mobType: 'MobTypeHumanoid' },
-    3343: { name: 'Tracker Stillwind', mobType: 'MobTypeHumanoid' },
-    3344: { name: 'Ancient of Decay', mobType: 'MobTypeElemental' },
-    3345: { name: 'Gharalis the Abyssal', mobType: 'MobTypeUndead' },
+    3338: { name: 'Old Gloomlurker', mobType: 'MobTypeElemental', creatureFamily: 'CreatureFamilyPlant' },
+    3341: { name: 'Anara Chillwind', mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
+    3342: { name: 'Elder Minderel', mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
+    3343: { name: 'Tracker Stillwind', mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
+    3344: { name: 'Ancient of Decay', mobType: 'MobTypeElemental', creatureFamily: 'CreatureFamilyPlant' },
+    3345: { name: 'Gharalis the Abyssal', mobType: 'MobTypeUndead', creatureFamily: 'CreatureFamilyDinosaur' },
     3346: { name: 'Kathris the Haunted', mobType: 'MobTypeUndead' },
-    3348: { name: 'Nythus the Dreambound', mobType: 'MobTypeDragonkin' },
+    // Mave, Starsong and Sendariel are Elves all fight; Baelin only in caster form.
+    3347: { name: 'Council of Thorns', mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
+    3348: { name: 'Nythus the Dreambound', mobType: 'MobTypeDragonkin', creatureFamily: 'CreatureFamilyPlant' },
     3349: { name: 'The Wild King', mobType: 'MobTypeHumanoid' },
-    3483: { name: 'Well of Sorrow', mobType: 'MobTypeElemental' },
-    3484: { name: 'Amethrax', mobType: 'MobTypeGiant' },
-    3486: { name: 'Elder Tangleclaw', mobType: 'MobTypeHumanoid' },
+    3483: { name: 'Well of Sorrow', mobType: 'MobTypeElemental', creatureFamily: 'CreatureFamilyAquatic' },
+    3484: { name: 'Amethrax', mobType: 'MobTypeGiant', creatureFamily: 'CreatureFamilyEarthElemental' },
+    3485: { name: 'Ravus and Darlissa', mobType: 'MobTypeDemon', creatureFamily: 'CreatureFamilyWinged' },
+    3486: { name: 'Elder Tangleclaw', mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyFurbolg' },
+    3487: { name: "Del'lynar Songwood", mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
+    3488: { name: 'Umbrinoth', mobType: 'MobTypeDemon', creatureFamily: 'CreatureFamilyWinged' },
     3489: { name: 'Khalith the Dreadspinner', mobType: 'MobTypeBeast' },
+    3490: { name: 'Sonya Darkhallow', mobType: 'MobTypeHumanoid' },
     3491: { name: 'Chillhowl', mobType: 'MobTypeBeast' },
   },
 };
@@ -91,7 +102,7 @@ export const RAID_ZONES: Record<number, { name: string; size: number; bosses: st
   3003: {
     name: 'Barrow Deeps',
     size: 10,
-    bosses: ['Chillhowl', 'Khalith the Dreadspinner', 'Amethrax', 'Ravus and Darlissa', 'Elder Tangleclaw', 'Well of Sorrow', "Del'lynar Songwood", 'Sonya Darkhallow'],
+    bosses: ['Chillhowl', 'Khalith the Dreadspinner', 'Amethrax', 'Ravus and Darlissa', 'Elder Tangleclaw', 'Well of Sorrow', "Del'lynar Songwood", 'Sonya Darkhallow', 'Umbrinoth'],
   },
 };
 
@@ -106,7 +117,7 @@ const ENCOUNTER_ZONES: { from: number; to: number; zoneId: number }[] = [
   { from: 3483, to: 3491, zoneId: 16871 }, // The Barrow Deeps
 ];
 
-/** Level, armor, creature type and zone of a boss, for the sim. */
+/** Level, armor, creature type, family and zone of a boss, for the sim. */
 export const bossInfo = (encounterId: number): BossInfo => ({
   ...game.raidBoss,
   ...game.bosses[encounterId],

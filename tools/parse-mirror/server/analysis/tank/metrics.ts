@@ -52,11 +52,26 @@ const BASE_DEFENSE = 300;
 /** A level 63 boss crits a level 60 tank 5.6% of the time before defense. */
 const BOSS_CRIT = 5.6;
 
+/** Healing potions all cast "Healing Potion": which one, by the cast's spell ID (data/wowsims/consumables.json). */
+const HEALING_POTIONS: Record<number, string> = {
+  439: 'Minor Healing Potion',
+  440: 'Lesser Healing Potion',
+  441: 'Healing Potion',
+  2024: 'Greater Healing Potion',
+  4042: 'Superior Healing Potion',
+  17534: 'Major Healing Potion',
+};
+
 /** Potions and healthstones, by their cast name in the log, with the name to show. */
 const CONSUMABLE_COOLDOWNS: Record<string, string> = {
   Healthstone: 'Healthstone',
+  'Minor Healthstone': 'Minor Healthstone',
+  'Lesser Healthstone': 'Lesser Healthstone',
+  'Greater Healthstone': 'Greater Healthstone',
+  'Major Healthstone': 'Major Healthstone',
   'Master Healthstone': 'Master Healthstone',
-  'Healing Potion': 'Super Healing Potion',
+  'Healing Potion': 'Healing Potion',
+  'Restored Healing Potion': 'Restored Healing Potion',
   'Super Healing Potion': 'Super Healing Potion',
   'Major Healing Potion': 'Major Healing Potion',
   Ironshield: 'Ironshield Potion',
@@ -250,7 +265,7 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
   const at = (e: LogEvent) => Math.round((e.timestamp - T0) / 1000);
   const cooldowns = casts
     .filter((e) => spec.cooldowns.includes(e.ability!.name) || CONSUMABLE_COOLDOWNS[e.ability!.name])
-    .map((e) => ({ name: CONSUMABLE_COOLDOWNS[e.ability!.name] ?? e.ability!.name, icon: e.ability!.abilityIcon, atSec: at(e), hpPct: model.hpAt(id, e.timestamp - 1) / 100 }));
+    .map((e) => ({ name: HEALING_POTIONS[e.ability!.guid] ?? CONSUMABLE_COOLDOWNS[e.ability!.name] ?? e.ability!.name, icon: e.ability!.abilityIcon, atSec: at(e), hpPct: model.hpAt(id, e.timestamp - 1) / 100 }));
   const threatDrops = casts
     .filter((e) => spec.threatDrops.includes(e.ability!.name) && (e.targetID === undefined || e.targetID === id || e.targetID === -1))
     .map((e) => ({ name: e.ability!.name, atSec: at(e) }));

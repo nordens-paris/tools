@@ -139,13 +139,13 @@ function percentile(v: number, q: number[]) {
   return (i + (v - q[i]) / (q[i + 1] - q[i])) * step;
 }
 
+/** Whether the pool fits the game: off for the TBC pool (see HealerScoreRef.game). */
+export const scoreReady = (ref: HealerScoreRef) => ref.game !== 'tbc';
+
 /**
  * The score for one kill, or undefined if the spec isn't in the pool or too little was measured.
  * `encounterId`: the boss, for its correction (a boss the pool doesn't have gets none).
  */
-/** Whether the pool fits the game: off for the TBC pool (see HealerScoreRef.game). */
-export const scoreReady = (ref: HealerScoreRef) => ref.game !== 'tbc';
-
 export function healerScore(s: HealerScoreInputs, ref: HealerScoreRef, encounterId?: number): HealerScore | undefined {
   if (!scoreReady(ref)) return undefined;
   const spec = ref.specs[s.spec];

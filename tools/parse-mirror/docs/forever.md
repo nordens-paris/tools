@@ -254,9 +254,10 @@ the times in its target inputs, so a sim can fight a log's adds; see [Adds](#add
   level 63 boss (17 % spell miss, no 1 % floor in Forever), and Precision gives 2 % per rank to all schools. Tried on
   dungeon logs: Frostbolt hit the sim within 1 DPS on a Drakkisath pull; Arcane with Fire fill was at 78 %.
 - **Warlock (Affliction, Demonology, Destruction):** one shared module (`specs/warlock.ts`). The rotations are
-  only in the sim's five saved builds (`ui/specs/warlock/dps/builds/*.build.json`, `player.rotation`, extracted with
+  only in the sim's saved builds (`ui/specs/warlock/dps/builds/*.build.json`, `player.rotation`, extracted with
   `aplFromBuild` to `warlock-*.apl.json`). The sim's UI picks a build from its `simpleRotation`; `warlockAplFile`
-  picks from the deepest tree, the Wrack talent and Searing Pain vs Shadow Bolt. `demonsOf` takes the demon from
+  picks from the deepest tree, the Wrack talent and Searing Pain vs Shadow Bolt. WoWSims dropped its SM/Ruin build in
+  1.0.119, so that rotation is our copy of its last version (`data/rotations/warlock-sm-ruin.apl.json`). `demonsOf` takes the demon from
   the pet damage (an Imp without damage is in phase shift) and the sacrificed demon from `demonicSacrificeOf`
   (a `fightExtras` hook, run after the rest of `collectPlayerFight`). Demonic Sacrifice's buff (18789 Burning Shadow,
   +15 % shadow, the Imp's; 18791 Touch of Fire, +15 % fire, the Succubus's; 18790 and 18792 give health and mana) is
@@ -452,8 +453,10 @@ fights the adds you engaged, not the ones you ignored: not hitting adds at all s
   no creature type, and Wowhead's NPC pages draw it with JavaScript; its tooltip JSON has it:
   `https://nether.wowhead.com/forever/tooltip/npc/<NPC ID>` ("Humanoid (Elite)"). The boss NPC IDs are the `guid` of
   the report's enemies of type Boss. Every Hyjal and Barrow Deeps boss is in `server/game.ts` this way (12 December
-  2026); a boss of mixed types (Time-Lost Battalion, Sylvestris and Stormwraith) and the Council of Thorns, whose
-  members the logs don't mark as bosses, stay without one.
+  2026, the rest from WoWSims' [issue 1722](https://github.com/wowsims/forever/issues/1722)); a boss of mixed types
+  (Time-Lost Battalion, Sylvestris and Stormwraith) stays without one. The same issue has each boss's creature family
+  (`creatureFamily`), counted from items that hit only some families harder: Prism of Duality does three times its damage
+  to Elves, Secare'alas' proc to Winged, Rotcleaver to Plants. The adds in a sim get the boss's type but not its family.
 - **Rankings:** `auto` takes the top 10 when a boss has rankings, else other logs of it, else your own sim. A
   failed lookup (a rate limit) says so in the note instead of "no rankings yet".
 - **Parses:** a fresh kill is listed in a character's rankings before Warcraft Logs works out its percentile: 0 %
@@ -464,7 +467,8 @@ fights the adds you engaged, not the ones you ignored: not hitting adds at all s
 ## Known gaps
 
 - A boss nobody has killed yet has no rankings, so `auto` lands on `reference` or `baseline` for it.
-- Time-Lost Battalion, Sylvestris and Stormwraith and the Council of Thorns have no creature type (see
+- Time-Lost Battalion and Sylvestris and Stormwraith have no creature type or family, and the Wild King, whose family
+  changes with his form, has no family (see
   [The raids](#the-raids)).
 - Hunters do 79–89 % of their sim: the turret loses no Auto Shots to moving.
 - WoWSims' mages regain much less mana while casting than the log shows, so a mage's sim can run dry first.

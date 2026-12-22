@@ -92,7 +92,7 @@ const mageBase = {
     { name: 'Arcane Fire', talents: '050205203100311531-525000012001-003' },
     { name: 'FFB', talents: '-5550000123011303-2035010311013002' },
     { name: 'Fire', talents: '0502052001001-55500001230133031-003' },
-    { name: 'Frost Incin', talents: '203205-5-053500011121331251' },
+    { name: 'Frost Incin', talents: '203205-3-053500031121331251' },
     { name: 'Frost Med', talents: '2032250100003--053500001121331251' },
   ],
 } satisfies Partial<SpecConfig>;

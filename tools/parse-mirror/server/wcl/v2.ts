@@ -179,7 +179,7 @@ export class WclV2 {
   private inflight = new Map<string, Promise<unknown>>();
   private limiter = new Limiter(MAX_CONCURRENT);
   /** Per region: server name (lower case) -> slug. */
-  private slugs = new Map<string, Promise<Map<string, string>>>();
+  private slugs = new Map<string, { at: number; list: Promise<Map<string, string>> }>();
 
   constructor(opts: WclV2Options = {}) {
     this.host = opts.host || process.env.WCL_V2_HOST || 'classic.warcraftlogs.com';
@@ -392,7 +392,9 @@ export class WclV2 {
   /** A region's server slugs by name (lower case), from Warcraft Logs' server list. */
   private regionSlugs(region: string) {
     const key = region.toUpperCase();
-    if (!this.slugs.has(key)) {
+    const kept = this.slugs.get(key);
+    // Asked again now and then: `cached` knows how long the list itself holds.
+    if (!kept || Date.now() - kept.at > EMPTY_TTL_MS) {
       const list = this.cached<[string, string][]>(`servers/${key}`, (l) => (l.length ? SERVERS_TTL_MS : EMPTY_TTL_MS), async () => {
         const regions = (await this.query<{ worldData: { regions: { id: number; slug: string }[] } }>('{ worldData { regions { id slug } } }')).worldData.regions;
         const id = regions.find((r) => r.slug.toUpperCase() === key)?.id;
@@ -411,9 +413,9 @@ export class WclV2 {
       }).then((pairs) => new Map(pairs));
       // A failed lookup is tried again next time; the guess below is used meanwhile.
       list.catch(() => this.slugs.delete(key));
-      this.slugs.set(key, list);
+      this.slugs.set(key, { at: Date.now(), list });
     }
-    return this.slugs.get(key)!;
+    return this.slugs.get(key)!.list;
   }
 
   private regions = new Map<string, Promise<string | undefined>>();
@@ -468,9 +470,13 @@ export class WclV2 {
   async characterId(name: string, serverSlug: string, region: string, report?: string): Promise<number | undefined> {
     if (report) {
       const lower = name.toLowerCase();
-      const ranked = await this.rankedCharacters(report).catch(() => [] as [number, string, string, string][]);
-      const hit = ranked.find(([, n, s, r]) => n === lower && s === serverSlug && r === region.toUpperCase());
+      const wanted = region.toUpperCase();
+      const ranked = await this.rankedCharacters(report).catch(() => undefined);
+      const hit = ranked?.find(([, n, s, r]) => n === lower && s === serverSlug && r === wanted);
       if (hit) return hit[0];
+      // A report is from one region: asking for the character by name in another one is a wasted request.
+      const elsewhere = ranked?.length ? ranked.every(([, , , r]) => r && r !== wanted) : ranked && ((await this.reportRegion(report))?.toUpperCase() ?? wanted) !== wanted;
+      if (elsewhere) return undefined;
     }
     const data = await this.query<{ characterData: { character: { id: number } | null } }>(
       'query ($name: String!, $serverSlug: String!, $serverRegion: String!) { characterData { character(name: $name, serverSlug: $serverSlug, serverRegion: $serverRegion) { id } } }',

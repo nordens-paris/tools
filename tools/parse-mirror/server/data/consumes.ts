@@ -50,6 +50,7 @@ export const FLASK_BUFF_IDS = [...BY_SPELL].filter(([, c]) => categoryOf(c) === 
 const BY_WELL_FED = new Map<number, Consumable>();
 for (const c of consumables) if (c.wf && c.wf[1] > (BY_WELL_FED.get(c.wf[0])?.wf?.[1] ?? -Infinity)) BY_WELL_FED.set(c.wf[0], c);
 // Weapon temporary enchant effect ID -> stone, oil, firestone or poison.
+const BY_ID = new Map(consumables.map((c) => [c.id, c]));
 const BY_TEMP_ENCHANT = new Map<number, Consumable>();
 for (const c of consumables) if (c.temp && !BY_TEMP_ENCHANT.has(c.temp)) BY_TEMP_ENCHANT.set(c.temp, c);
 
@@ -99,6 +100,8 @@ export interface DetectedConsumes {
   conjuredIds?: number[];
 }
 
+const isHealthstone = (id: number) => /Healthstone/.test(consumableById(id)?.name ?? '');
+
 export function detectConsumes(input: ConsumeInput): DetectedConsumes {
   const out: DetectedConsumes = { list: [], flags: {} };
   const seen = new Set<string>();
@@ -115,7 +118,8 @@ export function detectConsumes(input: ConsumeInput): DetectedConsumes {
     add(category, c.name, icon, { simId: c.id });
     if (c.prof === ENGINEERING) out.flags.engineering = true;
     if (c.type === T.Conjured) {
-      out.conjuredId ??= c.id;
+      // The one the rotation uses (WoWSims' runes ask which was picked): a healthstone only when it's the only one.
+      if (!out.conjuredId || (isHealthstone(out.conjuredId) && !isHealthstone(c.id))) out.conjuredId = c.id;
       out.conjuredIds = [...new Set([...(out.conjuredIds ?? []), c.id])];
     }
     return true;
@@ -162,7 +166,7 @@ function poisonsFromDamage(damage: string[], has: { mh: boolean; oh: boolean }) 
 }
 
 /** The WoWSims consumable for an item ID (types, potion classes, groups). */
-export const consumableById = (id: number) => consumables.find((c) => c.id === id);
+export const consumableById = (id: number) => BY_ID.get(id);
 
 /** Whether a temporary enchant is a weapon imbue (firestone, poison), not a stone or oil: a field of its own. */
 export const isWeaponImbue = (id: number) => consumableById(id)?.type === T.WeaponImbue;

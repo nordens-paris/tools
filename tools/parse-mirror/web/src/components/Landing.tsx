@@ -4,7 +4,7 @@ import { parseLogUrl } from '../api.ts';
 import { APP_NAME, EXAMPLES, GUILD_NAME, HEALERS, SUPPORTED, TANKS, specIcon } from '../brand.ts';
 import { specLabel } from '../format.ts';
 import { game } from '../game.ts';
-import { lastOpened, parseRoute } from '../route.ts';
+import { lastOpened, parseRoute, type Route } from '../route.ts';
 import { LogSearch } from './LogSearch.tsx';
 
 const FEATURES = [
@@ -20,21 +20,16 @@ interface Props {
   onAnalyze: (r: string, f: number, s: number) => void;
   onRaid: (r: string, s: number) => void;
   onGuild: (r: string) => void;
-  onProgress: (r: string, s: number) => void;
+  /** Opens a page as it was, with its tab and comparison. */
+  onOpen: (route: Route) => void;
   loading: boolean;
 }
 
-export function Landing({ onAnalyze, onRaid, onGuild, onProgress, loading }: Props) {
+export function Landing({ onAnalyze, onRaid, onGuild, onOpen, loading }: Props) {
   const [key, setKey] = useState(0);
   const [initialUrl, setInitialUrl] = useState('');
   const last = lastOpened();
-  const openLast = () => {
-    const r = parseRoute(new URL(last!.url, window.location.origin).search);
-    if (r.view === 'analysis') onAnalyze(r.report, r.fight, r.source);
-    else if (r.view === 'raid') onRaid(r.report, r.source);
-    else if (r.view === 'progress') onProgress(r.report, r.source);
-    else if (r.view === 'guild') onGuild(r.report);
-  };
+  const openLast = () => onOpen(parseRoute(new URL(last!.url, window.location.origin).search));
 
   const runExample = ({ url }: (typeof EXAMPLES)[number]) => {
     const p = parseLogUrl(url);

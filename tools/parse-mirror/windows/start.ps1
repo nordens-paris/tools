@@ -111,7 +111,7 @@ if (-not (Test-Path $lock) -or (Get-Item 'package-lock.json').LastWriteTime -gt 
 
 # 5. The web page: built the first time and after an update.
 $built = 'dist\index.html'
-$newest = Get-ChildItem 'web', 'shared' -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$newest = Get-ChildItem 'web', 'shared', 'server', 'data' -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not (Test-Path $built) -or $newest.LastWriteTime -gt (Get-Item $built).LastWriteTime) {
   Say ''
   Say 'Building the page...' 'Yellow'

@@ -53,7 +53,7 @@ export async function analyzeHealer(
   log(`Finding ${spec.label}s in well-run raids like yours`);
   let group = await findHealerPeers(
     client,
-    { encounterId: model.data.fight.boss, spec, tankShareIcon: you.tankShareIcon, healers: model.healers.size, dtpsPerHealer: model.raidDtps / model.healers.size, report },
+    { encounterId: model.data.fight.boss, spec, tankShareIcon: you.tankShareIcon, healers: model.healers.size, dtpsPerHealer: model.raidDtps / Math.max(1, model.healers.size), report },
     log,
   );
   log(`Collecting ${group.peers.length} peers`);
@@ -115,7 +115,7 @@ export async function analyzeHealer(
 
 /** The other healers of a spec in your own kill, as peers. */
 function sameKillPeers(model: FightModel, source: number, icon: string): PeerMetrics[] {
-  const raid = { healers: model.healers.size, dtpsPerHealer: model.raidDtps / Math.max(1, model.healers.size), deaths: model.data.deaths.length, durationSec: model.durationSec };
+  const raid = { healers: model.healers.size, dtpsPerHealer: model.raidDtps / Math.max(1, model.healers.size), deaths: model.deaths().length, durationSec: model.durationSec };
   return [...model.healers]
     .filter(([id, s]) => id !== source && s.icon === icon)
     .map(([id]) => {

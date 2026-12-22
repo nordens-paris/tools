@@ -135,16 +135,64 @@
     {
       "action": {
         "condition": {
-          "cmp": {
-            "op": "OpLt",
-            "lhs": {
-              "currentManaPercent": {}
-            },
-            "rhs": {
-              "const": {
-                "val": "70%"
+          "and": {
+            "vals": [
+              {
+                "selectedConjured": {
+                  "conjuredId": {
+                    "itemId": 20520
+                  }
+                }
+              },
+              {
+                "cmp": {
+                  "op": "OpLt",
+                  "lhs": {
+                    "currentManaPercent": {}
+                  },
+                  "rhs": {
+                    "const": {
+                      "val": "70%"
+                    }
+                  }
+                }
               }
-            }
+            ]
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "itemId": 20520
+          }
+        }
+      }
+    },
+    {
+      "action": {
+        "condition": {
+          "and": {
+            "vals": [
+              {
+                "selectedConjured": {
+                  "conjuredId": {
+                    "itemId": 12662
+                  }
+                }
+              },
+              {
+                "cmp": {
+                  "op": "OpLt",
+                  "lhs": {
+                    "currentManaPercent": {}
+                  },
+                  "rhs": {
+                    "const": {
+                      "val": "70%"
+                    }
+                  }
+                }
+              }
+            ]
           }
         },
         "castSpell": {

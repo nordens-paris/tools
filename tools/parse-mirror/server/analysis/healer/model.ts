@@ -136,7 +136,11 @@ export class FightModel {
       let s = this.hp.get(who);
       if (!s) this.hp.set(who, (s = new Series()));
       const max = e.maxHitPoints && e.maxHitPoints > 100 ? e.maxHitPoints : undefined;
-      if (max) this.loggedMax.set(who, [...(this.loggedMax.get(who) ?? []), { e, max }]);
+      if (max) {
+        const logged = this.loggedMax.get(who);
+        if (logged) logged.push({ e, max });
+        else this.loggedMax.set(who, [{ e, max }]);
+      }
       s.push(e.timestamp, max ? (e.hitPoints / max) * 100 : e.hitPoints);
     }
     for (const e of data.deaths) {
@@ -242,8 +246,8 @@ export class FightModel {
   /**
    * Max HP: as the log states it (WoW Forever, the median over the fight), else from big hits and the HP percent they
    * took off, else from stamina: the class's base health plus 10 per stamina point (1 each for the first 20).
+   * `skip`: hits to leave out (a tank's hits under a big temporary buff); not cached.
    */
-  /** `skip`: hits to leave out (a tank's hits under a big temporary buff); not cached. */
   maxHp(id: number, skip?: (e: LogEvent) => boolean) {
     let m = skip ? undefined : this.maxHpCache.get(id);
     if (m) return m;

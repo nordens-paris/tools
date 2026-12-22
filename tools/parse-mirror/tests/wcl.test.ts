@@ -86,6 +86,18 @@ test('a flask and an elixir are found by their buff IDs whatever the log calls t
   }
 });
 
+test('a rune is the conjured item the rotation uses, even when a healthstone came first', () => {
+  const cast = (id: number) => ({ id, name: '' });
+  assert.equal(detectConsumes({ buffs: [], casts: [cast(11732), cast(27869)] }).conjuredId, 20520);
+  assert.equal(detectConsumes({ buffs: [], casts: [cast(27869), cast(11732)] }).conjuredId, 20520);
+  assert.equal(detectConsumes({ buffs: [], casts: [cast(11732)] }).conjuredId, 9421);
+});
+
+test('a Scroll of Cat Familiar is found by its buff', () => {
+  const [c] = detectConsumes({ buffs: [{ id: 1302303, name: 'Cat Familiar' }], casts: [] }).list;
+  assert.deepEqual([c.category, c.simId, c.simulated], ['Scroll', 277493, true]);
+});
+
 test('both conjured items are kept', () => {
   const found = detectConsumes({ buffs: [], casts: [{ id: 16666, name: 'Demonic Rune' }, { id: 27869, name: 'Dark Rune' }] });
   assert.deepEqual(found.conjuredIds, [12662, 20520]);

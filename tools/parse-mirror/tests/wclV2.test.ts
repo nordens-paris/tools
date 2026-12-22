@@ -319,6 +319,23 @@ test('parses: WoW Forever characters are found by ID from a report they were ran
   assert.equal(fake.calls.filter((c) => c.query?.includes('zoneRankings')).length, 1);
 });
 
+test('parses: a report whose characters are all from one region is not searched by name in another', async () => {
+  const fake = fakeWcl((query) => {
+    if (query.includes('regions {')) return json(200, { data: { worldData: { regions: [{ id: 6, slug: 'EU' }] } } });
+    if (query.includes('servers(')) return json(200, { data: { worldData: { region: { servers: { has_more_pages: false, data: [] } } } } });
+    if (query.includes('rankedCharacters')) {
+      return json(200, { data: { reportData: { report: { rankedCharacters: [{ id: 9, name: 'Someone Else', server: { slug: 'pvp', region: { slug: 'US' } } }] } } } });
+    }
+    if (query.includes('character(name:')) return json(200, { data: { characterData: { character: null } } });
+    throw new Error(`unexpected query ${query}`);
+  });
+  const lookups = () => fake.calls.filter((c) => c.query?.includes('character(name:')).length;
+  assert.deepEqual(await client().parses('Region Test', 'PvP', 'EU', undefined, 'dps', 'RegionTestReport'), []);
+  assert.equal(lookups(), 0);
+  assert.deepEqual(await client().parses('Region Test', 'PvP', 'US', undefined, 'dps', 'RegionTestReport'), []);
+  assert.equal(lookups(), 1);
+});
+
 test('guild reports come back in the v1 reports/guild shape', async () => {
   const fake = fakeWcl(() =>
     json(200, {
