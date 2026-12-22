@@ -17,6 +17,7 @@ import zlib from 'node:zlib';
 import { game } from '../game.ts';
 import { Limiter, allPages, fetchJson, reportOfEndpoint, sleep, slimEvent } from './fetchCore.ts';
 import { dropDungeonRuns, normalizeCombatantInfo } from './forever.ts';
+import { shippedAnswer } from './shippedLogs.ts';
 import type {
   WclCombatantInfo,
   WclEvent,
@@ -113,7 +114,10 @@ function forget(base: string) {
   memoryBytes -= old.size;
 }
 
-/** A cached response: from memory, else from disk, gzipped (event data shrinks about 10x) or plain JSON from older caches. */
+/**
+ * A cached response: from memory, else from disk, gzipped (event data shrinks about 10x) or plain JSON from older caches,
+ * else from the guild's logs that came with this version (shippedLogs.ts).
+ */
 export async function readCache<T>(base: string): Promise<{ data: T; mtimeMs: number } | undefined> {
   const kept = memory.get(base);
   if (kept) {
@@ -132,6 +136,11 @@ export async function readCache<T>(base: string): Promise<{ data: T; mtimeMs: nu
     } catch {
       // Not there (or broken): try the next format.
     }
+  }
+  const shipped = await shippedAnswer(path.basename(base));
+  if (shipped) {
+    remember(base, shipped.data, shipped.savedAt, shipped.size);
+    return { data: shipped.data as T, mtimeMs: shipped.savedAt };
   }
   return undefined;
 }
@@ -204,6 +213,8 @@ function forgetOldKeys() {
 
 export class WclClient {
   private keyId: string;
+  /** Told the cache path of every report answer asked for (scripts/prefetch-guild-logs.ts collects them). */
+  onReportData?: (base: string) => void;
 
   constructor(
     private apiKey: string,
@@ -271,6 +282,7 @@ export class WclClient {
     const query = new URLSearchParams(Object.entries(all).map(([k, v]) => [k, String(v)]));
     const cacheKey = `${this.host}/v1/${endpoint}?${query}${slim ? `#${slim.key}` : ''}`;
     const base = cachePath(cacheKey);
+    if (endpoint.startsWith('report/')) this.onReportData?.(base);
 
     const cached = await readCache<T>(base);
     if (cached) {

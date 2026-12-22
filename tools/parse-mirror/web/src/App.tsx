@@ -1,10 +1,11 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 
-import type { AnalysisResult, GuildSummary, HealerAnalysis, HealerTab, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankTab } from '../../shared/types.ts';
-import { ApiError, analyze, getGuild, getProgress, runSim } from './api.ts';
+import type { AnalysisResult, CharacterRaids, GuildSummary, HealerAnalysis, HealerTab, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankTab } from '../../shared/types.ts';
+import { ApiError, analyze, getCharacterRaids, getGuild, getProgress, runSim } from './api.ts';
 import { raidSummary, roleAnalysisHere } from './roles.ts';
 import { KEY_CHANGED, openKeyForm } from './apiKey.ts';
 import { runBrowserSims } from './browserSims.ts';
+import { rememberCharacter } from './characters.ts';
 import { game } from './game.ts';
 import { version } from '../../package.json';
 import { version as simVersion } from '../../data/wowsims/version.json';
@@ -12,6 +13,7 @@ import { APP_NAME, GUILD_NAME } from './brand.ts';
 import { ApiKeyPanel } from './components/ApiKeyPanel.tsx';
 import { BossPicker } from './components/BossPicker.tsx';
 import { CastingTimeline } from './components/CastingTimeline.tsx';
+import { CharacterPage } from './components/CharacterPage.tsx';
 import { Consumes } from './components/Consumes.tsx';
 import { ComparePicker } from './components/ComparePicker.tsx';
 import { Cooldowns } from './components/Cooldowns.tsx';
@@ -68,6 +70,7 @@ export function App() {
   const [raid, setRaid] = useState<RaidSummary>();
   const [guild, setGuild] = useState<GuildSummary>();
   const [progress, setProgress] = useState<ProgressSummary>();
+  const [character, setCharacter] = useState<CharacterRaids>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   // The last error asked for the visitor's own key; saving one retries the page.
@@ -113,10 +116,12 @@ export function App() {
             ? `${progress.player.name} · progress`
             : route.view === 'guild' && guild
               ? guild.title
-              : '';
+              : route.view === 'character' && character?.id === route.id
+                ? `${character.name} · recent raids`
+                : '';
     document.title = title ? `${title} · ${APP_NAME}` : APP_NAME;
     if (title) rememberLast(route, title);
-  }, [route, analysis, role, raid, guild, progress]);
+  }, [route, analysis, role, raid, guild, progress, character]);
 
   // The browser sims being waited for, so they can be given up when another page opens: they'd only keep this
   // computer's cores busy. A run for the same analysis is joined rather than started twice (browserSims.ts).
@@ -176,6 +181,7 @@ export function App() {
     stopSimsExcept(r.view === 'analysis' ? fightCache.current.get(fightKey(r))?.analysis.id : undefined);
     if (r.view === 'home') return leave();
     const loaded =
+      (r.view === 'character' && character?.id === r.id) ||
       (r.view === 'guild' && guild?.report === r.report) ||
       (r.view === 'raid' && raid?.report === r.report && raid.player.source === r.source) ||
       (r.view === 'progress' && progress?.report === r.report && progress.player.source === r.source) ||
@@ -215,7 +221,13 @@ export function App() {
     const token = ++latest.current;
     setLoading(true);
     try {
-      if (r.view === 'guild') {
+      if (r.view === 'character') {
+        const c = await getCharacterRaids(r.id);
+        if (token === latest.current) {
+          setCharacter(c);
+          rememberCharacter(c);
+        }
+      } else if (r.view === 'guild') {
         const g = await getGuild(r.report);
         if (token === latest.current) setGuild(g);
       } else if (r.view === 'raid') {
@@ -292,6 +304,7 @@ export function App() {
   const openFight = (report: string, fight: number, source: number) => go({ view: 'analysis', report, fight, source });
   const openRaid = (report: string, source: number) => go({ view: 'raid', report, source });
   const openGuild = (report: string) => go({ view: 'guild', report });
+  const openCharacter = (id: number) => go({ view: 'character', id });
   const openProgress = (report: string, source: number) => go({ view: 'progress', report, source });
 
   // Show data only when it belongs to the current route (a new route may still be loading).
@@ -310,7 +323,8 @@ export function App() {
   const raidShown = route.view === 'raid' && raid?.report === route.report && raid.player.source === route.source ? raid : undefined;
   const guildShown = route.view === 'guild' && guild?.report === route.report ? guild : undefined;
   const progressShown = route.view === 'progress' && progress?.report === route.report && progress.player.source === route.source ? progress : undefined;
-  const sameReport = (report?: string) => route.view !== 'home' && report === route.report;
+  const characterShown = route.view === 'character' && character?.id === route.id ? character : undefined;
+  const sameReport = (report?: string) => 'report' in route && report === route.report;
 
   return (
     <>
@@ -346,7 +360,8 @@ export function App() {
             </nav>
           )}
           <div className="top-actions">
-            {route.view !== 'home' && <LogSearch variant="compact" onAnalyze={openFight} onRaid={openRaid} onGuild={openGuild} loading={loading} />}
+            {/* Another page starts with an empty box and no open list; a tab switch keeps them. */}
+            {route.view !== 'home' && <LogSearch key={routeUrl(route.view === 'analysis' ? { ...route, tab: undefined } : route)} variant="compact" onAnalyze={openFight} onRaid={openRaid} onGuild={openGuild} onCharacter={openCharacter} loading={loading} />}
             <ApiKeyPanel />
             <ThemeToggle />
           </div>
@@ -368,7 +383,7 @@ export function App() {
           </div>
         )}
 
-        {route.view === 'home' && <Landing onAnalyze={openFight} onRaid={openRaid} onGuild={openGuild} onOpen={go} loading={loading} />}
+        {route.view === 'home' && <Landing onAnalyze={openFight} onRaid={openRaid} onGuild={openGuild} onCharacter={openCharacter} onOpen={go} loading={loading} />}
 
         {route.view !== 'home' && loading && (
           <div className="loading">
@@ -376,7 +391,7 @@ export function App() {
             <div>
               <strong>Fetching logs…</strong>
               <div className="muted small">
-                {route.view === 'analysis' ? 'Pulling the fight and the players to compare with from Warcraft Logs.' : 'Pulling the boss kills and parses from Warcraft Logs.'}
+                {route.view === 'analysis' ? 'Pulling the fight and the players to compare with from Warcraft Logs.' : route.view === 'character' ? 'Looking up the character’s latest raids on Warcraft Logs.' : 'Pulling the boss kills and parses from Warcraft Logs.'}
               </div>
             </div>
           </div>
@@ -384,6 +399,8 @@ export function App() {
 
         <ErrorBoundary resetKey={routeUrl(route)}>
           <Suspense fallback={pageLoading}>
+            {characterShown && <CharacterPage character={characterShown} loading={loading} onRaid={openRaid} onFight={openFight} />}
+
             {guildShown && (
               <GuildOverview guild={guildShown} onRaid={(source) => openRaid(guildShown.report, source)} onFight={(fight, source) => openFight(guildShown.report, fight, source)} />
             )}

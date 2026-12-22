@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { parseLogUrl } from '../api.ts';
 import { APP_NAME, EXAMPLES, GUILD_NAME, HEALERS, SUPPORTED, TANKS, specIcon } from '../brand.ts';
+import { recentCharacters } from '../characters.ts';
 import { specLabel } from '../format.ts';
 import { game } from '../game.ts';
 import { lastOpened, parseRoute, type Route } from '../route.ts';
@@ -20,16 +21,18 @@ interface Props {
   onAnalyze: (r: string, f: number, s: number) => void;
   onRaid: (r: string, s: number) => void;
   onGuild: (r: string) => void;
+  onCharacter: (id: number) => void;
   /** Opens a page as it was, with its tab and comparison. */
   onOpen: (route: Route) => void;
   loading: boolean;
 }
 
-export function Landing({ onAnalyze, onRaid, onGuild, onOpen, loading }: Props) {
+export function Landing({ onAnalyze, onRaid, onGuild, onCharacter, onOpen, loading }: Props) {
   const specs = [...SUPPORTED, ...HEALERS, ...TANKS];
   const [key, setKey] = useState(0);
   const [initialUrl, setInitialUrl] = useState('');
   const last = lastOpened();
+  const recent = recentCharacters();
   const openLast = () => onOpen(parseRoute(new URL(last!.url, window.location.origin).search));
 
   const runExample = ({ url }: (typeof EXAMPLES)[number]) => {
@@ -49,8 +52,18 @@ export function Landing({ onAnalyze, onRaid, onGuild, onOpen, loading }: Props) 
         <div className="eyebrow">{GUILD_NAME}</div>
         <h1>{APP_NAME}</h1>
       </div>
-      <p className="lede">Paste a Warcraft Logs link. See what better players of your spec do differently, and what it's worth in DPS.</p>
-      <LogSearch key={key} variant="hero" onAnalyze={onAnalyze} onRaid={onRaid} onGuild={onGuild} loading={loading} initialUrl={initialUrl} />
+      <p className="lede">Type your character's name or paste a Warcraft Logs link. See what better players of your spec do differently, and what it's worth in DPS.</p>
+      <LogSearch key={key} variant="hero" onAnalyze={onAnalyze} onRaid={onRaid} onGuild={onGuild} onCharacter={onCharacter} loading={loading} initialUrl={initialUrl} />
+      {recent.length > 0 && (
+        <div className="examples">
+          <span className="examples-label">Recent raids of:</span>
+          {recent.map((c) => (
+            <button key={c.id} className="example name" onClick={() => onCharacter(c.id)} disabled={loading}>
+              <span className={`cls-${c.className}`}>{c.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="muted small">
         Works with {game.name} raid logs: Hyjal Summit, Barrow Deeps and Onyxia. Preview: the sim still changes often.
       </div>

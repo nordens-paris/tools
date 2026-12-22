@@ -24,9 +24,13 @@ raids ([section 10](#10-tanks)).
 
 ## User guide
 
-### 1. Paste a log link
+### 1. Type your name, or paste a log link
 
-Open your log on Warcraft Logs, click your character, and copy the address. Paste it on the landing page and
+**By name:** type a guild character's name on the landing page (part of it is enough) and pick it from the list. You get
+their recent raids: **Whole raid** opens the raid page ([section 8](#8-the-whole-raid)), a boss opens that kill. For a character outside the
+guild, type which EU guild they're in and pick them from its list. For someone without a guild, or outside EU, paste a link to a log they're in.
+
+**By link:** open your log on Warcraft Logs, click your character, and copy the address. Paste it on the landing page and
 press **Analyze**. What you get depends on the link:
 
 | The link has | You get |

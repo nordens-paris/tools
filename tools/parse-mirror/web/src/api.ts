@@ -1,4 +1,4 @@
-import type { AnalysisResult, GuildSummary, HealerAnalysis, HealerHistory, HealerKillScores, HealerRaidSummary, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankRaidSummary } from '../../shared/types.ts';
+import type { AnalysisResult, CharacterRaids, CharacterRef, GuildRef, GuildSummary, HealerAnalysis, HealerHistory, HealerKillScores, HealerRaidSummary, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankRaidSummary } from '../../shared/types.ts';
 import { getApiKey } from './apiKey.ts';
 import type { CompareMode } from './route.ts';
 
@@ -44,6 +44,11 @@ async function request<T>(url: string, body?: unknown): Promise<T> {
 }
 
 export const getReport = (code: string) => request<ReportInfo>(`/api/report/${code}`);
+/** A guild's characters (our own without an ID), for the search by name. */
+export const getCharacters = (guild?: number) => request<CharacterRef[]>(`/api/characters${guild ? `?guild=${guild}` : ''}`);
+/** Every guild on the region's servers. */
+export const getGuilds = () => request<GuildRef[]>('/api/guilds');
+export const getCharacterRaids = (id: number) => request<CharacterRaids>(`/api/character/${id}/raids`);
 export const getQuota = () => request<Quota>('/api/quota');
 /** browserRoles: leave the healer and tank rows to this browser (roles.ts). */
 export const getRaid = (code: string, source: number, browserRoles = false) => request<RaidSummary>(`/api/raid/${code}/${source}${browserRoles ? '?roles=browser' : ''}`);

@@ -8,6 +8,7 @@
 // Credentials (WCL_CLIENT_ID, WCL_CLIENT_SECRET) are the server's own: the token lives in memory
 // only, and neither it nor the secret is ever logged. Without them every method returns an empty
 // result and warns once, so a server without a v2 client still starts.
+import type { CharacterRef, GuildRef } from '../../shared/types.ts';
 import { game } from '../game.ts';
 import { RANKINGS_TTL_MS, cachePath, readCache, writeCache } from './client.ts';
 import { Limiter, MAX_RETRY_WAIT_MS, sleep } from './fetchCore.ts';
@@ -16,6 +17,15 @@ import type { WclParse, WclRaidRanking, WclRaidRankingsResponse, WclRanking, Wcl
 /** Empty answers ("rankings not open yet", nobody ranked) are asked again this soon. */
 export const EMPTY_TTL_MS = 15 * 60 * 1000;
 const GUILD_REPORTS_TTL_MS = 60 * 60 * 1000;
+/** Every guild on a server: some 25 requests for a big one, and new guilds are rarely what's searched for. */
+const SERVER_GUILDS_TTL_MS = 24 * 60 * 60 * 1000;
+/** Pages of 100 Warcraft Logs gives of a list; it refuses later ones. */
+const MAX_LIST_PAGES = 50;
+/** A character's list of logs: short, so tonight's raid shows up soon after it's uploaded. */
+const RECENT_REPORTS_TTL_MS = 5 * 60 * 1000;
+/** A log that ended less than this before it was read may still be growing (as in client.ts). */
+const LIVE_REPORT_MS = 12 * 60 * 60 * 1000;
+const LIVE_REPORT_TTL_MS = 5 * 60 * 1000;
 /** Server name -> slug lists change only when realms open. */
 const SERVERS_TTL_MS = 24 * 60 * 60 * 1000;
 /** A token is fetched again this long before Warcraft Logs says it expires. */
@@ -156,6 +166,31 @@ export interface GuildReport {
   start: number;
   end: number;
   zone: number;
+}
+
+/** A character and their latest logs, by v2 ID. */
+export interface CharacterReports {
+  name: string;
+  className: string;
+  /** Server name as logs show it. */
+  server: string;
+  /** Hidden on Warcraft Logs by its player. */
+  hidden: boolean;
+  /** Report codes, newest first. */
+  reports: string[];
+}
+
+/** A report's kills (dungeon runs too) with who was in them. */
+export interface ReportKills {
+  title: string;
+  start: number;
+  end: number;
+  guildId?: number;
+  /** When it was read. */
+  readAt: number;
+  kills: { id: number; encounterId: number; name: string; start: number; end: number; players: number[] }[];
+  /** Everyone in a kill. */
+  players: { id: number; name: string; server: string; icon: string }[];
 }
 
 /** A percentile out of `outOf` parses as a rank (1 = best). */
@@ -544,6 +579,113 @@ export class WclV2 {
         );
       },
     );
+  }
+
+  /** Every guild on these servers (server ID -> name). Cached for a day per server. */
+  async guildsOn(servers: Record<number, string>): Promise<GuildRef[]> {
+    if (!this.configured()) return this.missing([] as GuildRef[]);
+    const lists = await Promise.all(
+      Object.entries(servers).map(async ([id, server]) => {
+        const guilds = await this.cached<[number, string][]>(`server-guilds/${id}`, (l) => (l.length ? SERVER_GUILDS_TTL_MS : EMPTY_TTL_MS), async () => {
+          const page = async (n: number) =>
+            (
+              await this.query<{ guildData: { guilds: { last_page: number; data: { id: number; name: string }[] } | null } }>(
+                'query ($id: Int!, $page: Int) { guildData { guilds(serverID: $id, limit: 100, page: $page) { last_page data { id name } } } }',
+                { id: Number(id), page: n },
+              )
+            ).guildData.guilds;
+          const first = await page(1);
+          const rest = await Promise.all(Array.from({ length: Math.min(first?.last_page ?? 1, MAX_LIST_PAGES) - 1 }, (_, i) => page(i + 2)));
+          // Warcraft Logs keeps deleted guilds in the list under this name.
+          return [first, ...rest].flatMap((p) => p?.data ?? []).filter((g) => g.name !== 'DELETED').map((g): [number, string] => [g.id, g.name]);
+        });
+        return guilds.map(([gid, name]): GuildRef => ({ id: gid, name, server }));
+      }),
+    );
+    return lists.flat();
+  }
+
+  /** A guild's characters, by the guild's ID, without those hidden on Warcraft Logs. */
+  async guildCharacters(guildId: number): Promise<CharacterRef[]> {
+    if (!this.configured()) return this.missing([] as CharacterRef[]);
+    return this.cached(`guild-characters/${guildId}`, (l) => (l.length ? RANKINGS_TTL_MS : EMPTY_TTL_MS), async () => {
+      const out: CharacterRef[] = [];
+      for (let page = 1; page <= 20; page++) {
+        const list = (
+          await this.query<{ characterData: { characters: { has_more_pages: boolean; data: { id: number; name: string; classID: number; hidden: boolean }[] } | null } }>(
+            'query ($id: Int!, $page: Int) { characterData { characters(guildID: $id, limit: 100, page: $page) { has_more_pages data { id name classID hidden } } } }',
+            { id: guildId, page },
+          )
+        ).characterData.characters;
+        for (const c of list?.data ?? []) if (!c.hidden) out.push({ id: c.id, name: c.name, className: CLASSES[c.classID]?.slug ?? '' });
+        if (!list?.has_more_pages) break;
+      }
+      return out;
+    });
+  }
+
+  /** A character and their latest logs; undefined when there's no such character (or no credentials). */
+  async characterReports(id: number, limit = 20): Promise<CharacterReports | undefined> {
+    if (!this.configured()) return this.missing(undefined);
+    const found = await this.cached<CharacterReports | null>(`character-reports/${id}/${limit}`, () => RECENT_REPORTS_TTL_MS, async () => {
+      const c = (
+        await this.query<{
+          characterData: { character: { name: string; classID: number; hidden: boolean; server: { name: string }; recentReports: { data: { code: string; startTime: number }[] } | null } | null };
+        }>(
+          'query ($id: Int!, $limit: Int) { characterData { character(id: $id) { name classID hidden server { name } recentReports(limit: $limit) { data { code startTime } } } } }',
+          { id, limit },
+        )
+      ).characterData.character;
+      if (!c) return null;
+      const reports = [...(c.recentReports?.data ?? [])].sort((a, b) => b.startTime - a.startTime).map((r) => r.code);
+      return { name: c.name, className: CLASSES[c.classID]?.slug ?? '', server: c.server.name, hidden: c.hidden, reports };
+    });
+    return found ?? undefined;
+  }
+
+  /** A report's kills and who was in them (about 3 points). Kept for good once the report is finished. */
+  async reportKills(code: string): Promise<ReportKills | undefined> {
+    if (!this.configured()) return this.missing(undefined);
+    const live = (r: ReportKills | null) => (!r ? EMPTY_TTL_MS : r.readAt - r.end < LIVE_REPORT_MS ? LIVE_REPORT_TTL_MS : Infinity);
+    const found = await this.cached<ReportKills | null>(`report-kills/${code}`, live, async () => {
+      const r = (
+        await this.query<{
+          reportData: {
+            report: {
+              title: string;
+              startTime: number;
+              endTime: number;
+              guild: { id: number } | null;
+              fights: { id: number; encounterID: number; name: string; startTime: number; endTime: number; friendlyPlayers: number[] | null }[] | null;
+              masterData: { actors: { id: number; name: string; server: string | null; icon: string | null }[] | null } | null;
+            } | null;
+          };
+        }>(
+          `query ($code: String!) { reportData { report(code: $code) {
+            title startTime endTime guild { id }
+            fights(killType: Kills) { id encounterID name startTime endTime friendlyPlayers }
+            masterData { actors(type: "Player") { id name server icon } }
+          } } }`,
+          { code },
+        )
+      ).reportData.report;
+      if (!r) return null;
+      const kills = (r.fights ?? []).map((f) => ({ id: f.id, encounterId: f.encounterID, name: f.name, start: f.startTime, end: f.endTime, players: f.friendlyPlayers ?? [] }));
+      const inKill = new Set(kills.flatMap((k) => k.players));
+      const players = (r.masterData?.actors ?? []).filter((a) => inKill.has(a.id)).map((a) => ({ id: a.id, name: a.name, server: a.server ?? '', icon: a.icon ?? '' }));
+      return { title: r.title, start: r.startTime, end: r.endTime, ...(r.guild ? { guildId: r.guild.id } : {}), readAt: Date.now(), kills, players };
+    });
+    return found ?? undefined;
+  }
+
+  /** A guild's report codes by the guild's ID, newest first, with their end (epoch ms). */
+  async guildReportsById(guildId: number, limit: number): Promise<{ code: string; end: number }[]> {
+    if (!this.configured()) return this.missing([] as { code: string; end: number }[]);
+    const data = await this.query<{ reportData: { reports: { data: { code: string; startTime: number; endTime: number }[] } | null } }>(
+      'query ($id: Int!, $limit: Int) { reportData { reports(guildID: $id, limit: $limit) { data { code startTime endTime } } } }',
+      { id: guildId, limit },
+    );
+    return [...(data.reportData.reports?.data ?? [])].sort((a, b) => b.startTime - a.startTime).map((r) => ({ code: r.code, end: r.endTime }));
   }
 
   /** A guild's reports (newest first), optionally in one zone. Cached for an hour. */

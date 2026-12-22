@@ -9,6 +9,20 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.12 (22 December 2026) · Windows package
+
+Find your raids by name, and the guild's raids come with the tool.
+
+- **Type a character's name on the front page,** or in the box at the top of any page, and pick the character.
+  You get their recent raids with every boss they killed: open the whole raid, or go straight to one kill. A kill that several
+  people logged is shown once, from the guild's own log if it has one.
+- **Not in the guild?** Type which EU guild they're in and pick the character from its list. For players without a guild, and
+  outside EU, paste a link to a log they're in.
+- **The characters you looked at last** are buttons on the front page.
+- **The guild's latest raids are included,** so their whole-raid pages open at once and spend nothing of the Warcraft Logs
+  key: 0 calls instead of 55 for the Hyjal raid of 16 December, and 10 instead of 65 for one player's raid page. Raids after a release are
+  fetched as before, and so are parses and the players you're compared with, which change.
+
 ## v0.9.11 (22 December 2026) · Windows package
 
 The healer score is back for WoW Forever, warlocks get an Infernal check, and most pages are easier to read.

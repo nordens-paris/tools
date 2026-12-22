@@ -1,4 +1,5 @@
 // Every view has its own URL, so links can be shared and the back button works.
+//   ?c=ID                      a character's recent raids (Warcraft Logs' character ID)
 //   ?r=REPORT                  whole raid, every player (guild overview)
 //   ?r=REPORT&s=SOURCE         one player's raid
 //   ?r=REPORT&s=SOURCE&p=1     one player's progress over time
@@ -7,6 +8,7 @@
 //                              reports of the boss to compare with)
 export type Route =
   | { view: 'home' }
+  | { view: 'character'; id: number }
   | { view: 'guild'; report: string }
   | { view: 'raid'; report: string; source: number }
   | { view: 'progress'; report: string; source: number }
@@ -24,7 +26,8 @@ export function parseRoute(search: string): Route {
   const report = q.get('r') ?? '';
   const fight = Number(q.get('f'));
   const source = Number(q.get('s'));
-  if (!REPORT.test(report)) return { view: 'home' };
+  const character = Number(q.get('c'));
+  if (!REPORT.test(report)) return Number.isInteger(character) && character > 0 ? { view: 'character', id: character } : { view: 'home' };
   if (Number.isInteger(source) && source > 0) {
     if (Number.isInteger(fight) && fight > 0) {
       const vs = MODES.find((m) => m === q.get('vs'));
@@ -38,7 +41,8 @@ export function parseRoute(search: string): Route {
 
 export function routeUrl(route: Route): string {
   const q = new URLSearchParams();
-  if (route.view !== 'home') q.set('r', route.report);
+  if (route.view === 'character') q.set('c', String(route.id));
+  else if (route.view !== 'home') q.set('r', route.report);
   if (route.view === 'analysis') q.set('f', String(route.fight));
   if (route.view === 'raid' || route.view === 'progress' || route.view === 'analysis') q.set('s', String(route.source));
   if (route.view === 'progress') q.set('p', '1');

@@ -93,6 +93,9 @@ the command line sim `bin/wowsimcli.exe` (sims on the pc's own cores).
   attach the zip to the release as an asset. GitHub works out the digest the updater checks by itself; the `.sha256`
   file doesn't need uploading.
 
+Before a release, run `npm run prefetch-logs` and commit `data/guild-logs`: the guild's latest raids then come with the
+package and the site (about 0.2 MB a raid). A raid that ended less than 12 hours ago is left out, as its log may still grow.
+
 Every change on `main` gets a new third number in `package.json` (`0.3.1`, `0.3.2`), or a new second number for
 a bigger release (`0.4.0`), and its own section in
 [CHANGELOG.md](../CHANGELOG.md), in the same commit. The package doesn't follow by itself: **Update Parse

@@ -6,6 +6,7 @@ import path from 'node:path';
 import express from 'express';
 
 import { analyze, MAX_REFERENCE_REPORTS, REQUESTED_MODES, type RequestedMode } from './analysis/analyze.ts';
+import { characterRaids } from './analysis/characterRaids.ts';
 import { guildSummary } from './analysis/guild.ts';
 import { analyzeHealer } from './analysis/healer/compare.ts';
 import { healerHistory, healerKillScores } from './analysis/healer/history.ts';
@@ -16,7 +17,7 @@ import { roleOf } from './analysis/role.ts';
 import { analyzeTank, type StoredTank } from './analysis/tank/compare.ts';
 import { tankRaidSummary } from './analysis/tank/raid.ts';
 import { BadRequest, KeyRequired } from './errors.ts';
-import { publicGameConfig } from './game.ts';
+import { GUILD_ID, GUILD_SERVERS, publicGameConfig } from './game.ts';
 import { HourlyLimit } from './http/limits.ts';
 import { localHostsOnly, securityHeaders } from './http/security.ts';
 import { AnalysisStore, simRoutes } from './http/sims.ts';
@@ -38,7 +39,7 @@ export interface AppOptions {
   /** A client on a visitor's own key (tests pass a fake). */
   clientForKey?: (key: string) => WclClient;
   /** Rankings and parses from the v2 API on the server's credentials (tests pass a fake). */
-  v2?: () => Pick<WclV2, 'rankings' | 'raidRankings' | 'parses'>;
+  v2?: () => Pick<WclV2, 'rankings' | 'raidRankings' | 'parses' | 'guildCharacters' | 'guildsOn' | 'characterReports' | 'reportKills'>;
   simMode: 'browser' | 'cli';
   cliPath?: string;
   /** Iterations per sim. */
@@ -68,6 +69,8 @@ const MAX_TANK_SIM_PLAYERS = 12;
 const TANK_UPLOADS_PER_HOUR = 30;
 /** Rankings and parses lookups through /api/wcl/* (v2, server credentials) per visitor an hour. Cached for hours. */
 const RANKING_LOOKUPS_PER_HOUR = 600;
+/** A character's raids can ask for 20 logs. */
+const CHARACTER_WEIGHT = 5;
 /** A tank analysis a browser sends for sims. */
 const TANK_UPLOAD_LIMIT = '5mb';
 /** Everything else: browser sims' results are a few hundred kB at most. */
@@ -195,8 +198,8 @@ export function createApp(options: AppOptions): express.Express {
   // Rankings, raid rankings and character parses from the v2 API, on the server's v2 credentials,
   // for the browser's Warcraft Logs reader (web/src/wclBrowser.ts): v1 keys can't read v2, and
   // WoW Forever's rankings are only there. No visitor key is needed or read here.
-  function wclLookup(req: express.Request) {
-    if (!rankingLookups.spend(visitor(req))) throw new BadRequest('Too many rankings lookups this hour. Wait a bit.');
+  function wclLookup(req: express.Request, weight = 1) {
+    if (!rankingLookups.spend(visitor(req), weight)) throw new BadRequest('Too many rankings lookups this hour. Wait a bit.');
   }
 
   app.get(
@@ -235,6 +238,34 @@ export function createApp(options: AppOptions): express.Express {
       if (report !== undefined && !REPORT_CODE.test(report)) throw new BadRequest('Expected a report code.');
       wclLookup(req);
       return v2().parses(name, server, region, zone || undefined, metric, report);
+    }),
+  );
+
+  // The search by name, also on the v2 credentials: a guild's characters (ours without ?guild=), the guilds to look
+  // for others in, and one character's raids.
+  app.get(
+    '/api/characters',
+    route('Characters', (req) => {
+      const guild = req.query.guild === undefined ? GUILD_ID : intParam(req.query.guild, 'a guild id', 2_147_483_647);
+      wclLookup(req, 2);
+      return v2().guildCharacters(guild);
+    }),
+  );
+
+  app.get(
+    '/api/guilds',
+    route('Guilds', (req) => {
+      wclLookup(req);
+      return v2().guildsOn(GUILD_SERVERS);
+    }),
+  );
+
+  app.get(
+    '/api/character/:id/raids',
+    route('Character raids', (req) => {
+      const id = intParam(req.params.id, 'a character id', 2_147_483_647);
+      wclLookup(req, CHARACTER_WEIGHT);
+      return characterRaids(v2(), id, GUILD_ID);
     }),
   );
 
