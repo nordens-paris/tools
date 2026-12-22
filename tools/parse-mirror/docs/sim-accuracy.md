@@ -383,7 +383,8 @@ they're gone (see [forever.md](forever.md#the-sim)):
 - **Warlock:** Fel Armor and Demonic Sacrifice aren't logged; Fel Armor is assumed, and Demonic Sacrifice
   is up the whole fight when it's talented (an Infernal doesn't end it). Improved Shadow Bolt
   is measured as a share of the player's own shadow hits (89–93 % for top players against 80–84 % in time),
-  because WoWSims uses it as a chance per hit. Infernal damage isn't counted in execution.
+  because WoWSims uses it as a chance per hit. Infernal damage isn't counted in execution (`unmodeledDamage`; the
+  Forever port had dropped it, so until v0.9.11 an Infernal raised a warlock's execution).
 - **Pets** are recognized by icon, not name (a Korean log's Infernal has a Korean name, which
   used to turn Demonic Sacrifice off in the sim: −18 %).
 - **Mage and priest:** Mage Armor, Shadowform and Inner Fire are assumed (self-buffs aren't logged).
@@ -406,7 +407,12 @@ the usual totems up.
 
 ## Known limits
 
-- The sim doesn't summon Infernals.
+- The sim doesn't summon Infernals. What one is worth is measured from the logs of the players you're compared with
+  (`server/analysis/infernal.ts`): its landing, and the median of their Infernals' damage per second out, over your kill from when they
+  summon it (5 minutes at most), less 5 s of your own DPS for the 2 s cast and about two Life Taps (Inferno costs all of
+  a warlock's base mana). On Hyjal's top kills after the hotfix of 16 December 2026 an Infernal did a median of about
+  110 DPS, its landing not counted, on Bandalar (17 of 74 warlocks brought one) and 97–117 on the other bosses with more than one.
+  Nobody used one on five of the 13 bosses: with a 1-hour cooldown it's one or two bosses a night.
 - Adds are simmed from the player's own hits (forever.md, Adds); a boss that can't be hit for a while isn't, and
   rotations without AoE in WoWSims (Arcane, Fire, rogues, Shadow, Feral, Retribution) stay on the boss.
 - Real warriors spam Execute under 20 %; WoWSims' APL keeps Bloodthirst/Whirlwind above it.

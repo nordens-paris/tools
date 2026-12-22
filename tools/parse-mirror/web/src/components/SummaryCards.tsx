@@ -1,5 +1,5 @@
 import type { AnalysisResult, SimResult } from '../../../shared/types.ts';
-import { fmt, fmtSigned } from '../format.ts';
+import { fmt, fmtSigned, fmtTime } from '../format.ts';
 import { Hint } from './Hint.tsx';
 import { useGroup } from '../group.ts';
 
@@ -12,7 +12,6 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
   const ilvl = get('ilvl');
   const active = get('active');
   const you = sim?.execution.find((e) => !e.rank);
-  const pctOfTop = dps.median ? (dps.you / dps.median) * 100 : 0;
 
   // Baseline: no group to take medians of. DPS is set against the sim of your own setup; the rest stand alone.
   if (!analysis.top.length) {
@@ -24,11 +23,12 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
           delta={you ? dps.you - you.simDps : undefined}
           good={you ? dps.you >= you.simDps : undefined}
           sub={you ? `Sim of your setup ${fmt(you.simDps)}` : 'Simming…'}
-          bar={you?.simDps ? (dps.you / you.simDps) * 100 : undefined}
+          bar={you?.simDps ? dps.you : undefined}
+          mark={you?.simDps}
         />
-        <Kpi label="Kill time" value={fmt(dur.you)} unit="s" sub="The sims use your kill time" />
+        <Kpi label="Kill time" value={fmtTime(dur.you)} sub="The sims use your kill time" />
         <Kpi label="Item level" value={fmt(ilvl.you, 1)} sub="Average of your gear" />
-        <Kpi label={analysis.spec.activityLabel} value={fmt(active.you)} unit="%" sub={analysis.spec.caster ? 'Share of the fight spent casting' : 'Share of the fight on the global cooldown'} bar={active.you} />
+        <Kpi label={analysis.spec.activityLabel} value={fmt(active.you)} unit="%" sub={analysis.spec.caster ? 'Share of the fight spent casting' : 'Share of the fight on the global cooldown'} bar={active.you} max={100} />
         <Kpi
           label="Execution vs your sim"
           hint="Your DPS as a share of what the sim says your own gear, talents, buffs and kill time can do. Raw, not scaled by a group: an overall sim bias shows up here too."
@@ -39,17 +39,26 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
           good={you ? you.executionPct >= 98 : undefined}
           sub={you ? `${fmt(you.luckAdjustedPct)}% with luck removed` : 'Simming…'}
           bar={you?.executionPct}
+          mark={100}
         />
       </section>
     );
   }
 
+  const longer = Math.round(dur.you) - Math.round(dur.median);
   return (
     <section className="kpis">
-      <Kpi label="DPS" value={fmt(dps.you)} delta={dps.you - dps.median} good={dps.you >= dps.median} sub={`${G.short} median ${fmt(dps.median)}${noPi && Math.round(noPi.median) !== Math.round(dps.median) ? ` · ${fmt(noPi.median)} without Power Infusion` : ''}`} bar={pctOfTop} />
-      <Kpi label="Kill time" value={fmt(dur.you)} unit="s" delta={dur.you - dur.median} deltaUnit="s" good={dur.you <= dur.median} sub={`${G.short} median ${fmt(dur.median)} s`} />
-      <Kpi label="Item level" value={fmt(ilvl.you, 1)} delta={ilvl.you - ilvl.median} digits={1} good={ilvl.you >= ilvl.median} sub={`${G.short} median ${fmt(ilvl.median, 1)}`} />
-      <Kpi label={analysis.spec.activityLabel} value={fmt(active.you)} unit="%" delta={active.you - active.median} deltaUnit=" pts" good={active.you >= active.median - 1} sub={`${G.short} median ${fmt(active.median)}%`} bar={active.you} />
+      <Kpi label="DPS" value={fmt(dps.you)} delta={dps.you - dps.median} good={dps.you >= dps.median} sub={`${G.short} median ${fmt(dps.median)}${noPi && Math.round(noPi.median) !== Math.round(dps.median) ? ` · ${fmt(noPi.median)} without Power Infusion` : ''}`} bar={dps.you} mark={dps.median} />
+      {/* Kill time and item level aren't how you played, so they're never coloured. */}
+      <Kpi
+        label="Kill time"
+        value={fmtTime(dur.you)}
+        delta={dur.you - dur.median}
+        deltaText={longer === 0 ? '±0:00' : `${longer > 0 ? '+' : '−'}${fmtTime(Math.abs(longer))}`}
+        sub={`${G.short} median ${fmtTime(dur.median)}${Math.abs(longer) < dur.median * 0.05 ? '' : longer > 0 ? ' · longer kills lower DPS' : ' · shorter kills raise DPS'}`}
+      />
+      <Kpi label="Item level" value={fmt(ilvl.you, 1)} delta={ilvl.you - ilvl.median} digits={1} sub={`${G.short} median ${fmt(ilvl.median, 1)}`} />
+      <Kpi label={analysis.spec.activityLabel} value={fmt(active.you)} unit="%" delta={active.you - active.median} deltaUnit=" pts" good={active.you >= active.median - 1} sub={`${G.short} median ${fmt(active.median)}%`} bar={active.you} mark={active.median} max={100} />
       <Kpi
         label={`Execution vs ${G.noun}`}
         hint={`Your DPS as a share of what the sim says your own gear, buffs and kill time can do, scaled so the median of ${G.noun} is 100%. Above 100% means you got more out of your setup than they did.`}
@@ -60,6 +69,7 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
         good={you ? you.relativePct >= 98 : undefined}
         sub={you ? `${fmt(you.luckAdjustedPct)}% with luck removed` : 'Simming…'}
         bar={you?.relativePct}
+        mark={100}
       />
     </section>
   );
@@ -72,12 +82,20 @@ export function Kpi(props: {
   sub: string;
   delta?: number;
   deltaUnit?: string;
+  /** The difference as it should read, when a plain number won't do (a time). */
+  deltaText?: string;
   digits?: number;
+  /** Colours the difference; left out, it stays grey. */
   good?: boolean;
+  /** A bar of this value, with a tick at `mark` (what you're compared with). It ends at `max`, or just past the larger one. */
   bar?: number;
+  mark?: number;
+  max?: number;
   hint?: string;
 }) {
-  const tone = props.delta === undefined || Math.abs(props.delta) < 0.05 ? 'neutral' : props.good ? 'good' : 'bad';
+  const end = props.max ?? Math.max(props.bar ?? 0, props.mark ?? 0, 1) / 0.92;
+  const at = (v: number) => `${Math.max(0, Math.min(100, (v / end) * 100))}%`;
+  const tone = props.delta === undefined || props.good === undefined || Math.abs(props.delta) < 0.05 ? 'neutral' : props.good ? 'good' : 'bad';
   return (
     <div className="kpi">
       <div className="eyebrow">
@@ -89,15 +107,15 @@ export function Kpi(props: {
         {props.unit && <span className="unit">{props.unit}</span>}
         {props.delta !== undefined && (
           <span className={`delta ${tone}`}>
-            {fmtSigned(props.delta, props.digits ?? 0)}
-            {props.deltaUnit ?? ''}
+            {props.deltaText ?? `${fmtSigned(props.delta, props.digits ?? 0)}${props.deltaUnit ?? ''}`}
           </span>
         )}
       </div>
       <div className="kpi-sub">{props.sub}</div>
       {props.bar !== undefined && (
         <div className="kpi-bar">
-          <div style={{ width: `${Math.max(0, Math.min(100, props.bar))}%` }} />
+          <div style={{ width: at(props.bar) }} />
+          {props.mark !== undefined && <i style={{ left: at(props.mark) }} />}
         </div>
       )}
     </div>

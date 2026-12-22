@@ -61,6 +61,7 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
     .filter((r) => r.mine.length || r.users)
     .sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
 
+  const theirs = G.short === 'Top 10' ? `Top ${n}` : G.short === 'Ref' ? 'Other logs' : 'Peers';
   const issues = rows.filter((r) => r.status === 'missing' || r.status === 'different').length;
 
   return (
@@ -79,14 +80,14 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
           <div className="consume-row consume-head">
             <div>Category</div>
             <div>You</div>
-            <div>{G.short === 'Top 10' ? `Top ${n}` : G.short === 'Ref' ? 'Other logs' : 'Peers'}</div>
+            <div>{theirs}</div>
             <div>Used by</div>
             <div />
           </div>
           {rows.map((r) => (
             <div key={r.cat} className={`consume-row status-${r.status}`}>
               <div className="strong">{r.cat}</div>
-              <div className="chips">
+              <div className="chips" data-label="You">
                 {r.mine.length ? (
                   r.mine.map((m) => (
                     <span
@@ -104,7 +105,7 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
                   <span className="missing">None</span>
                 )}
               </div>
-              <div className="chips">
+              <div className="chips" data-label={theirs}>
                 {r.sorted.slice(0, 3).map(([name, count]) => (
                   <span key={name} className={`chip ${r.mine.some((m) => m.name === name) ? 'match' : ''}`}>
                     <ConsumeIcon icon={iconOf.get(name)} />

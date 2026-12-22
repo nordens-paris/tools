@@ -1,3 +1,5 @@
+import { Fragment } from 'react';
+
 import type { HealerAnalysis, HealerDeath, HealerRow } from '../../../../shared/types.ts';
 import { specIcon } from '../../brand.ts';
 import { abilityIcon, fmt, fmtTime, wclUrl } from '../../format.ts';
@@ -31,9 +33,19 @@ export function rowTone(r: HealerRow) {
   return diff > 0 === r.higherIsBetter ? 'good' : 'bad';
 }
 
-/** You vs the peers: grey bar = peer range, line = median, dot = you. */
-export function RowTable({ title, subtitle, rows, peers }: { title: string; subtitle?: string; rows: HealerRow[]; peers: { name: string }[] }) {
+/** You vs the peers: grey bar = peer range, line = median, dot = you. `byTone` puts what you're behind on first, under headings. */
+export function RowTable({ title, subtitle, rows, peers, byTone }: { title: string; subtitle?: string; rows: HealerRow[]; peers: { name: string }[]; byTone?: boolean }) {
   if (!rows.length) return null;
+  const groups =
+    byTone && peers.length
+      ? [
+          { head: 'Behind your peers', tone: 'bad' },
+          { head: 'About level', tone: 'neutral' },
+          { head: 'Ahead', tone: 'good' },
+        ]
+          .map((g) => ({ ...g, rows: rows.filter((r) => rowTone(r) === g.tone) }))
+          .filter((g) => g.rows.length)
+      : [{ head: '', tone: '', rows }];
   return (
     <section className="panel">
       <div className="panel-head">
@@ -60,31 +72,40 @@ export function RowTable({ title, subtitle, rows, peers }: { title: string; subt
           <div className="num">Peers</div>
           <div>Range</div>
         </div>
-        {rows.map((r) => {
-          const vals = r.peers.filter((v): v is number => v !== null);
-          const all = [...vals, r.you ?? 0];
-          const max = Math.max(...all, r.format === 'pct' ? 0.05 : 1) * 1.08;
-          const pos = (v: number) => `${(Math.max(0, v) / max) * 100}%`;
-          const tone = rowTone(r);
-          const tip = peers.map((p, i) => `${p.name}: ${fmtRow(r.format, r.peers[i] ?? null)}`).join('\n');
-          return (
-            <div className="metric-row" key={r.key}>
-              <div className="metric-label">
-                <span>
-                  {r.label}
-                  {r.hint && <Hint text={r.hint} />}
-                </span>
-              </div>
-              <div className={`num strong tone-${tone}`}>{fmtRow(r.format, r.you)}</div>
-              <div className="num">{fmtRow(r.format, r.median)}</div>
-              <div className="rangebar" title={tip}>
-                {vals.length > 0 && <div className="range" style={{ left: pos(Math.min(...vals)), width: `calc(${pos(Math.max(...vals))} - ${pos(Math.min(...vals))})` }} />}
-                {r.median !== null && <div className="median-tick" style={{ left: pos(r.median) }} />}
-                {r.you !== null && <div className={`you-dot tone-${tone}`} style={{ left: pos(r.you) }} />}
-              </div>
-            </div>
-          );
-        })}
+        {groups.map((g) => (
+          <Fragment key={g.head}>
+            {g.head && (
+              <h3 className={`group-title ${g.tone === 'neutral' ? 'muted' : `tone-${g.tone}`}`}>
+                {g.head} ({g.rows.length})
+              </h3>
+            )}
+            {g.rows.map((r) => {
+              const vals = r.peers.filter((v): v is number => v !== null);
+              const all = [...vals, r.you ?? 0];
+              const max = Math.max(...all, r.format === 'pct' ? 0.05 : 1) * 1.08;
+              const pos = (v: number) => `${(Math.max(0, v) / max) * 100}%`;
+              const tone = rowTone(r);
+              const tip = peers.map((p, i) => `${p.name}: ${fmtRow(r.format, r.peers[i] ?? null)}`).join('\n');
+              return (
+                <div className="metric-row" key={r.key}>
+                  <div className="metric-label">
+                    <span>
+                      {r.label}
+                      {r.hint && <Hint text={r.hint} />}
+                    </span>
+                  </div>
+                  <div className={`num strong tone-${tone}`}>{fmtRow(r.format, r.you)}</div>
+                  <div className="num">{fmtRow(r.format, r.median)}</div>
+                  <div className="rangebar" title={tip}>
+                    {vals.length > 0 && <div className="range" style={{ left: pos(Math.min(...vals)), width: `calc(${pos(Math.max(...vals))} - ${pos(Math.min(...vals))})` }} />}
+                    {r.median !== null && <div className="median-tick" style={{ left: pos(r.median) }} />}
+                    {r.you !== null && <div className={`you-dot tone-${tone}`} style={{ left: pos(r.you) }} />}
+                  </div>
+                </div>
+              );
+            })}
+          </Fragment>
+        ))}
       </div>
     </section>
   );

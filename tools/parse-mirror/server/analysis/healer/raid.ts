@@ -1,7 +1,7 @@
 // Healers on every boss kill of a report, for the raid pages. Own fights only (no peers): about
 // 10 requests per kill, shared by every healer and by the single-kill healer page. Wipes of a
-// minute or more are included for the held-back check.
-import { healingKept, heldBack, scoreInputs, usualIdle, usualShare, type HealerScoreRef } from '../../../shared/healerScore.ts';
+// minute or more are included for the held-back check, while that is on.
+import { healerScore, healingKept, heldBack, scoreInputs, splitChecksOn, usualIdle, usualShare, type HealerScoreRef } from '../../../shared/healerScore.ts';
 import ref from '../../../shared/healerScoreRef.json' with { type: 'json' };
 import type { HealerMetrics, HealerRaidRow, HealerRaidSummary } from '../../../shared/types.ts';
 import type { WclReader } from '../../wcl/reader.ts';
@@ -12,7 +12,11 @@ import { FightModel } from './model.ts';
 
 const POTIONS = ['Mana potion', 'Dark Rune', 'Demonic Rune'];
 
-export function raidRow(h: HealerMetrics, minor = false): HealerRaidRow {
+const scoreRef = ref as HealerScoreRef;
+
+/** `kill`: the boss, when it's a kill to score. */
+export function raidRow(h: HealerMetrics, kill?: number, minor = false): HealerRaidRow {
+  const score = kill !== undefined && !minor ? healerScore(scoreInputs(h), scoreRef, kill)?.percentile : undefined;
   const own = h.cooldowns.filter((c) => !c.from);
   return {
     source: h.source,
@@ -31,6 +35,7 @@ export function raidRow(h: HealerMetrics, minor = false): HealerRaidRow {
     cooldowns: own.filter((c) => !POTIONS.includes(c.name)).length,
     idleSec: h.idleWhileNeeded.sec,
     saves: h.saves,
+    ...(score !== undefined ? { score } : {}),
     ...(minor ? { minor } : {}),
   };
 }
@@ -42,10 +47,8 @@ export async function bossKillModels(client: WclReader, report: string, fights?:
   return Promise.all(kills.map(async (f) => new FightModel(await fetchHealerFight(client, report, f.id, fl))));
 }
 
-const scoreRef = ref as HealerScoreRef;
-
 export async function healerRaidSummary(client: WclReader, report: string): Promise<HealerRaidSummary> {
-  const models = await bossKillModels(client, report, undefined, true);
+  const models = await bossKillModels(client, report, undefined, splitChecksOn(scoreRef));
   const fights = models.map((m) => {
     const metrics = [...m.healers.keys(), ...m.minorHealers.keys()].map((id) => ({ id, minor: !m.healers.has(id), h: healerMetrics(m, id) }));
     return { m, metrics, scores: metrics.map(({ h, minor }) => ({ name: h.name, minor, inputs: scoreInputs(h) })) };
@@ -67,7 +70,7 @@ export async function healerRaidSummary(client: WclReader, report: string): Prom
         healers: m.healers.size,
         dtpsPerHealer: m.raidDtps / Math.max(1, m.healers.size),
         deaths,
-        rows: metrics.map(({ h, minor }) => raidRow(h, minor)),
+        rows: metrics.map(({ h, minor }) => raidRow(h, m.data.fight.kill ? m.data.fight.boss : undefined, minor)),
         heldBack: heldBack({ encounterId: m.data.fight.boss, healers: scores }, (name) => usualShare(others, name, scoreRef), scoreRef, (name) => usualIdle(others, name)),
       };
     }),

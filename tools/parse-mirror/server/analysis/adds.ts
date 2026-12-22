@@ -53,8 +53,10 @@ export function addsOf(opts: {
   totalDamage: number;
   /** The spec's names for log abilities (spec.outcomeAliases). */
   aliases?: Record<string, string>;
+  /** Damage the sim can't do (spec.sim.unmodeledDamage), left out of `byAbility`: the abilities' names, and the summons' actor IDs. */
+  unmodeled?: { names: string[]; actors: (number | undefined)[] };
 }): { adds: SimAdd[]; damage?: AddDamage; byAbility?: Record<string, AbilityOnAdds> } {
-  const { damageEvents, deaths, bosses, enemies, source, start, end, totalDamage, aliases = {} } = opts;
+  const { damageEvents, deaths, bosses, enemies, source, start, end, totalDamage, aliases = {}, unmodeled } = opts;
   // Without the boss in the log's enemies, every hit would look like one on an add.
   if (!bosses.size) return { adds: [] };
   const names = new Map(enemies.map((e) => [e.id, e.name]));
@@ -76,7 +78,7 @@ export function addsOf(opts: {
     const ability = e.sourceID === source ? e.ability?.name : 'Pet';
     if (ability) byAbility.set(ability, (byAbility.get(ability) ?? 0) + amount);
     const base = e.ability?.guid === 1 ? 'Melee' : e.ability?.name;
-    if (base) {
+    if (base && !unmodeled?.names.includes(base) && !unmodeled?.actors.includes(e.sourceID)) {
       const name = e.sourceID === source ? (aliases[base] ?? base) : `Pet: ${base}`;
       const row = (onAdds[name] ??= { damage: 0, hits: 0, ticks: 0 });
       row.damage += amount;

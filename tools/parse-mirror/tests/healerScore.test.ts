@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { healerScore, healingKept, healingShares, healingSplit, heldBack, scoreInputs, scoreReady, type HealerScoreInputs, type HealerScoreRef } from '../shared/healerScore.ts';
+import { contextOf, healerScore, healingKept, healingShares, healingSplit, heldBack, scoreInputs, scoreReady, splitChecksOn, type HealerScoreInputs, type HealerScoreRef } from '../shared/healerScore.ts';
 import shipped from '../shared/healerScoreRef.json' with { type: 'json' };
 import type { HealerMetrics } from '../shared/types.ts';
 
@@ -106,7 +106,62 @@ test('a pool from TBC kills keeps the score, the split and the held-back check o
   assert.equal(healerScore(healers[1].inputs, tbc), undefined);
   assert.equal(healingSplit(healers.map((h) => ({ name: h.name, spec: h.inputs.spec, hps: h.inputs.values.hps ?? 0 })), tbc), undefined);
   assert.deepEqual(heldBack(fight(healers), usualOne, tbc), []);
-  // The shipped pool is still TBC's until scripts/healer-score-ref.ts is run on Forever kills.
-  assert.equal(scoreReady(shipped as HealerScoreRef), false);
   assert.equal(scoreReady(ref), true);
+});
+
+test('the shipped pool is from WoW Forever: every raid boss, and only specs with enough healers', () => {
+  const pool = shipped as unknown as HealerScoreRef;
+  assert.equal(pool.game, 'forever');
+  assert.equal(scoreReady(pool), true);
+  // Hyjal Summit, Barrow Deeps and Onyxia.
+  const bosses = [...Array.from({ length: 13 }, (_, i) => 3337 + i), ...Array.from({ length: 9 }, (_, i) => 3483 + i), 251084];
+  assert.deepEqual(bosses.filter((b) => !pool.bosses[b]), []);
+  for (const [name, spec] of Object.entries(pool.specs)) {
+    assert.equal(Object.keys(spec.metrics).length, spec.healers >= 30 ? 5 : 0, name);
+    assert.ok(spec.share > 0.5 && spec.share < 2, name);
+  }
+  // A spec without percentiles isn't scored, but still counts in the healing split, once that is on.
+  const kill = [healer('A', 300), healer('B', 300), healer('C', 300)].map((h) => ({ ...h, inputs: { ...h.inputs, spec: 'Discipline Priest' } }));
+  if (!Object.keys(pool.specs['Discipline Priest'].metrics).length) assert.equal(healerScore(kill[0].inputs, pool, 3337), undefined);
+  assert.equal(healingSplit(kill.map((h) => ({ name: h.name, spec: h.inputs.spec, hps: 300 })), { ...pool, splitChecks: true }, 3337)?.shares.length, 3);
+});
+
+test('splitChecks: false turns the split and the held-back check off and keeps the score', () => {
+  const off: HealerScoreRef = { ...ref, splitChecks: false };
+  const healers = [healer('Low', 200), healer('A', 1000), healer('B', 1000), healer('C', 1000)];
+  const split = (r: HealerScoreRef) => healingSplit(healers.map((h) => ({ name: h.name, spec: h.inputs.spec, hps: h.inputs.values.hps ?? 0 })), r);
+  assert.deepEqual([heldBack(fight(healers), usualOne, ref).length, heldBack(fight(healers), usualOne, off).length], [1, 0]);
+  assert.ok(split(ref));
+  assert.equal(split(off), undefined);
+  assert.deepEqual(healerScore(healers[1].inputs, off), healerScore(healers[1].inputs, ref));
+  // Off in the app until the pool has more Forever kills per boss.
+  assert.equal(splitChecksOn(shipped as unknown as HealerScoreRef), false);
+});
+
+test('the shown score is a percentile among the spec\'s scores in the pool', () => {
+  const pool = shipped as unknown as HealerScoreRef;
+  // A pool whose scores run from 30 to 70: a 60 beats three quarters of them.
+  const scores = Array.from({ length: 51 }, (_, i) => 30 + i * 0.8);
+  const ranked: HealerScoreRef = { ...ref, specs: { 'Holy Priest': { ...ref.specs['Holy Priest'], scores } } };
+  const one = healerScore(healer('A', 1000).inputs, ranked)!;
+  assert.equal(one.score, healerScore(healer('A', 1000).inputs, ref)!.score);
+  assert.ok(Math.abs(one.percentile - Math.min(100, Math.max(0, ((one.score - 30) / 40) * 100))) < 1e-6);
+  // Every spec that's scored has them, in order.
+  for (const [name, spec] of Object.entries(pool.specs)) {
+    if (!spec.metrics.hps) continue;
+    assert.equal(spec.scores?.length, 51, name);
+    assert.ok(spec.scores!.every((v, i, xs) => !i || v >= xs[i - 1]), name);
+  }
+});
+
+test('the shipped pool expects a normal healing per mana, whatever one extreme kill did', () => {
+  const pool = shipped as unknown as HealerScoreRef;
+  for (const [name, spec] of Object.entries(pool.specs)) {
+    if (!spec.metrics.hpm) continue;
+    for (const tankShare of [0.1, 0.5, 1]) {
+      const context = contextOf({ dtpsPerHealer: 700, healers: 4, durationSec: 210, tankShare });
+      const expected = context.reduce((sum, c, i) => sum + c * spec.metrics.hpm!.beta[i], 0);
+      assert.ok(expected > 2 && expected < 8, `${name} at ${tankShare} on tanks: ${expected}`);
+    }
+  }
 });

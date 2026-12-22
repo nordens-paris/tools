@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, useState } from 'react';
 import type { AnalysisResult, PlayerFight } from '../../../shared/types.ts';
 import { abilityIcon, fmt, fmtTime } from '../format.ts';
+import { tickEvery, useWidth } from '../useWidth.ts';
 import { Hint } from './Hint.tsx';
 
 const BLOODLUST = ['Bloodlust', 'Heroism'];
 // How long each cooldown lasts when the log has no buff for it.
-const DEFAULT_SEC: Record<string, number> = { 'Death Wish': 30, Recklessness: 15, 'Blood Fury': 15, Berserking: 10, Bloodlust: 40, Heroism: 40 };
+const DEFAULT_SEC: Record<string, number> = { 'Death Wish': 30, Recklessness: 15, 'Blood Fury': 15, Berserking: 10, Bloodlust: 40, Heroism: 40, Inferno: 300 };
 const LANE_PX = 26;
 const ICON_PX = 20;
 
@@ -19,7 +19,7 @@ function durationOf(p: PlayerFight, name: string) {
 const bloodlustAt = (p: PlayerFight) => p.buffs.find((b) => BLOODLUST.includes(b.name))?.starts?.[0];
 
 type Use = { name: string; icon?: string; color: number; t: number; dur: number };
-type Bar = { uses: Use[]; t: number; dur: number; lane: number; width: number };
+type Bar = { uses: Use[]; t: number; dur: number; lane: number; left: number; width: number };
 
 // Cooldowns started within this many seconds of each other share one bar.
 const TOGETHER_SEC = 3;
@@ -29,7 +29,7 @@ const TOGETHER_SEC = 3;
  * all their icons, which is how they were used and saves a lane each. Bars then take the first lane
  * they fit in.
  */
-function layout(p: PlayerFight, names: string[], icons: Record<string, string | undefined>, pxPerSec: number): { bars: Bar[]; lanes: number } {
+function layout(p: PlayerFight, names: string[], icons: Record<string, string | undefined>, pxPerSec: number, trackPx: number): { bars: Bar[]; lanes: number } {
   const uses = p.cooldowns
     .filter((c) => names.includes(c.name))
     .flatMap((c) => c.times.map((t) => ({ name: c.name, icon: icons[c.name], color: names.indexOf(c.name), t, dur: Math.min(durationOf(p, c.name), Math.max(1, p.durationSec - t)) })))
@@ -45,12 +45,13 @@ function layout(p: PlayerFight, names: string[], icons: Record<string, string | 
   for (const g of groups) {
     const t = g[0].t;
     const dur = Math.max(...g.map((u) => u.t + u.dur)) - t;
-    const left = t * pxPerSec;
     const width = Math.max(g.length * (ICON_PX + 6) + 4, dur * pxPerSec);
+    // The icons can need more room than the time left: then the bar starts a little early rather than leaving the panel.
+    const left = Math.max(0, Math.min(t * pxPerSec, trackPx - width));
     let lane = laneEnds.findIndex((end) => end + 2 <= left);
     if (lane < 0) lane = laneEnds.push(0) - 1;
     laneEnds[lane] = left + width;
-    bars.push({ uses: g, t, dur, lane, width });
+    bars.push({ uses: g, t, dur, lane, left, width });
   }
   return { bars, lanes: Math.max(1, laneEnds.length) };
 }
@@ -68,19 +69,12 @@ export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
   const topLust = players.filter((p) => p.rank).map(bloodlustAt).filter((t): t is number => t !== undefined);
   const medianLust = topLust.length ? [...topLust].sort((a, b) => a - b)[Math.floor(topLust.length / 2)] : undefined;
   const anyLust = players.some((p) => bloodlustAt(p) !== undefined);
-  const ticks = Array.from({ length: Math.floor(maxDur / 30) + 1 }, (_, i) => i * 30);
 
   // Lanes depend on how many pixels a second gets, so measure the track.
-  const axisRef = useRef<HTMLDivElement>(null);
-  const [trackPx, setTrackPx] = useState(800);
-  useLayoutEffect(() => {
-    const el = axisRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setTrackPx(el.clientWidth || 800));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const [axisRef, trackPx] = useWidth(800);
   const pxPerSec = trackPx / maxDur;
+  const every = tickEvery(maxDur, trackPx);
+  const ticks = Array.from({ length: Math.floor(maxDur / every) + 1 }, (_, i) => i * every);
 
   return (
     <section className="panel">
@@ -125,7 +119,7 @@ export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
           )}
         </div>
         {players.map((p) => (
-          <CooldownRow key={`${p.report}-${p.source}`} player={p} isYou={p === analysis.you} maxDur={maxDur} showLust={anyLust} {...layout(p, names, icons, pxPerSec)} />
+          <CooldownRow key={`${p.report}-${p.source}`} player={p} isYou={p === analysis.you} maxDur={maxDur} showLust={anyLust} {...layout(p, names, icons, pxPerSec, trackPx)} />
         ))}
       </div>
     </section>
@@ -151,7 +145,7 @@ function CooldownRow({ player, isYou, maxDur, showLust, bars, lanes }: { player:
           <span
             key={i}
             className={`cd-bar ${b.uses.length > 1 ? 'kmix' : `k${b.uses[0].color % 9}`}`}
-            style={{ left: pct(b.t), width: b.width, top: b.lane * LANE_PX + 1 }}
+            style={{ left: b.left, width: b.width, top: b.lane * LANE_PX + 1 }}
             title={b.uses.map((u) => `${u.name} at ${fmtTime(u.t)} for about ${fmt(u.dur)} s`).join('\n')}
           >
             {b.uses.map((u, j) => (u.icon ? <img key={j} className={`k${u.color % 9}`} src={abilityIcon(u.icon)} alt={u.name} /> : null))}

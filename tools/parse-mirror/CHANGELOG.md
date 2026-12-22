@@ -9,6 +9,52 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.11 (22 December 2026) · Windows package
+
+The healer score is back for WoW Forever, warlocks get an Infernal check, and most pages are easier to read.
+
+### Healer score
+
+- **On for every boss in Hyjal Summit, Barrow Deeps and Onyxia's Lair.** It compares your kill with 1,125 healer kills by
+  471 healers in other raids, all from after the hotfix of 16 December, and takes out what your raid decides (damage
+  taken per healer, number of healers, kill length, time on tanks).
+- **It reads like a parse, in Warcraft Logs' colors:** 84 means better than 84% of the kills by healers of your spec. Half of it is
+  how you heal (healing per mana, overheal by choice, idle time, reaction time) and half is HPS for your situation.
+- **At the top of the healer page:** this kill, your last four weeks with a trend line, and a bar for each part.
+- **On the raid pages:** a score per boss on a healer's own raid, and a colored grid with averages under **Show healers**.
+- **Discipline Priests have no score yet:** there were only 17 to compare with.
+- **The "held back" and "uneven split" hints are off,** with the **Healing split** view, until there are more kills
+  since the hotfix to check them on.
+
+### Infernal check for warlocks
+
+- If top warlocks summoned an Infernal on a boss and you didn't, **Fix first** shows about how much DPS it would have added.
+  The sim can't summon one, so the number comes from the top players' logs, minus the casting time and mana. If you used
+  Inferno within the hour before the pull, the page says it was on cooldown.
+- Infernal damage no longer counts in the top warlocks' execution, which made them look better than they played.
+
+### Easier to read
+
+- **Overview** starts with one bar that splits your DPS gap into gear and buffs, kill time, play and luck. **Fix first**
+  is three cards, and findings about the same thing are grouped.
+- **Clearer numbers:** the tiles, what each change is worth, luck, the gap chart and the mana chart are redrawn, and
+  the rotation table has the biggest gaps first.
+- **Gear** only shows the slots where you differ, sorted by what to do about them.
+- **Raid pages:** full boss names in the parse grid, only the buffs with gaps, and a click on a boss opens it.
+- **Healer and tank overviews** no longer repeat the same numbers.
+- **On a phone:** consumables, the header, **Compare with** and the cooldown timeline fit the screen.
+- **The front page** has the search box first, and explanations are shorter everywhere.
+- **The site always opens dark.** The sun button switches to light until you close the tab. Small text in light mode is darker.
+
+### Fixed
+
+- **"Top 10 consumes" no longer trades your mana potion for a damage potion.** They share a cooldown, and the trade
+  could make the sim lose DPS.
+- **"Used late" and "used early"** now need to be so both in seconds and as a share of the kill, so a long kill no longer
+  makes a cooldown look late.
+- **Ability findings** no longer say things like "about 177 DPS of those 71".
+- **Running from source:** the page and the server say so when their port is taken, instead of never answering.
+
 ## v0.9.10 (22 December 2026) · Windows package
 
 The newest WoWSims, and fixes from another review of the whole code.

@@ -4,7 +4,7 @@ import { specIcon } from '../brand.ts';
 import { downloadCsv } from '../csv.ts';
 import { fmt, fmtDate, fmtSigned, fmtTime, itemIcon, wclReportUrl, wclUrl } from '../format.ts';
 import { Hint } from './Hint.tsx';
-import { GearChips, PlayerName, classIcon, upClass } from './RaidChecks.tsx';
+import { BossArrow, BossCell, BossRow, GearChips, PlayerName, classIcon, upClass } from './RaidChecks.tsx';
 import { HealerBossTable, HealerKeyNote, HealerRaidKpis } from './healer/HealerRaid.tsx';
 import { TankBossTable, TankRaidKpis } from './tank/TankRaid.tsx';
 
@@ -175,7 +175,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
           <div className="panel-head">
             <div>
               <h2>Boss kills</h2>
-              <p className="sub">Your DPS next to the top 10 of your spec and your raid, with what you had at the pull. Open a boss for the full comparison and sims.</p>
+              <p className="sub">Your DPS next to the top 10 of your spec and your raid, with what you had at the pull. Click a boss for the full comparison and sims.</p>
             </div>
             <button className="ghost" onClick={exportCsv}>
               Export CSV
@@ -206,24 +206,28 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
                     const delta = b.percentile !== undefined && b.previous ? b.percentile - b.previous.percentile : undefined;
                     const state = consumeState(b, player.dps);
                     const icons = [...(b.consumes?.used ?? []), ...b.potions];
+                    // A player who tanked or healed only some kills (a Protection paladin off-tanking)
+                    // isn't a tank for the raid as a whole, but those kills have their analysis.
+                    const why =
+                      player.supported || b.tanking || b.healing
+                        ? undefined
+                        : bosses.some((x) => x.tanking || x.healing)
+                          ? "Not tanking or healing on this kill, and this spec's DPS isn't supported yet"
+                          : "This spec isn't supported yet";
+                    const open = () => !loading && onOpen(b.fight);
                     return (
-                      <tr key={b.fight}>
-                        <td>
-                          <a className="strong" href={wclUrl(raid.report, b.fight, player.source)} target="_blank" rel="noreferrer">
-                            {b.name}
-                          </a>
-                          <div className="muted small mono">
-                            {fmtTime(b.durationSec)}
-                            {b.topMedianDurationSec !== undefined && ` · ${fmtSigned(b.durationSec - b.topMedianDurationSec)}s vs top 10`}
-                            {diedEarly(b) && <span className="tone-bad"> · died at {fmtTime(b.diedAtSec!)}</span>}
-                          </div>
-                        </td>
+                      <BossRow key={b.fight} onOpen={open} why={why}>
+                        <BossCell name={b.name} log={wclUrl(raid.report, b.fight, player.source)} onOpen={open} why={why}>
+                          {fmtTime(b.durationSec)}
+                          {b.topMedianDurationSec !== undefined && ` · ${fmtSigned(b.durationSec - b.topMedianDurationSec)}s vs top 10`}
+                          {diedEarly(b) && <span className="tone-bad"> · died at {fmtTime(b.diedAtSec!)}</span>}
+                        </BossCell>
                         <td className="num mono strong">{fmt(b.dps)}</td>
                         <td>
                           {pct !== undefined ? (
                             <div className="adoption wide">
                               <div className="bar-track">
-                                <div className={`bar ${pct >= 95 ? 'good' : pct >= 80 ? 'neutral' : 'bad'}`} style={{ width: `${Math.min(100, pct)}%` }} />
+                                <div className="bar neutral" style={{ width: `${Math.min(100, pct)}%` }} />
                               </div>
                               <span className="mono small">{fmt(pct)}%</span>
                             </div>
@@ -257,24 +261,8 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
                             {state.missing.length > 0 && <span className="miss-label">no {state.missing.join(', ')}</span>}
                           </span>
                         </td>
-                        <td className="num">
-                          {/* A player who tanked or healed only some kills (a Protection paladin off-tanking)
-                              isn't a tank for the raid as a whole, but those kills have their analysis. */}
-                          <button
-                            disabled={!(player.supported || b.tanking || b.healing) || loading}
-                            onClick={() => onOpen(b.fight)}
-                            title={
-                              player.supported || b.tanking || b.healing
-                                ? ''
-                                : bosses.some((x) => x.tanking || x.healing)
-                                  ? "Not tanking or healing on this kill, and this spec's DPS isn't supported yet"
-                                  : "This spec isn't supported yet"
-                            }
-                          >
-                            Analyze
-                          </button>
-                        </td>
-                      </tr>
+                        <BossArrow why={why} />
+                      </BossRow>
                     );
                   })}
                 </tbody>

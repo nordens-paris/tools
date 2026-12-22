@@ -5,6 +5,7 @@ import { talentPoints } from '../data/talents.ts';
 import { castLabel, type SpecConfig } from '../specs/types.ts';
 import { RACIALS } from './collect.ts';
 import { isShared } from './gaps.ts';
+import { INFERNO, infernalFindings, type InfernoUse } from './infernal.ts';
 import { median, mostCommon as mostCommonBy } from './stats.ts';
 import { addNames } from './adds.ts';
 import { BUFF_SLOTS, slotFor } from './auraSlots.ts';
@@ -81,6 +82,31 @@ const fmtClock = (sec: number) => {
   const s = Math.round(sec);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
+/** A first use against the group's, for the merged cooldown finding: "Death Wish 2:20 (theirs 1:27)". */
+const firstUse = (name: string, u: FirstUse) => `${name} ${fmtClock(u.at)}, ${fmt(u.share * 100, 0)}% in (theirs ${fmtClock(u.theirs)}, ${fmt(u.theirShare * 100, 0)}%)`;
+
+export interface FirstUse {
+  /** Seconds into the kill, and as a share of it (0-1); theirs are medians. */
+  at: number;
+  share: number;
+  theirs: number;
+  theirShare: number;
+  when: 'early' | 'late' | 'level';
+}
+
+/**
+ * Your first use of a cooldown against theirs. On a longer kill the same plan (hold it for the execute phase) comes
+ * later in seconds, and an opener comes earlier as a share, so it's only early or late when it is so both ways.
+ */
+export function compareFirstUse(at: number, durationSec: number, theirs: { at: number; durationSec: number }[]): FirstUse {
+  const share = at / durationSec;
+  const theirAt = median(theirs.map((t) => t.at));
+  const theirShare = median(theirs.map((t) => t.at / t.durationSec));
+  const bySec = at - theirAt;
+  const byShare = (share - theirShare) * durationSec;
+  const when = Math.min(bySec, byShare) > 15 ? 'late' : Math.max(bySec, byShare) < -10 ? 'early' : 'level';
+  return { at, share, theirs: theirAt, theirShare, when };
+}
 const share = (top: PlayerFight[], pred: (p: PlayerFight) => boolean) => top.filter(pred).length;
 
 /** A warlock's Demonic Sacrifice that wasn't up, from their DoT ticks (see demonicSacrificeOf in specs/warlock.ts). */
@@ -95,6 +121,7 @@ function sacrificeFindings(you: PlayerFight): Finding[] {
       detail:
         `Your DoTs ticked ${fmt(100 - (sac.tickPct ?? 87), 0)}% lower than on your other boss fights in this log with the same consumables, as without ${sac.buff} (your ${sac.demon} sacrificed, 15% more ${sac.demon === 'Imp' ? 'shadow' : 'fire'} damage). ` +
         `WoW Forever's log doesn't show the sacrifice itself, so this is read from your damage. The Sim tab's "With Demonic Sacrifice" shows what it's worth.`,
+      fix: { title: `Sacrifice your ${sac.demon}`, text: `Your DoTs ticked ${fmt(100 - (sac.tickPct ?? 87), 0)}% lower than on your other fights, as without it.` },
     },
   ];
 }
@@ -105,6 +132,8 @@ export function buildFindings(
   top: PlayerFight[],
   metrics: AnalysisResult['metrics'],
   group: Pick<ComparisonGroup, 'players'> = { players: 'top players' },
+  /** A warlock's other Infernos in the log (infernal.ts). */
+  infernos?: InfernoUse[],
 ): Finding[] {
   const findings: Finding[] = [];
   // "top players" or "players a step ahead", with a capital for the start of a sentence.
@@ -123,6 +152,7 @@ export function buildFindings(
         area: 'Rotation',
         title: `Low ${m.label}`,
         detail: `You used ${fmt(m.you, 0)}% of possible casts; the median for the ${G} is ${fmt(m.median, 0)}%. Every missed cast of a core ability is lost damage, so this is usually the biggest lever.`,
+        fix: { title: `Raise your ${m.label}`, text: `${fmt(m.you, 0)}% of possible casts, the ${G} got ${fmt(m.median, 0)}%.` },
       });
     }
   }
@@ -155,6 +185,7 @@ export function buildFindings(
             `${fmt(idleShare.avoidableSec, 0)}s of your idle time was in gaps most of the ${G} didn't have, vs a median of ${fmt(groupAvoidable, 0)}s for them` +
             `${excessDps !== undefined ? `: about ${fmt(excessDps, 0)} DPS` : ''}.` +
             `${mine ? ` Longest: ${mine}.` : ''}${sharedLine}`,
+          fix: { title: 'Close the gaps between casts', text: `${fmt(idleShare.avoidableSec, 0)} s idle that most ${G} didn't have. Their own median is ${fmt(groupAvoidable, 0)} s.` },
         });
       } else if (you.gaps.length) {
         findings.push({
@@ -172,6 +203,7 @@ export function buildFindings(
         area: 'Rotation',
         title: 'Time not casting',
         detail: `You were casting ${fmt(active.you, 0)}% of the fight (${fmt(idle.you, 0)}s idle) vs ${fmt(active.median, 0)}% for the ${G}.${longest ? ` Longest gaps: ${longest}.` : ''} Movement and mechanics cause some of this; the rest is lost casts.`,
+        fix: { title: 'Close the gaps between casts', text: `Casting ${fmt(active.you, 0)}% of the fight, the ${G} ${fmt(active.median, 0)}%.` },
       });
     } else if (you.gaps.length) {
       findings.push({
@@ -187,6 +219,7 @@ export function buildFindings(
       area: 'Rotation',
       title: 'Global cooldowns left unused',
       detail: `You spent ${fmt(active.you, 0)}% of the fight on the GCD vs ${fmt(active.median, 0)}% for the ${G}. Idle GCDs mean waiting for resources or reacting late.`,
+      fix: { title: 'Use more global cooldowns', text: `${fmt(active.you, 0)}% of the fight on the GCD, the ${G} used ${fmt(active.median, 0)}%.` },
     });
   }
   for (const name of spec.expectedAbilities) {
@@ -199,6 +232,7 @@ export function buildFindings(
         area: 'Rotation',
         title: `No ${name} casts`,
         detail: `${users} of ${n} ${G} used ${name} (median ${fmt(m.median)}/min). Make sure to switch to it in the execute phase.`,
+        fix: { title: `Use ${name}`, text: `${users} of ${n} ${G} did, ${fmt(m.median)} times a minute.` },
       });
     } else if (m.you > 0 && m.you < m.median * 0.6) {
       findings.push({
@@ -206,6 +240,7 @@ export function buildFindings(
         area: 'Rotation',
         title: `Few ${name} casts`,
         detail: `${fmt(m.you)}/min vs a median of ${fmt(m.median)}/min for the ${G}.`,
+        fix: { title: `Use ${name} more`, text: `${fmt(m.you)} casts a minute, the ${G} ${fmt(m.median)}.` },
       });
     }
   }
@@ -231,16 +266,23 @@ export function buildFindings(
         area: 'Buffs',
         title: `Lower ${m.label} uptime`,
         detail: `${fmt(m.you, 0)}% vs a median of ${fmt(m.median, 0)}% for the ${G}.${external ? ' This comes from your group, and a longer kill lowers the uptime share.' : ''}`,
+        ...(external ? {} : { fix: { title: `Keep up ${m.label.replace(/ \(on boss\)$/, '')}`, text: `Up ${fmt(m.you, 0)}% of the fight, ${fmt(m.median, 0)}% for the ${G}.` } }),
       });
     }
   }
 
   // Cooldowns. Early uses are collected into one finding.
-  const early: string[] = [];
+  if (spec.className === 'Warlock') findings.push(...infernalFindings(you, top, G, infernos));
+  const early: { name: string; use: FirstUse }[] = [];
   for (const name of spec.cooldowns.map((c) => castLabel(spec, c))) {
     const yours = you.cooldowns.find((c) => c.name === name);
-    const topUses = top.map((p) => p.cooldowns.find((c) => c.name === name)).filter(Boolean);
+    const topUses = top.flatMap((p) => {
+      const c = p.cooldowns.find((x) => x.name === name);
+      return c ? [{ at: c.times[0], durationSec: p.durationSec }] : [];
+    });
     if (!topUses.length) continue;
+    // An Infernal has its own finding, with what it's worth.
+    if (name === INFERNO && !yours) continue;
     // Another race's racial (a Gnome's Eureka! for a Night Elf) isn't yours to use.
     if (RACIALS[name] && RACIALS[name] !== `Race${you.race.replace(/ \(guess\)$/, '').replace(/\s+/g, '')}`) continue;
     const trinket = TRINKET_COOLDOWNS[name];
@@ -260,17 +302,19 @@ export function buildFindings(
         area: 'Cooldowns',
         title: `${name} not used`,
         detail: `${topUses.length} of ${n} ${G} used ${name} on this fight.`,
+        fix: { title: `Use ${name}`, text: `${topUses.length} of ${n} ${G} did on this fight.` },
       });
     } else if (yours && !spec.finishers?.includes(name)) {
-      const topFirst = median(topUses.map((c) => c!.times[0]));
-      if (yours.times[0] < topFirst - 10 && topUses.length >= 3 && !RAGE_TOOLS.includes(name)) {
-        early.push(`${name} at ${fmt(yours.times[0], 0)}s (theirs: ~${fmt(topFirst, 0)}s)`);
-      } else if (yours.times[0] > topFirst + 15) {
+      const use = compareFirstUse(yours.times[0], you.durationSec, topUses);
+      if (use.when === 'early' && topUses.length >= 3 && !RAGE_TOOLS.includes(name)) {
+        early.push({ name, use });
+      } else if (use.when === 'late') {
         findings.push({
           severity: 'low',
           area: 'Cooldowns',
           title: `${name} used late`,
-          detail: `First use at ${fmt(yours.times[0], 0)}s vs ${fmt(topFirst, 0)}s for ${G}. Using it earlier can also allow an extra use on longer fights.`,
+          detail: `First use at ${fmtClock(use.at)}, ${fmt(use.share * 100, 0)}% into the kill, vs ${fmtClock(use.theirs)} and ${fmt(use.theirShare * 100, 0)}% for ${G}. Using it earlier can also allow an extra use on longer fights.`,
+          group: { key: 'cooldowns', item: firstUse(name, use), note: 'First used later' },
         });
       }
     }
@@ -280,7 +324,9 @@ export function buildFindings(
       severity: early.length >= 2 ? 'medium' : 'low',
       area: 'Cooldowns',
       title: `Cooldowns used earlier than ${G}`,
-      detail: `${early.join(', ')}. ${Gc} hold their cooldowns and stack them together (often with a potion and the execute phase) instead of using them early in the pull.`,
+      detail: `${early.map((e) => firstUse(e.name, e.use)).join(', ')}. ${Gc} hold their cooldowns and stack them together (often with a potion and the execute phase) instead of using them early in the pull.`,
+      fix: { title: 'Hold your cooldowns', text: `You used ${early.map((e) => e.name).join(', ')} earlier in the pull than the ${G}.` },
+      group: { key: 'cooldowns', item: early.map((e) => firstUse(e.name, e.use)).join(', '), note: 'First used earlier' },
     });
   }
 
@@ -298,6 +344,8 @@ export function buildFindings(
         area: 'Consumes',
         title: `No ${CONSUME_NOUN[cat] ?? cat.toLowerCase()}`,
         detail: `${topWith.length} of ${n} ${G} used one (most common: ${popular}).`,
+        fix: { title: `Bring ${CONSUME_NOUN[cat] ?? cat.toLowerCase()}`, text: `${topWith.length} of ${n} ${G} did, mostly ${popular}.` },
+        group: { key: 'consumes', item: CONSUME_NOUN[cat] ?? cat.toLowerCase(), note: `Used by ${topWith.length} of ${n}` },
       });
     }
   }
@@ -313,6 +361,8 @@ export function buildFindings(
         area: 'Gear',
         title: `Missing ${slot.toLowerCase()} enchant`,
         detail: `${item.name} has no enchant; ${topEnchanted} of ${n} ${G} enchant this slot.`,
+        fix: { title: `Enchant your ${slot.toLowerCase()} slot`, text: `${topEnchanted} of ${n} ${G} do.` },
+        group: { key: 'enchants', item: slot.toLowerCase(), note: `Enchanted by ${topEnchanted} of ${n}` },
       });
     }
   }
@@ -332,7 +382,8 @@ export function buildFindings(
     const standers = top.filter((p) => (p.rageFromDamageTaken?.perMinute ?? 0) - rage.you >= 15);
     const sources = [...new Set(standers.map((p) => p.rageFromDamageTaken?.mainSource).filter(Boolean))];
     findings.push({
-      severity: standers.length >= n / 3 ? 'medium' : 'low',
+      // Standing in damage is their choice (or their raid's), not something to fix in your rotation.
+      severity: 'info',
       area: 'Rotation',
       title: `${Gc} took damage for rage`,
       detail: `${standers.map((p) => p.name).join(', ')} got up to ${Math.round(Math.max(...standers.map((p) => p.rageFromDamageTaken!.perMinute)))} rage/min from damage taken${sources.length ? `, mostly ${sources.join(', ')}` : ''}, vs your ${Math.round(rage.you)}. That rage goes into extra Heroic Strikes and bigger Executes; the sim can't model it, so it shows up as execution above 100%.`,
@@ -362,6 +413,7 @@ export function buildFindings(
           (mostCapped
             ? `${capped} of ${withHit.length} ${G} were at the cap.`
             : `Only ${capped} of ${withHit.length} ${G} were at the cap (median ${median(withHit.map((p) => p.hit!.pct)).toFixed(1)}%), so they mostly chose other stats too.`),
+        fix: { title: `Get ${(capPct - pct).toFixed(1)}% more hit`, text: `${pct.toFixed(1)}% against the ${capPct}% cap. ${capped} of ${withHit.length} ${G} were there.` },
       });
     } else if (pct > overCap(you.hit, whiteCap) + 2) {
       const specialCap = you.hit.raidCapPct ?? capPct;
@@ -411,6 +463,7 @@ export function buildFindings(
         ]
           .filter(Boolean)
           .join(' '),
+        ...(missing.length ? { fix: { title: `Take ${missing.join(', ')}`, text: `Most ${G} have ${missing.length > 1 ? 'these talents' : 'this talent'}.` } } : {}),
       });
     }
   }
@@ -501,6 +554,7 @@ function addFindings(you: PlayerFight, top: PlayerFight[], metrics: AnalysisResu
       detail:
         `${Gc} did a median of ${fmt(addDps.median, 0)} DPS on adds (${fmt(addShare.median, 0)}% of their damage); you did ${fmt(addDps.you, 0)} (${fmt(addShare.you, 0)}%). ` +
         `Warcraft Logs counts damage on adds, so that's about ${fmt(lostDps, 0)} DPS of your parse.${theirText}${theirText ? yourText : ''}`,
+      fix: { title: missed.length ? `Use ${missed.join(' and ')} on the adds` : 'Hit the adds more', text: `${fmt(addDps.you, 0)} DPS on them, the ${G} ${fmt(addDps.median, 0)}.` },
     },
   ];
 }
@@ -516,6 +570,7 @@ function absoluteFindings(you: PlayerFight, caster: boolean): Finding[] {
       area: 'Gear',
       title: 'Below the hit cap',
       detail: `Your ${caster ? 'spells' : 'special attacks'} miss ${fmt(you.hit.capPct - you.hit.pct)}% of the time against this boss (hit ${fmt(you.hit.pct)}% of ${fmt(you.hit.capPct)}%). Hit is usually the best stat until the cap.`,
+      fix: { title: `Get ${fmt(you.hit.capPct - you.hit.pct)}% more hit`, text: `${fmt(you.hit.pct)}% against the ${fmt(you.hit.capPct)}% cap.` },
     });
   }
   const bare = you.gear.filter((g) => g.canEnchant && !g.enchantId).map((g) => g.slot);
@@ -525,6 +580,7 @@ function absoluteFindings(you: PlayerFight, caster: boolean): Finding[] {
       area: 'Gear',
       title: `${bare.length} missing enchant${bare.length > 1 ? 's' : ''}`,
       detail: `No enchant on: ${bare.join(', ')}.`,
+      fix: { title: 'Enchant your gear', text: `Nothing on: ${bare.join(', ')}.` },
     });
   }
   const has = (category: string) => you.consumes.some((c) => c.category === category);

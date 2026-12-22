@@ -1,10 +1,12 @@
+import type { ReactNode } from 'react';
+
 import { SCORE_METRICS, healerScore, reliability, scoreReady, type HealerScore } from '../../../../shared/healerScore.ts';
 import type { HealerAnalysis } from '../../../../shared/types.ts';
 import { wclUrl } from '../../format.ts';
-import { REQUESTS_PER_KILL, heldBackOn, scoreRef, splitOf, useRollingScore } from '../../healerHistory.ts';
+import { REQUESTS_PER_KILL, heldBackOn, scoreRef, shownScore, splitOf, useRollingScore, type ScoredKill } from '../../healerHistory.ts';
 import { Hint } from '../Hint.tsx';
+import { pctClass } from '../RaidOverview.tsx';
 
-const tone = (v: number) => (v >= 60 ? 'good' : v <= 40 ? 'bad' : 'neutral');
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
 function steadiness(kills: number) {
@@ -13,19 +15,53 @@ function steadiness(kills: number) {
   return 'Steady';
 }
 
-function Big({ label, value, sub, hint }: { label: string; value?: number; sub: string; hint?: string }) {
+/** A score like a parse: big, in Warcraft Logs' colour for the percentile. */
+function Big({ label, value, main, hint, children }: { label: string; value?: number; main?: boolean; hint?: string; children: ReactNode }) {
   return (
-    <div className="kpi">
+    <div className={`hs-big ${main ? 'main' : ''}`}>
       <div className="eyebrow">
         {label}
         {hint && <Hint text={hint} />}
       </div>
-      <div className="kpi-value">
-        {value === undefined ? '–' : Math.round(value)}
-        {value !== undefined && <span className={`delta ${tone(value)}`}>{value >= 60 ? 'above most' : value <= 40 ? 'below most' : 'middle'}</span>}
-      </div>
-      <div className="kpi-sub">{sub}</div>
+      <div className={`hs-num ${value === undefined ? 'muted' : pctClass(shownScore(value))}`}>{value === undefined ? '–' : shownScore(value)}</div>
+      <div className="kpi-sub">{children}</div>
     </div>
+  );
+}
+
+/** One part of the score: a bar to its percentile, with the four weeks' average as a mark. */
+function Part({ label, kill, weeks }: { label: string; kill?: number; weeks?: number }) {
+  const v = kill ?? weeks;
+  if (v === undefined) return null;
+  const mark = kill !== undefined && weeks !== undefined && Math.abs(kill - weeks) >= 1 ? weeks : undefined;
+  return (
+    <div className="hs-part">
+      <span>{label}</span>
+      <div className="hs-track">
+        <div className={`hs-fill ${pctClass(shownScore(v))}`} style={{ width: `${Math.max(1, v)}%` }} />
+        {mark !== undefined && <i style={{ left: `${mark}%` }} title={`Last 4 weeks: ${shownScore(mark)}`} />}
+      </div>
+      <b className={pctClass(shownScore(v))}>{shownScore(v)}</b>
+    </div>
+  );
+}
+
+/** The score on each kill, oldest first. */
+function Trend({ kills }: { kills: ScoredKill[] }) {
+  const w = 260;
+  const h = 56;
+  const x = (i: number) => 6 + (i / (kills.length - 1)) * (w - 12);
+  const y = (p: number) => h - 6 - (p / 100) * (h - 12);
+  return (
+    <svg className="spark hs-trend" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Healer score on ${kills.length} kills, oldest first: ${kills.map((k) => shownScore(k.score.percentile)).join(', ')}`}>
+      <line x1="0" x2={w} y1={y(50)} y2={y(50)} className="spark-mid" />
+      <polyline points={kills.map((k, i) => `${x(i)},${y(k.score.percentile)}`).join(' ')} className="spark-line" />
+      {kills.map((k, i) => (
+        <circle key={`${k.report}:${k.fight}`} cx={x(i)} cy={y(k.score.percentile)} r="4.5" className={pctClass(shownScore(k.score.percentile))}>
+          <title>{`${day(k.startTime)}, ${k.name}: ${shownScore(k.score.percentile)}`}</title>
+        </circle>
+      ))}
+    </svg>
   );
 }
 
@@ -34,28 +70,16 @@ function Big({ label, value, sub, hint }: { label: string; value?: number; sub: 
  * the same spec in other raids, after taking out what the raid decides (see shared/healerScore.ts).
  */
 export function HealerScorePanel({ analysis: a }: { analysis: HealerAnalysis }) {
-  // Off until the pool is fit on WoW Forever kills, and without fetching the four weeks of kills.
-  if (!scoreReady(scoreRef)) {
-    return (
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Healer score</h2>
-            <p className="sub">
-              Comes back once it's fit on WoW Forever raid kills. Its reference pool was built from TBC healers, whose spells, mana and damage taken don't compare
-              with level 60 healing, so it would rank you on the wrong scale. Until then, the habits below are compared with your peers directly.
-            </p>
-          </div>
-        </div>
-      </section>
-    );
-  }
+  // Hidden with a pool from another game (scoreReady), and without fetching the four weeks.
+  if (!scoreReady(scoreRef)) return null;
   return <ScoreWithPool analysis={a} />;
 }
 
 function ScoreWithPool({ analysis: a }: { analysis: HealerAnalysis }) {
   const rolling = useRollingScore(a);
-  const spec = scoreRef.specs[a.you.specLabel];
+  // A spec with too few healers in the pool is there for the healing split only, without percentiles.
+  const pooled = scoreRef.specs[a.you.specLabel];
+  const spec = pooled?.metrics.hps ? pooled : undefined;
   const mine = a.scores?.find((s) => s.name === a.you.name)?.inputs;
   const kill: HealerScore | undefined = a.kill && mine ? healerScore(mine, scoreRef, a.encounter.id) : undefined;
   const n = rolling.kills.length;
@@ -63,7 +87,7 @@ function ScoreWithPool({ analysis: a }: { analysis: HealerAnalysis }) {
     const xs = rolling.kills.map((k) => get(k.score)).filter((v): v is number => v !== undefined);
     return xs.length ? xs.reduce((s, v) => s + v, 0) / xs.length : undefined;
   };
-  const weeks = n ? mean((s) => s.score) : undefined;
+  const weeks = n ? mean((s) => s.percentile) : undefined;
   const split = a.kill && a.scores?.length ? splitOf(a.scores, a.encounter.id) : undefined;
   // Kills and wipes: against each healer's usual share on the kills this browser has.
   const held = a.scores?.length ? heldBackOn({ report: a.report, encounterId: a.encounter.id, startTime: a.startTime, healers: a.scores }, rolling.stored) : [];
@@ -86,17 +110,19 @@ function ScoreWithPool({ analysis: a }: { analysis: HealerAnalysis }) {
   const killSub = !a.kill
     ? 'Only kills are scored'
     : !spec
-      ? `No ${a.you.specLabel}s in the reference pool yet`
+      ? `Too few ${a.you.specLabel}s in the reference pool yet`
       : kill && held.length
         ? `${youHeld ? 'You' : 'A healer'} held back: not in the 4-week score`
         : kill && split?.uneven
         ? 'Uneven healing split: not in the 4-week score'
         : kill
-          ? 'One kill is a rough read'
+          ? `Better than ${shownScore(kill.percentile)}% of ${a.you.specLabel} kills in other raids. One kill is a rough read.`
         : 'Too little measured on this kill';
   const weeksSub =
     (n ? `${n} kill${n === 1 ? '' : 's'} · ${steadiness(n)}` : rolling.loading ? 'Finding your kills…' : 'No scored kills yet') +
     (left ? ` · ${left} left out` : '');
+
+  const part = ({ key, label }: (typeof SCORE_METRICS)[number]) => <Part key={key} label={label} kill={kill?.parts[key]} weeks={mean((s) => s.parts[key])} />;
 
   return (
     <section className="panel">
@@ -104,48 +130,61 @@ function ScoreWithPool({ analysis: a }: { analysis: HealerAnalysis }) {
         <div>
           <h2>Healer score</h2>
           <p className="sub">
-            How you heal compared with {spec ? `${spec.healers} ${a.you.specLabel}s` : 'healers of your spec'} in other raids, after taking out what your raid decides for you: damage
-            taken per healer, number of healers, kill length and time on tanks. 50 is the middle.
+            Reads like a parse, but for how you heal: against {spec ? `${spec.healers} ${a.you.specLabel}s` : 'healers of your spec'} in other raids, with what your raid decides
+            taken out (damage taken per healer, number of healers, kill length, time on tanks).
           </p>
         </div>
       </div>
-      <div className="kpis three">
-        <Big label="This kill" value={kill?.score} sub={killSub} />
-        <Big
-          label="Last 4 weeks"
-          value={weeks}
-          sub={weeksSub}
-          hint={`The average over your kills in the four weeks up to this raid. One week's kills against the next were 0.49 alike, so ${n || 'a few'} kill${n === 1 ? '' : 's'} give about ${reliability(Math.max(n, 1)).toFixed(2)}; 32 kills about 0.8.`}
-        />
-        <div className="kpi">
-          <div className="eyebrow">Your kills</div>
+      <div className="hs">
+        <div className="hs-side">
+          <div className="hs-bigs">
+            <Big label="This kill" value={kill?.percentile} main>
+              {killSub}
+            </Big>
+            <Big
+              label="Last 4 weeks"
+              value={weeks}
+              hint={`Your average over your kills in the four weeks up to this raid. One kill says little, and it settles as more come in: how far to trust it goes from 0 to 1, about ${reliability(Math.max(n, 1)).toFixed(2)} at ${Math.max(n, 1)} kill${n > 1 ? 's' : ''} and 0.8 at 32.`}
+            >
+              {weeksSub}
+            </Big>
+          </div>
+          {rolling.kills.length > 1 && <Trend kills={rolling.kills} />}
           {rolling.fetching ? (
-            <>
-              <div className="kpi-value">
-                {rolling.fetching.done}
-                <span className="unit">of {rolling.fetching.of}</span>
-              </div>
+            <div>
               <div className="kpi-bar">
                 <div style={{ width: `${(rolling.fetching.done / Math.max(1, rolling.fetching.of)) * 100}%` }} />
               </div>
-              <div className="kpi-sub">Fetching kills on your key</div>
-            </>
+              <div className="kpi-sub">
+                Fetching kill {Math.min(rolling.fetching.done + 1, rolling.fetching.of)} of {rolling.fetching.of} on your key
+              </div>
+            </div>
           ) : rolling.missing.length > 0 ? (
-            <>
+            <div className="hs-more">
               <button className="btn primary" onClick={rolling.fetchMissing}>
                 Score {rolling.missing.length} more kill{rolling.missing.length === 1 ? '' : 's'}
               </button>
-              <div className="kpi-sub">
-                About {rolling.missing.length * REQUESTS_PER_KILL} requests on your key, once: this browser keeps them, for every healer in those kills.
-              </div>
-            </>
+              <span className="kpi-sub">About {rolling.missing.length * REQUESTS_PER_KILL} requests on your key, once: this browser keeps them.</span>
+            </div>
           ) : (
-            <>
-              <div className="kpi-value">{listed.length}</div>
-              <div className="kpi-sub">{rolling.loading ? 'Looking up your ranked kills…' : rolling.history ? `Ranked kills since ${day(rolling.history.from)}, all here` : 'This kill only'}</div>
-            </>
+            rolling.history && <div className="kpi-sub">All your ranked kills since {day(rolling.history.from)} are here.</div>
           )}
         </div>
+        {(kill || n > 0) && (
+          <div className="hs-parts">
+            <div className="hs-group">
+              How you heal <span className="muted">half the score</span>
+            </div>
+            {SCORE_METRICS.filter((m) => m.key !== 'hps').map(part)}
+            <div className="hs-group">
+              How much you heal <span className="muted">the other half</span>
+            </div>
+            {SCORE_METRICS.filter((m) => m.key === 'hps').map(part)}
+            <div className="hs-legend small muted">
+              Each bar is a percentile: longer is better.{n > 1 && kill ? ' The upright mark is your last 4 weeks.' : ''}
+            </div>
+          </div>
+        )}
       </div>
       {rolling.error && <div className="notes small">Couldn't get all your kills: {rolling.error}</div>}
       {held.length > 0 && (
@@ -163,31 +202,6 @@ function ScoreWithPool({ analysis: a }: { analysis: HealerAnalysis }) {
           other raids' kills here stay under {times(split.threshold!)}. Healers taking turns holding back so one gets a high parse look like this, so the kill is left out
           of every healer's 4-week score.
         </div>
-      )}
-      {(kill || n > 0) && (
-        <table className="t">
-          <thead>
-            <tr>
-              <th>Part</th>
-              <th className="num">This kill</th>
-              <th className="num">Last 4 weeks</th>
-            </tr>
-          </thead>
-          <tbody>
-            {SCORE_METRICS.map(({ key, label }) => {
-              const k = kill?.parts[key];
-              const w = mean((s) => s.parts[key]);
-              if (k === undefined && w === undefined) return null;
-              return (
-                <tr key={key}>
-                  <td>{label}</td>
-                  <td className="num mono">{k === undefined ? '–' : Math.round(k)}</td>
-                  <td className="num mono">{w === undefined ? '–' : Math.round(w)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
       )}
       {listed.length > 1 && (
         <details>
@@ -209,7 +223,7 @@ function ScoreWithPool({ analysis: a }: { analysis: HealerAnalysis }) {
                     </a>
                   </td>
                   <td className="small muted">{outReason(k) ? `${outReason(k)}, left out` : ''}</td>
-                  <td className="num mono">{Math.round(k.score.score)}</td>
+                  <td className={`num mono strong ${pctClass(shownScore(k.score.percentile))}`}>{shownScore(k.score.percentile)}</td>
                 </tr>
               ))}
             </tbody>
@@ -217,8 +231,8 @@ function ScoreWithPool({ analysis: a }: { analysis: HealerAnalysis }) {
         </details>
       )}
       <div className="notes small">
-        Percentiles among {scoreRef.pool}. Each part is how you rank on it; the score is the average of the habits (the first four) and HPS for your situation. It measures how you
-        heal, not who saved the raid: which heals end up saving someone depends on the fight more than on the healer.
+        Compared with {scoreRef.pool}. Colors are Warcraft Logs' own for a parse. The score measures how you heal, not who saved the raid: which heals end up saving someone
+        depends on the fight more than on the healer.
       </div>
     </section>
   );

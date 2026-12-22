@@ -70,3 +70,22 @@ test('the limit on sims at once holds when one finishes just as another is asked
 test('your own sim failing fails the run', async () => {
   await assert.rejects(runScenarios(stored(), fakeRun((r) => Math.round(r.encounter.duration) !== PEER_SEC), 20), /WoWSims failed: test/);
 });
+
+test('a mana potion is not traded for a damage potion, any other potion is', async () => {
+  const drank = (raw: PlayerFightRaw, name: string, simId: number): PlayerFightRaw => ({
+    ...raw,
+    consumes: { ...raw.consumes, list: [...raw.consumes.list.filter((c) => c.category !== 'Potion'), { category: 'Potion', name, simId, simulated: true }] },
+  });
+  const consumesOf = async (mine: [string, number], theirs: [string, number]) => {
+    const s = stored();
+    const result = await runScenarios({ ...s, you: drank(you, ...mine), top: [drank(peer, ...theirs)] }, fakeRun(() => false), 20);
+    return result.scenarios.find((x) => x.key === 'consumes')!;
+  };
+  const mana: [string, number] = ['Major Mana Potion', 13444];
+  const rage: [string, number] = ['Mighty Rage Potion', 13442];
+  const demon: [string, number] = ['Potion of Demon Slaying', 9224];
+  const kept = await consumesOf(mana, demon);
+  assert.ok(!kept.changes?.some((c) => c.startsWith('Potion:')), kept.changes?.join());
+  assert.match(kept.description, /So is your Major Mana Potion/);
+  assert.ok((await consumesOf(demon, rage)).changes?.includes('Potion: Potion of Demon Slaying → Mighty Rage Potion'));
+});

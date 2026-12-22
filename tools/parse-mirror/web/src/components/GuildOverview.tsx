@@ -4,7 +4,7 @@ import type { GuildFight, GuildSummary } from '../../../shared/types.ts';
 import { downloadCsv } from '../csv.ts';
 import { fmt, fmtDate, itemIcon, medianOf as median, wclReportUrl, wclUrl } from '../format.ts';
 import { Hint } from './Hint.tsx';
-import { DebuffsPanel, GearPanel, PlayerName, RaidBuffsPanel, shortBoss } from './RaidChecks.tsx';
+import { DebuffsPanel, GearPanel, PlayerName, RaidBuffsPanel, bossName } from './RaidChecks.tsx';
 import { pctClass } from './RaidOverview.tsx';
 import { HealerRaidPanel } from './healer/HealerRaid.tsx';
 import { TankRaidPanel } from './tank/TankRaid.tsx';
@@ -196,13 +196,13 @@ export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary;
           </div>
         </div>
         <div className="table-scroll">
-          <table className={`t guild ${view === 'parse' ? '' : 'consumes-view'}`}>
+          <table className={`t guild ${view === 'parse' ? 'parse-grid' : 'consumes-view'}`}>
             <thead>
               <tr>
                 <th>Player</th>
                 {guild.bosses.map((b) => (
                   <th key={b.fight} className="num boss-col" title={b.name}>
-                    {shortBoss(b.name)}
+                    {bossName(b.name)}
                   </th>
                 ))}
                 <th className="num">{view === 'parse' ? 'Median' : 'Kills'}</th>
@@ -252,7 +252,7 @@ export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary;
                               {label}
                             </button>
                           ) : (
-                            <a href={wclUrl(guild.report, b.fight, p.source)} target="_blank" rel="noreferrer">
+                            <a className="cell" href={wclUrl(guild.report, b.fight, p.source)} target="_blank" rel="noreferrer">
                               {label}
                             </a>
                           )}
@@ -265,7 +265,7 @@ export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary;
                       );
                     })}
                     {view === 'parse' ? (
-                      <td className={`num mono strong ${med !== undefined && p.dps ? pctClass(med) : 'muted'}`}>{med !== undefined && p.dps ? fmt(med) : '–'}</td>
+                      <td className={`num mono strong ${med !== undefined && p.dps ? pctClass(med) : 'muted'}`}><span className="cell">{med !== undefined && p.dps ? fmt(med) : '–'}</span></td>
                     ) : (
                       <td className={`num mono ${okKills < kills.length ? 'muted' : 'up-ok'}`}>
                         {okKills}/{kills.length}

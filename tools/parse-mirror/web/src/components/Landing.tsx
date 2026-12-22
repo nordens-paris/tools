@@ -26,6 +26,7 @@ interface Props {
 }
 
 export function Landing({ onAnalyze, onRaid, onGuild, onOpen, loading }: Props) {
+  const specs = [...SUPPORTED, ...HEALERS, ...TANKS];
   const [key, setKey] = useState(0);
   const [initialUrl, setInitialUrl] = useState('');
   const last = lastOpened();
@@ -48,16 +49,11 @@ export function Landing({ onAnalyze, onRaid, onGuild, onOpen, loading }: Props) 
         <div className="eyebrow">{GUILD_NAME}</div>
         <h1>{APP_NAME}</h1>
       </div>
-      <p className="lede">
-        Paste a log to see how you did on every boss, or a single boss to see what better players of your spec do differently and what it's worth in DPS. On a boss nobody has a ranked kill on yet, you're compared with other logs of it, or with the sim of your own gear.
-      </p>
-      <div className="preview-note" role="note">
-        <span className="preview-tag">Preview</span>
-        <span>
-          Works with <strong>{game.name}</strong> raid logs from {game.wclHost}: Hyjal Summit, Barrow Deeps and Onyxia. Warriors (Fury, Arms), Rogues (all three specs), Enhancement and Elemental Shamans, Retribution Paladins, Feral cats, Mages, Warlocks and Hunters (all three specs each), Shadow Priests and Balance Druids have the full analysis so far, and the WoWSims Forever sim changes every few hours, so expect rough edges.
-        </span>
-      </div>
+      <p className="lede">Paste a Warcraft Logs link. See what better players of your spec do differently, and what it's worth in DPS.</p>
       <LogSearch key={key} variant="hero" onAnalyze={onAnalyze} onRaid={onRaid} onGuild={onGuild} loading={loading} initialUrl={initialUrl} />
+      <div className="muted small">
+        Works with {game.name} raid logs: Hyjal Summit, Barrow Deeps and Onyxia. Preview: the sim still changes often.
+      </div>
       {last && (
         <button className="ghost continue" onClick={openLast} disabled={loading}>
           Continue: {last.label} →
@@ -99,22 +95,12 @@ export function Landing({ onAnalyze, onRaid, onGuild, onOpen, loading }: Props) 
         ))}
       </div>
       <div className="supported">
-        Supported:
-        {SUPPORTED.map((s) => (
-          <span key={`${s.specName} ${s.className}`} className="spec-chip">
-            <img src={specIcon(s.className, s.specName)} alt="" />
-            {specLabel(s.specName)} {s.className}
-          </span>
-        ))}
-      </div>
-      <div className="supported">
-        {game.rolesNeedOwnKey ? 'Healers and tanks (with your own API key):' : 'Healers and tanks:'}
-        {[...HEALERS, ...TANKS].map((s) => (
-          <span key={`${s.specName} ${s.className}`} className="spec-chip">
-            <img src={specIcon(s.className, s.specName)} alt="" />
-            {specLabel(s.specName)} {s.className}
-          </span>
-        ))}
+        <span>All {specs.length} specs</span>
+        {specs.map((s) => {
+          const name = `${specLabel(s.specName)} ${s.className}`;
+          return <img key={name} src={specIcon(s.className, s.specName)} alt={name} title={name} />;
+        })}
+        {game.rolesNeedOwnKey && <span className="supported-note">Healers and tanks need your own API key.</span>}
       </div>
     </section>
   );

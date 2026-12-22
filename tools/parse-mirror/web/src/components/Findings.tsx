@@ -1,19 +1,22 @@
-import { useState } from 'react';
-
-import type { Finding, Severity } from '../../../shared/types.ts';
+import type { Severity } from '../../../shared/types.ts';
+import { groupFindings, type AnyFinding } from '../findingGroups.ts';
 import { useGroup } from '../group.ts';
 
 const LABEL: Record<Severity, string> = { high: 'Big impact', medium: 'Worth fixing', low: 'Minor', info: 'Context' };
 const ICON: Record<Severity, string> = { high: '!!', medium: '!', low: '·', info: 'i' };
-const PILL: Record<Severity, string> = { high: 'bad', medium: 'warn', low: '', info: 'acc' };
 
-/** `area` groups the findings (DPS areas, or healer tabs). `alone`: there was nobody to compare with. */
-export function Findings({ findings, warnings, alone }: { findings: (Omit<Finding, 'area'> & { area: string })[]; warnings: string[]; alone?: boolean }) {
-  const [area, setArea] = useState<string>();
+/**
+ * Every finding, with those of one kind merged. What explains the numbers without being your play is folded away.
+ * `area` is a DPS area or a healer or tank tab. `shown`: titles already in Fix first, left out here.
+ * `alone`: there was nobody to compare with.
+ */
+export function Findings({ findings, warnings, alone, shown = [] }: { findings: AnyFinding[]; warnings: string[]; alone?: boolean; shown?: string[] }) {
   const G = useGroup();
-  const areas = [...new Set(findings.map((f) => f.area))];
-  const shown = area ? findings.filter((f) => f.area === area) : findings;
-  const actionable = findings.filter((f) => f.severity !== 'info').length;
+  const groups = groupFindings(findings.filter((f) => !shown.includes(f.title)));
+  const actionable = groups.filter((g) => g.severity !== 'info');
+  const context = groups.filter((g) => g.severity === 'info');
+  const total = actionable.reduce((n, g) => n + g.count, 0);
+  const merged = actionable.some((g) => g.count > 1);
 
   return (
     <section className="panel">
@@ -21,42 +24,49 @@ export function Findings({ findings, warnings, alone }: { findings: (Omit<Findin
         <div>
           <h2>What to look at</h2>
           <p className="sub">
-            {actionable
-              ? `${actionable} thing${actionable === 1 ? '' : 's'} to improve, ranked by impact.`
-              : alone
-                ? 'Nobody to compare with on this kill, so nothing is ranked.'
-                : `Nothing stands out against ${G.noun}.`}{' '}
-            Context items explain differences that aren't about your play.
+            {total
+              ? `${total} finding${total === 1 ? '' : 's'}${merged ? ` in ${actionable.length} group${actionable.length === 1 ? '' : 's'}` : ''}, biggest first.`
+              : shown.length
+                ? 'Nothing more than what’s in Fix first.'
+                : alone
+                  ? 'Nobody to compare with on this kill, so nothing is ranked.'
+                  : `Nothing stands out against ${G.noun}.`}
           </p>
         </div>
       </div>
-      {areas.length > 1 && (
-        <div className="filter-row">
-          <button aria-pressed={!area} onClick={() => setArea(undefined)}>
-            All {findings.length}
-          </button>
-          {areas.map((a) => (
-            <button key={a} aria-pressed={area === a} onClick={() => setArea(area === a ? undefined : a)}>
-              {a} {findings.filter((f) => f.area === a).length}
-            </button>
-          ))}
-        </div>
-      )}
-      <ul className="findings">
-        {shown.map((f, i) => (
-          <li key={i} className={`finding sev-${f.severity}`}>
-            <div className="finding-icon">{ICON[f.severity]}</div>
-            <div>
-              <div className="finding-title">
-                {f.title}
-                <span className={`pill ${PILL[f.severity]}`}>{LABEL[f.severity]}</span>
-                <span className="pill">{f.area}</span>
+      {actionable.length > 0 && (
+        <ul className="findings">
+          {actionable.map((f) => (
+            <li key={f.title} className={`finding sev-${f.severity}`}>
+              <div className="finding-icon" title={LABEL[f.severity]}>
+                {merged ? f.count : ICON[f.severity]}
               </div>
-              <div className="finding-detail">{f.detail}</div>
-            </div>
-          </li>
-        ))}
-      </ul>
+              <div>
+                <div className="finding-title">
+                  {f.title}
+                  <span className="pill">{f.area}</span>
+                </div>
+                <div className="finding-detail">{f.detail}</div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {context.length > 0 && (
+        <details className="fold context">
+          <summary>
+            <span className="strong">Why the numbers differ</span>
+            <span className="muted small">{context.map((f) => f.title).join(' · ')}</span>
+          </summary>
+          <ul className="fold-list">
+            {context.map((f) => (
+              <li key={f.title}>
+                <span className="strong">{f.title}.</span> {f.detail}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {warnings.length > 0 && (
         <div className="notes">
           <ul>

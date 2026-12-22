@@ -4,6 +4,7 @@ import type { RaidSummary, TankRaidRow, TankRaidSummary } from '../../../../shar
 import { raidTanks } from '../../roles.ts';
 import { fmt, fmtTime, medianOf as median, wclUrl } from '../../format.ts';
 import { Hint } from '../Hint.tsx';
+import { BossArrow, BossCell, BossRow } from '../RaidChecks.tsx';
 import { HealerKeyNote, useRolesAllowed } from '../healer/HealerRaid.tsx';
 import { iconOf, pct } from '../healer/HealerTables.tsx';
 
@@ -57,7 +58,7 @@ export function TankBossTable({ raid, onOpen, loading }: { raid: RaidSummary; on
       <div className="panel-head">
         <div>
           <h2>Boss kills</h2>
-          <p className="sub">Your tanking on each kill. Open a boss to compare with tanks of your class and role from well-run raids.</p>
+          <p className="sub">Your tanking on each kill. Click a boss to compare with tanks of your class and role from well-run raids.</p>
         </div>
       </div>
       <div className="table-scroll">
@@ -80,14 +81,13 @@ export function TankBossTable({ raid, onOpen, loading }: { raid: RaidSummary; on
           <tbody>
             {raid.bosses.map((b) => {
               const t = b.tanking;
+              const why = t ? undefined : 'Not tanking on this kill';
+              const open = () => !loading && onOpen(b.fight);
               return (
-                <tr key={b.fight}>
-                  <td>
-                    <a className="strong" href={wclUrl(raid.report, b.fight, raid.player.source).replace('type=damage-done', 'type=damage-taken')} target="_blank" rel="noreferrer">
-                      {b.name}
-                    </a>
-                    <div className="muted small mono">{fmtTime(b.durationSec)}</div>
-                  </td>
+                <BossRow key={b.fight} onOpen={open} why={why}>
+                  <BossCell name={b.name} log={wclUrl(raid.report, b.fight, raid.player.source).replace('type=damage-done', 'type=damage-taken')} onOpen={open} why={why}>
+                    {fmtTime(b.durationSec)}
+                  </BossCell>
                   {t ? (
                     <>
                       <td className="small">
@@ -108,12 +108,8 @@ export function TankBossTable({ raid, onOpen, loading }: { raid: RaidSummary; on
                       Not tanking on this kill
                     </td>
                   )}
-                  <td className="num">
-                    <button disabled={!t || loading} onClick={() => onOpen(b.fight)}>
-                      Analyze
-                    </button>
-                  </td>
-                </tr>
+                  <BossArrow why={why} />
+                </BossRow>
               );
             })}
           </tbody>

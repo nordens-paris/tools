@@ -38,11 +38,19 @@ export interface HealerScoreRef {
   version: string;
   /**
    * The game the pool's kills are from. A TBC pool doesn't fit WoW Forever's level 60 healing (other spells, mana
-   * and damage taken), so the score, the healing split and the held-back check stay off until it's rebuilt.
+   * and damage taken): with one, the score, the healing split and the held-back check are off.
    */
   game?: 'tbc' | 'forever';
+  /**
+   * False turns the healing split and the held-back check off, and leaves the score on: they're about what single raids
+   * do, so they need more kills per boss than the score does.
+   */
+  splitChecks?: boolean;
   pool: string;
-  /** Per spec: per metric, the context fit and the pool's adjusted values at every 2nd percentile. */
+  /**
+   * Per spec: per metric, the context fit and the pool's adjusted values at every 2nd percentile. No metrics: too few
+   * healers of the spec in the pool to score it.
+   */
   specs: Record<
     string,
     {
@@ -51,6 +59,8 @@ export interface HealerScoreRef {
       metrics: Partial<Record<ScoreMetric, { beta: number[]; q: number[] }>>;
       /** The spec's usual share of a kill's healer healing, times the healer count (1 = an even split). */
       share: number;
+      /** The pool's scores at every 2nd percentile, corrected for the boss: what turns a score into `percentile`. */
+      scores?: number[];
     }
   >;
   /**
@@ -62,7 +72,10 @@ export interface HealerScoreRef {
 }
 
 export interface HealerScore {
+  /** The average of the parts. It bunches up around 50 (nobody is best at everything), so it isn't shown as it is. */
   score: number;
+  /** The share of the spec's kills in the pool with a lower score (0-100), read like a parse. This is what's shown. */
+  percentile: number;
   /** Percentile per metric (higher is better), for the metrics the healer has. */
   parts: Partial<Record<ScoreMetric, number>>;
 }
@@ -142,6 +155,9 @@ function percentile(v: number, q: number[]) {
 /** Whether the pool fits the game: off for the TBC pool (see HealerScoreRef.game). */
 export const scoreReady = (ref: HealerScoreRef) => ref.game !== 'tbc';
 
+/** Whether the healing split and the held-back check are on (see HealerScoreRef.splitChecks). */
+export const splitChecksOn = (ref: HealerScoreRef) => scoreReady(ref) && ref.splitChecks !== false;
+
 /**
  * The score for one kill, or undefined if the spec isn't in the pool or too little was measured.
  * `encounterId`: the boss, for its correction (a boss the pool doesn't have gets none).
@@ -162,12 +178,14 @@ export function healerScore(s: HealerScoreInputs, ref: HealerScoreRef, encounter
   const habits = HABITS.map((k) => parts[k]).filter((v): v is number => v !== undefined);
   // Idle and reaction need someone to drop low: a calm kill for a tank healer may have neither.
   if (habits.length < 2 || parts.hps === undefined) return undefined;
-  return { score: (habits.reduce((a, b) => a + b, 0) / habits.length + parts.hps) / 2, parts };
+  const score = (habits.reduce((a, b) => a + b, 0) / habits.length + parts.hps) / 2;
+  return { score, percentile: spec.scores ? percentile(score, spec.scores) : score, parts };
 }
 
 /**
- * How far an average over several kills can be trusted (0-1): one night's 8 kills against the next
- * week's were 0.49 alike, so by Spearman-Brown about 0.66 at 16 kills and 0.8 at 32.
+ * How far an average over several kills can be trusted (0-1): in TBC one night's 8 kills against
+ * the next week's were 0.49 alike, so by Spearman-Brown about 0.66 at 16 kills and 0.8 at 32. WoW Forever's pool is at
+ * least as steady so far (0.50 between two nights of up to 3 kills, 14 healers), too few to raise it.
  */
 export const reliability = (kills: number) => {
   const k = kills / 8;
@@ -189,7 +207,7 @@ export interface HealingSplit {
 }
 
 export function healingSplit(healers: { name: string; spec: string; hps: number }[], ref: HealerScoreRef, encounterId?: number): HealingSplit | undefined {
-  if (!scoreReady(ref)) return undefined;
+  if (!splitChecksOn(ref)) return undefined;
   const known = healers.filter((h) => ref.specs[h.spec] && h.hps > 0);
   // Two healers (Zul'Aman) split however the assignment says; three is the least to judge.
   if (known.length < 3) return undefined;
@@ -251,7 +269,7 @@ export function heldBack(
   ref: HealerScoreRef,
   usualIdleOf: (name: string) => number | undefined = () => undefined,
 ): HeldBack[] {
-  if (!scoreReady(ref)) return [];
+  if (!splitChecksOn(ref)) return [];
   const shares = healingShares(fight.healers, ref);
   const rels = fight.healers.map((h) => ({ name: h.name, rel: (shares.get(h.name) ?? 0) / (usual(h.name) ?? Infinity) }));
   const out: HeldBack[] = [];

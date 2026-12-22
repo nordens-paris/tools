@@ -15,6 +15,7 @@ import { collectPlayerFight, findFight, type PlayerFightRaw } from './collect.ts
 import { addNames } from './adds.ts';
 import { buildFindings } from './findings.ts';
 import { markSharedGaps } from './gaps.ts';
+import { infernoUses, usedInfernal } from './infernal.ts';
 import { bossMeleeShares, TANKED_SHARE } from './tank/data.ts';
 import { median } from './stats.ts';
 
@@ -162,7 +163,12 @@ export async function analyze(
   markSharedGaps(you, top, spec.caster);
 
   const metrics = buildMetrics(spec, you.fight, top.map((t) => t.fight));
-  const groupFindings = buildFindings(spec, you.fight, top.map((t) => t.fight), metrics, group);
+  // Only when the group summoned an Infernal and you didn't: was yours on cooldown, or used later?
+  const infernos =
+    spec.className === 'Warlock' && !usedInfernal(you.fight) && top.some((t) => usedInfernal(t.fight))
+      ? await infernoUses(client, report, fights, fightId, actor.name).catch(() => undefined)
+      : undefined;
+  const groupFindings = buildFindings(spec, you.fight, top.map((t) => t.fight), metrics, group, infernos);
   // A tank is judged by threat and staying alive, not by a DPS rotation: say so, and leave out the
   // rotation and cooldown findings, which would compare a tank with DPS players and a DPS sim.
   const tankedShare = await tankedPromise;
@@ -176,13 +182,16 @@ export async function analyze(
   const adds = you.fight.adds;
   if (adds && adds.damagePct >= 15) {
     const names = addNames(adds);
-    const counts = `${Math.round(adds.damagePct)}% of your damage went to adds (${names}). It counts, as it does on Warcraft Logs`;
+    const counts = `The adds were ${names}. Damage on them counts, as it does on Warcraft Logs`;
     const fought = `so your sim fought the same ${adds.count} adds, each from your first hit on it to its death,`;
-    warnings.push(
-      rotationAdds(spec, setupFromRaw(you, spec)) === 'aoe'
+    findings.push({
+      severity: 'info',
+      area: 'Fight',
+      title: `${Math.round(adds.damagePct)}% of your damage went to adds`,
+      detail: rotationAdds(spec, setupFromRaw(you, spec)) === 'aoe'
         ? `${counts}, ${fought} and switched to its AoE spells while three or more targets were up. The ${group.players} each had theirs in their own sims.`
         : `${counts}, ${fought} but the sim's ${spec.specName} rotation${spec.wcl.actorType === 'Warlock' ? ' without Hellfire (you cast none)' : ''} has no AoE: it stays on the boss, and only what hits several targets by itself reaches the adds. Your damage on them can put you over 100% of it.`,
-    );
+    });
   }
   if (you.combatant === undefined) warnings.push('No gear/talent info in the log for this player (combatant info missing).');
   // New gear reaches the sim's item database a while after it reaches the game.

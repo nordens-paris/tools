@@ -1,5 +1,5 @@
 import type { MetricRow, PlayerFight } from '../../../shared/types.ts';
-import { abilityIcon, fmt } from '../format.ts';
+import { abilityIcon, fmt, fmtSigned } from '../format.ts';
 import { useGroup } from '../group.ts';
 
 interface Props {
@@ -7,18 +7,24 @@ interface Props {
   subtitle?: string;
   rows: MetricRow[];
   top: PlayerFight[];
+  /** Adds a Gap column, puts the rows furthest behind first and folds the ones the group rarely uses. */
+  byGap?: boolean;
 }
 
 /** You vs the top 10: grey bar = top 10 range, line = median, dot = you. */
-export function MetricTable({ title, subtitle, rows, top }: Props) {
+export function MetricTable({ title, subtitle, rows, top, byGap }: Props) {
   const G = useGroup();
   if (!rows.length) return null;
+  // Without a group there's no gap to sort by.
+  const gap = !!byGap && top.length > 0;
+  const rare = gap ? rows.filter((r) => r.median < 1 && r.you < 1) : [];
+  const shown = gap ? rows.filter((r) => !rare.includes(r)).sort((a, b) => a.you - a.median - (b.you - b.median)) : rows;
   return (
     <section className="panel">
       <div className="panel-head">
         <div>
           <h2>{title}</h2>
-          {subtitle && <p className="sub">{subtitle}</p>}
+          {(subtitle || gap) && <p className="sub">{subtitle ?? 'Furthest behind first.'}</p>}
         </div>
         <div className="legend">
           {top.length > 0 && (
@@ -36,22 +42,36 @@ export function MetricTable({ title, subtitle, rows, top }: Props) {
           </span>
         </div>
       </div>
-      <div className="metric-table">
+      <div className={`metric-table ${gap ? 'with-gap' : ''}`}>
         <div className="metric-row metric-head">
           <div>Ability</div>
           <div className="num">You</div>
           <div className="num">Median</div>
+          {gap && <div className="num">Gap</div>}
           <div>{G.short}</div>
         </div>
-        {rows.map((r) => (
-          <MetricRowView key={r.key} row={r} top={top} />
+        {shown.map((r) => (
+          <MetricRowView key={r.key} row={r} top={top} gap={gap} />
         ))}
+        {rare.length > 0 && (
+          <details className="fold">
+            <summary>
+              <span>
+                {rare.length} rarely used by {G.noun}
+              </span>
+              <span className="muted small">{rare.map((r) => r.label).join(', ')}</span>
+            </summary>
+            {rare.map((r) => (
+              <MetricRowView key={r.key} row={r} top={top} gap />
+            ))}
+          </details>
+        )}
       </div>
     </section>
   );
 }
 
-function MetricRowView({ row, top }: { row: MetricRow; top: PlayerFight[] }) {
+function MetricRowView({ row, top, gap }: { row: MetricRow; top: PlayerFight[]; gap?: boolean }) {
   const digits = row.digits ?? (row.unit === '%' || row.unit === 's' ? 0 : 1);
   const scaleMax = Math.max(row.max, row.you, 1) * 1.08;
   const pos = (v: number) => `${(v / scaleMax) * 100}%`;
@@ -80,6 +100,7 @@ function MetricRowView({ row, top }: { row: MetricRow; top: PlayerFight[] }) {
         {alone ? '–' : fmt(row.median, digits)}
         {!alone && row.unit && <span className="unit">{row.unit}</span>}
       </div>
+      {gap && <div className={`num strong ${diff < 0 && row.median >= 1 && (row.you < row.min || diff < -0.3 * row.median) ? 'tone-bad' : fmt(diff, digits) !== fmt(0, digits) && diff > 0 ? 'tone-good' : 'muted'}`}>{fmtSigned(diff, digits)}</div>}
       <div className="rangebar" title={tooltip}>
         {!alone && <div className="range" style={{ left: pos(row.min), width: `calc(${pos(row.max)} - ${pos(row.min)})` }} />}
         {!alone && <div className="median-tick" style={{ left: pos(row.median) }} />}

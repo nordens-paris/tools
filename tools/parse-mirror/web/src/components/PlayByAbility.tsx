@@ -23,13 +23,15 @@ export function usePlayByAbility(execution: SimPlayerResult[]) {
   }, [execution]);
 }
 
-/** One sentence on the ability that costs you most, worded from why (casts, per cast or the group). */
-export function abilityFindingText(hit: NonNullable<ReturnType<typeof biggestAbilityGap>>, G: Group): { title: string; detail: string } {
+/** One sentence on the ability that costs you most, worded from why (casts, per cast or the group), and a short one for a card. */
+export function abilityFindingText(hit: NonNullable<ReturnType<typeof biggestAbilityGap>>, G: Group): { title: string; detail: string; short: string } {
   const { row, reason } = hit;
   const unit = row.byHits ? 'hits' : 'casts';
   const title = `${row.name}: ${fmt(row.gap)} DPS behind ${G.noun}`;
-  // The reason's own part of the gap; "of those N" when the rest of the gap comes from elsewhere.
-  const about = (part: number) => `about ${fmt(part)} DPS${Math.abs(part - row.gap) >= 5 ? ` of those ${fmt(row.gap)}` : ''}`;
+  // The reason's own part of the gap: less than all of it, or more, since the part is against your own sim and
+  // the gap against the group, who can lose some there too.
+  const about = (part: number) =>
+    part <= row.gap - 5 ? `about ${fmt(part)} of the ${fmt(row.gap)} DPS` : part >= row.gap + 5 ? `about ${fmt(part)} DPS against your sim, ${fmt(row.gap)} once compared with ${G.noun}` : `about ${fmt(part)} DPS`;
   if (reason === 'casts' && row.perMinute !== undefined && row.simPerMinute !== undefined) {
     // Time spent on another ability instead shows up as a gain in that ability's row. Hits without casts (melee,
     // procs, Windfury Totem) follow the time spent hitting the boss instead.
@@ -39,22 +41,25 @@ export function abilityFindingText(hit: NonNullable<ReturnType<typeof biggestAbi
     if (!row.perMinute) {
       return {
         title,
+        short: `Your sim ${row.byHits ? 'lands' : 'casts'} it ${fmt(row.simPerMinute, 1)} times a minute, you didn't.`,
         detail: `The sim of your setup ${row.byHits ? 'lands' : 'casts'} ${row.name} ${fmt(row.simPerMinute, 1)} times per minute and you didn't ${row.byHits ? 'land' : 'cast'} it: ${about(-row.castsPart!)}.${instead}`,
       };
     }
     return {
       title,
+      short: `${fmt(row.perMinute, 1)} ${unit} a minute against ${fmt(row.simPerMinute, 1)} in your sim.`,
       detail: `You ${row.byHits ? 'landed' : 'cast'} ${row.name} ${fmt(row.simPerMinute - row.perMinute, 1)} fewer times per minute than your setup allows in the sim (${fmt(row.perMinute, 1)} vs ${fmt(row.simPerMinute, 1)}); that's ${about(-row.castsPart!)}.${instead}`,
     };
   }
   if (reason === 'perCast' && row.perCast !== undefined && row.simPerCast !== undefined) {
     return {
       title,
+      short: `${fmt(row.perCast)} damage per ${unit === 'hits' ? 'hit' : 'cast'} against ${fmt(row.simPerCast)} in your sim.`,
       detail: `Your ${row.name} did ${fmt(row.perCast)} per ${unit === 'hits' ? 'hit' : 'cast'} against ${fmt(row.simPerCast)} in the sim, luck removed: ${about(-row.perCastPart!)}. Missing buffs or debuffs, clipped DoTs and hits on adds lower it.`,
     };
   }
   const pace = row.groupPerMinute !== undefined && row.perMinute !== undefined ? ` They ${row.byHits ? 'landed' : 'cast'} it ${fmt(row.groupPerMinute, 1)} times per minute (median), you ${fmt(row.perMinute, 1)}.` : '';
-  return { title, detail: `${G.Noun} got more out of ${row.name} than their sims expect, by about ${fmt(row.gap)} DPS more than you did.${pace}` };
+  return { title, short: `${G.Noun} got more out of it than their sims expect.`, detail: `${G.Noun} got more out of ${row.name} than their sims expect, by about ${fmt(row.gap)} DPS more than you did.${pace}` };
 }
 
 const pct = (v?: number) => (v === undefined ? '–' : `${fmt(v * 100)}%`);
