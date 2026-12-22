@@ -40,6 +40,11 @@ web (React)  ──/api──▶  server (Express)  ──▶  Warcraft Logs v1 
   of JSON), which takes about two thirds off a cached analysis's CPU; callers share those objects, so nothing may
   change them (the replay tests freeze them to catch it). Identical requests for the same key in flight at the same
   time share one call: another key's refusal is never passed on.
+- **The guild's logs** (`server/wcl/shippedLogs.ts`). `data/guild-logs` has the answers behind the whole-raid page of the guild's
+  latest raids, one `.pack` per log, made by `npm run prefetch-logs` before a release. `readCache` looks there after
+  the disk cache, so the raid pages cost no calls on a new install or on the hosted site, whose cache is empty after every
+  restart. Only the packs' indexes are kept in memory. Parses and rankings change and the comparison players come from
+  them, so those are always fetched. Healer and tank pages on a visitor's own key read Warcraft Logs from the browser and don't use the packs.
 - **Requests** (`server/wcl/fetchCore.ts`, shared with the browser's reader): each call has 60 s to answer, and a
   network error or timeout is tried twice more. The limit on calls at once is held only while a call is out, never
   while waiting for a retry or the rate window. Event views come page by page, at most 50 pages (500,000 events);
@@ -74,7 +79,8 @@ need to change.
   credentials) is kept in memory until 5 minutes before it expires and fetched again on 401. Token and
   secret are never logged. Without them the methods give empty answers and one warning in the log; the server still
   starts.
-- **Host.** `forever.warcraftlogs.com` issues tokens, but has no `/api/v2/client` (404).
+- **Host.** `forever.warcraftlogs.com` has its own API, but answers 401 unless the key is opted into Warcraft Logs' new rate
+  limits (22 December 2026; it was a 404 before).
   `classic.warcraftlogs.com` shares a database with Forever (zone 3000 Dungeons, 3001 Onyxia, 3002 Hyjal
   Summit and 3003 Barrow Deeps exist there), so `WCL_V2_HOST` defaults to `classic.warcraftlogs.com`.
 - **Translation.** v1's class and spec IDs become names (`Warrior`/`Fury`,
@@ -89,6 +95,13 @@ need to change.
   report (`characters.ts`): server names like "Normal" and "PvP" exist in every region, so a name alone is only a first guess. `raidRankings` uses `fightRankings` (healer and tank counts, damage taken, deaths,
   report code and pull time). `guildReports` (`reportData.reports`) is ready for a coming
   reference group.
+- **Search by name** (`/api/characters`, `/api/character/:id/raids`, `server/analysis/characterRaids.ts`). On the classic host, WoW Forever's characters and
+  guilds aren't found by name, only by ID, so the front page searches the guild's character list (`GUILD_ID` in
+  `server/game.ts`, cached for 6 hours) in the browser. For anyone else the visitor picks a guild first: `/api/guilds` lists every guild on
+  `GUILD_SERVERS` (EU, about 5,200, some 55 points, cached for a day), and `/api/characters?guild=ID` that guild's characters. A
+  server's own character list is alphabetical, but Warcraft Logs stops it at 5,000 names. A pick reads the character's 20 latest logs (5 minutes) and each log's
+  kills and players (about 3 points a log, kept for good once it's finished, and shared by everyone in it). The IDs are
+  v1's, so a pick opens without another lookup. Bosses are placed by encounter ID (`RAID_ZONES`): v2 names the wrong zone for some.
 - **Cache.** The same folder, gzip, concurrency limit and 429/5xx handling as v1. Rankings and
   parses are cached for 6 hours, but empty answers and "rankings aren't open yet" (`Invalid raid zone
   specified`, or an encounter that doesn't exist) only for 15 minutes, so the page notices quickly when

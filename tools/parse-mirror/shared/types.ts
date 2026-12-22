@@ -1177,6 +1177,44 @@ export interface TankAnalysis {
   warnings: string[];
 }
 
+/** A character in a guild's list on Warcraft Logs, for the search by name. */
+export interface CharacterRef {
+  /** Warcraft Logs' character ID. */
+  id: number;
+  name: string;
+  className: string;
+}
+
+/** A guild the search can look for a character in. */
+export interface GuildRef {
+  /** Warcraft Logs' guild ID. */
+  id: number;
+  name: string;
+  /** "PvP", "Normal"... */
+  server: string;
+}
+
+/** A log a character has boss kills in. A kill logged by several people is listed in one of them only. */
+export interface CharacterRaid {
+  report: string;
+  title: string;
+  startTime: number;
+  /** The raids the kills are from ("Hyjal Summit"). */
+  zones: string[];
+  /** The character's ID in this log. */
+  source: number;
+  /** Their class and spec icon in this log ("Warrior-Fury"). */
+  icon: string;
+  kills: { fight: number; name: string; durationSec: number }[];
+}
+
+export interface CharacterRaids extends CharacterRef {
+  /** Newest first. */
+  raids: CharacterRaid[];
+  /** Logs Warcraft Logs wouldn't give just now. */
+  failed: number;
+}
+
 /** One tank on one kill, for the raid pages (no peers). */
 export interface TankRaidRow {
   source: number;

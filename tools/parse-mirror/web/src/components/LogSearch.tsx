@@ -1,6 +1,9 @@
 import { useState } from 'react';
 
+import type { GuildRef } from '../../../shared/types.ts';
 import { getReport, parseLogUrl, type ReportInfo } from '../api.ts';
+import { characterInLink, guildCharacters, matchNames, nameInLink } from '../characters.ts';
+import { MIN_NAME, NameSearch } from './NameSearch.tsx';
 
 interface Props {
   variant: 'hero' | 'compact';
@@ -9,29 +12,61 @@ interface Props {
   onRaid: (report: string, source: number) => void;
   /** Everyone in the report on every boss. */
   onGuild: (report: string) => void;
+  /** A character's recent raids. */
+  onCharacter: (id: number) => void;
   loading: boolean;
   initialUrl?: string;
 }
 
 /** Fight select value for "every boss in the report". */
 const WHOLE_RAID = 0;
+const isLink = (text: string) => /[/.:?=]/.test(text);
 
 /**
- * Log link input. A link with fight and player opens that fight; a player without a fight opens the
- * raid overview. Otherwise it lets you pick them from the report.
+ * Input for a character's name or a log link. A name lists the characters that match (NameSearch.tsx), to open their
+ * recent raids. A link with fight and player opens that fight; a player without a fight opens the raid overview.
+ * Otherwise it lets you pick them from the report.
  */
-export function LogSearch({ variant, onAnalyze, onRaid, onGuild, loading, initialUrl = '' }: Props) {
+export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, loading, initialUrl = '' }: Props) {
   const [url, setUrl] = useState(initialUrl);
   const [report, setReport] = useState<ReportInfo & { code: string }>();
   const [fight, setFight] = useState<number>(WHOLE_RAID);
   const [error, setError] = useState<string>();
+  /** Where names are looked up, when it isn't our own guild. */
+  const [guild, setGuild] = useState<GuildRef>();
+  const [picked, setPicked] = useState(false);
+
+  const name = isLink(url) ? '' : url.trim();
+  const searching = name.length >= MIN_NAME && !picked;
+  const openCharacter = (id: number) => {
+    setPicked(true);
+    setError(undefined);
+    onCharacter(id);
+  };
+  const type = (value: string) => {
+    // Warcraft Logs' own search links to characters by name: look that name up.
+    setUrl(nameInLink(value) ?? value);
+    setPicked(false);
+    setError(undefined);
+    setReport(undefined);
+  };
 
   const submit = async (e?: React.FormEvent, value = url) => {
     e?.preventDefault();
     setError(undefined);
     const parsed = parseLogUrl(value);
     if (!parsed.report) {
-      setError('That doesn’t look like a Warcraft Logs report link.');
+      const id = characterInLink(value);
+      if (id) openCharacter(id);
+      else if (isLink(value)) setError('That doesn’t look like a link to a Warcraft Logs report or character.');
+      else if (value.trim().length < MIN_NAME) setError('Type at least two letters of the name.');
+      else {
+        // Enter opens the character when there's no doubt which; otherwise the list below is there to pick from.
+        setPicked(false);
+        const found = matchNames(await guildCharacters(guild?.id).catch(() => []), value);
+        const exact = found.filter((c) => c.name.toLowerCase() === value.trim().toLowerCase());
+        if (exact.length === 1 || found.length === 1) openCharacter((exact[0] ?? found[0]).id);
+      }
       return;
     }
     if (parsed.lastFight) {
@@ -117,17 +152,24 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, loading, initia
     </div>
   );
 
+  const names = searching && !report && !error && (
+    <div className={`picker ${variant === 'compact' ? 'popover' : ''}`}>
+      <NameSearch name={name} guild={guild} onGuild={setGuild} onCharacter={openCharacter} onError={setError} loading={loading} />
+    </div>
+  );
+
   if (variant === 'compact') {
     return (
       <div className="top-search-wrap">
         <form className="top-search" onSubmit={submit}>
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste another log link…" spellCheck={false} aria-label="Warcraft Logs link" />
+          <input value={url} onChange={(e) => type(e.target.value)} placeholder="Name or log link…" spellCheck={false} aria-label="Character name or Warcraft Logs link" />
           <button type="submit" disabled={loading || !url}>
             Analyze
           </button>
         </form>
         {error && <div className="banner error popover">{error}</div>}
         {picker}
+        {names}
       </div>
     );
   }
@@ -137,10 +179,10 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, loading, initia
       <form className="search" onSubmit={submit}>
         <input
           value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="Paste a Warcraft Logs link: a whole raid or one fight"
+          onChange={(e) => type(e.target.value)}
+          placeholder="Type your character's name, or paste a Warcraft Logs link"
           spellCheck={false}
-          aria-label="Warcraft Logs link"
+          aria-label="Character name or Warcraft Logs link"
           autoFocus
         />
         <button type="submit" className="primary" disabled={loading || !url}>
@@ -149,6 +191,7 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, loading, initia
       </form>
       {error && <div className="banner error">{error}</div>}
       {picker}
+      {names}
     </>
   );
 }

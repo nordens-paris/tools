@@ -76,6 +76,7 @@ test('routes survive a round trip', () => {
     { view: 'guild', report: CODE },
     { view: 'raid', report: CODE, source: 3 },
     { view: 'progress', report: CODE, source: 3 },
+    { view: 'character', id: 113678157 },
   ] as const;
   for (const r of routes) assert.deepEqual(parseRoute(routeUrl(r).slice(1)), r);
   assert.deepEqual(parseRoute('?r=bad'), { view: 'home' });
