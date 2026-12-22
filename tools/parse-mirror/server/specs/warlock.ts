@@ -111,7 +111,8 @@ export function sacrificeTickPct(
  * Demonic Sacrifice on a kill. WoW Forever's log rarely shows its buff: the sacrifice before the pull is never logged,
  * only its removal at a death, so Warcraft Logs' table has it on a kill only when it ended there. With the talent, a
  * kill without the buff counts as the sim build's sacrifice, unless the player's DoTs ticked about 1/1.15 of their usual
- * ticks on the report's other boss fights with the same consumables: then it wasn't up. One request, the player's DoT ticks over the whole report.
+ * ticks on the report's other boss fights with the same consumables: then it wasn't up. One request: plain hits of two
+ * DoTs they cast on the kill, over the report's boss fights, which stays under Warcraft Logs' 5,000 events a page.
  */
 export async function demonicSacrificeOf(ctx: Parameters<NonNullable<SpecConfig['fightExtras']>>[0]): Promise<Partial<PlayerFight>> {
   const { fight } = ctx;
@@ -120,11 +121,13 @@ export async function demonicSacrificeOf(ctx: Parameters<NonNullable<SpecConfig[
   if (seen) return { demonicSacrifice: { demon: SACRIFICES[seen.id].demon, buff: SACRIFICES[seen.id].buff, state: 'log' } };
   const demon = BUILD_SACRIFICE[warlockAplFile({ fight } as Pick<PlayerFightRaw, 'fight'>)] ?? 'Imp';
   const sacrifice = Object.values(SACRIFICES).find((s) => s.demon === demon)!;
-  const dots = SACRIFICE_DOTS[sacrifice.school ?? 'shadow'];
+  const all = SACRIFICE_DOTS[sacrifice.school ?? 'shadow'];
+  const used = all.filter((d) => fight.casts.some((c) => c.name === d));
+  const dots = (used.length ? used : all).slice(0, 2);
   const reportEnd = Math.max(0, ...ctx.fights.fights.map((f) => f.end_time));
   const who = `source.name="${ctx.actorName.replace(/"/g, '\\"')}"`;
   const [events, infos] = await Promise.all([
-    ctx.client.events('damage-done', ctx.report, 0, reportEnd, { filter: `${who} and (${dots.map((d) => `ability.name="${d}"`).join(' or ')})` }).catch(() => [] as WclEvent[]),
+    ctx.client.events('damage-done', ctx.report, 0, reportEnd, { filter: `encounterid > 0 and ${who} and ability.name in (${dots.map((d) => `"${d}"`).join(', ')}) and hitType = 1` }).catch(() => [] as WclEvent[]),
     playerLogEvents(ctx.client, ctx.report, ctx.fights, ctx.actorName)
       .then((all) => all.filter((e) => e.type === 'combatantinfo'))
       .catch(() => [] as WclEvent[]),

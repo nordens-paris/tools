@@ -1,6 +1,7 @@
 import type { AuraUptime } from '../../shared/types.ts';
 import { FLASK_BUFF_IDS } from '../data/consumes.ts';
 import type { WclReader } from '../wcl/reader.ts';
+import { EVENT_BUFFS } from './eventBuffs.ts';
 import { EVIDENCE_BUFF_IDS } from './stamina.ts';
 import type { WclEvent, WclFightsResponse } from '../wcl/types.ts';
 
@@ -27,14 +28,28 @@ const LONG_EVENT_IDS = [...LONG_BUFF_IDS, ...FLASK_BUFF_IDS, ...EVIDENCE_BUFF_ID
 const BUFF_EVENT_TYPES = ['applybuff', 'applybuffstack', 'refreshbuff', 'removebuff', 'removebuffstack'];
 const reportEndOf = (fights: WclFightsResponse) => Math.max(0, ...fights.fights.map((f) => f.end_time));
 
+/** Only the events of auras going on and off, as Warcraft Logs' buffs view returns them. */
+export const buffEventsIn = (events: WclEvent[]) => events.filter((e) => BUFF_EVENT_TYPES.includes(e.type));
+const buffFilter = (ids: number[]) => `type in (${BUFF_EVENT_TYPES.map((t) => `"${t}"`).join(', ')}) and ability.id in (${ids.join(', ')})`;
+
 /**
- * The report's events of the long class buffs and flasks, and of the buffs that can pass for a new flask in the
- * Stamina (stamina.ts EVIDENCE_BUFFS), the whole log: one player's (by name), or everyone's. One request; one
- * player's come from playerLogEvents, so they share it with the flask search.
+ * One player's events of the long class buffs and flasks, and of the buffs that can pass for a new flask in the
+ * Stamina (stamina.ts EVIDENCE_BUFFS), the whole log. From playerLogEvents, so the flask search shares the request.
  */
-export async function longBuffEvents(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, name?: string) {
-  if (name) return (await playerLogEvents(client, report, fights, name)).filter((e) => BUFF_EVENT_TYPES.includes(e.type));
-  return client.events('buffs', report, 0, reportEndOf(fights), { filter: `ability.id in (${LONG_EVENT_IDS.join(', ')})` });
+export async function longBuffEvents(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, name: string) {
+  return buffEventsIn(await playerLogEvents(client, report, fights, name));
+}
+
+/**
+ * Everyone's events over the whole log that the raid pages need, in one request (a page or two): the long class
+ * buffs, flasks and flask evidence, the raid buffs that log only their changes (eventBuffs.ts), combatant info at
+ * each pull, deaths, and casts of `casts` (potions and runes).
+ */
+export function raidLogEvents(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, casts: number[]) {
+  const buffs = buffFilter([...LONG_EVENT_IDS, ...EVENT_BUFFS.filter((b) => !b.hunterOnly).flatMap((b) => b.ids)]);
+  return client.events('summary', report, 0, reportEndOf(fights), {
+    filter: `type="combatantinfo" or type="death" or (type="cast" and ability.id in (${casts.join(', ')})) or (${buffs})`,
+  });
 }
 
 /**
@@ -45,7 +60,7 @@ export async function longBuffEvents(client: Pick<WclReader, 'events'>, report: 
  */
 export function playerLogEvents(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, name: string) {
   const who = `"${name.replace(/"/g, '\\"')}"`;
-  const buffs = `(target.name=${who} and type in (${BUFF_EVENT_TYPES.map((t) => `"${t}"`).join(', ')}) and ability.id in (${LONG_EVENT_IDS.join(', ')}))`;
+  const buffs = `(target.name=${who} and ${buffFilter(LONG_EVENT_IDS)})`;
   return client.events('summary', report, 0, reportEndOf(fights), { filter: `${buffs} or (type="combatantinfo" and source.name=${who})` });
 }
 

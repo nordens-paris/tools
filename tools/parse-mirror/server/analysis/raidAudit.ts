@@ -1,6 +1,6 @@
 // The officer checks on the whole-raid page: gear problems, raid buffs, raid debuffs on the boss and potions.
-// Built from what the raid summary fetches anyway (combatant info), plus two calls per boss kill (the boss debuff
-// table, and one event query for potions) and the buff tables for raid buffs.
+// Built from one request over the whole log (longBuffs.ts raidLogEvents: combatant info, potions, deaths and buffs),
+// plus the boss debuff table of each kill.
 import type { GearIssue, GuildFight, GuildSummary, RaidBoss, RaidUptimeRow } from '../../shared/types.ts';
 import type { Flask } from './flasks.ts';
 import { FLASK_BUFF_IDS, POTIONS as POTION_INFO, consumableById, detectConsumes } from '../data/consumes.ts';
@@ -8,11 +8,12 @@ import { ENCHANT_SLOTS, enchantable, itemInfo, spellName } from '../data/db.ts';
 import { closestTalentPreset } from '../sim/request.ts';
 import { specForIcon, specNameFor } from '../specs/index.ts';
 import type { WclClient } from '../wcl/client.ts';
-import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclTableAuras } from '../wcl/types.ts';
-import { BUFF_SLOTS, DEBUFF_SLOTS, tableUptime } from './auraSlots.ts';
+import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclFightsResponse, WclTableAuras } from '../wcl/types.ts';
+import { auraBands } from './auraEvents.ts';
+import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength, tableUptime } from './auraSlots.ts';
 import { WCL_SLOTS, hitChance } from './collect.ts';
 import { normalizeCombatantInfo } from '../wcl/forever.ts';
-import { LONG_BUFFS, assumedClassBuffs, longBuffEvents, longBuffPct, longBuffUptimes } from './longBuffs.ts';
+import { LONG_BUFFS, assumedClassBuffs, buffEventsIn, longBuffPct, longBuffUptimes, raidLogEvents } from './longBuffs.ts';
 import { assumedEventBuffs } from './eventBuffs.ts';
 import type { AuraUptime } from '../../shared/types.ts';
 
@@ -97,19 +98,26 @@ export function consumesAt(info: Info | undefined, playerIcon: string, flask?: F
 const POTIONS = Object.keys(POTION_INFO).map(Number);
 const RUNES = [27869, 16666];
 
-/** Two calls per kill: boss debuffs, and combatant info and potion events. */
-export async function fetchRaidEvents(client: WclClient, report: string, f: WclFight) {
-  const ids = (xs: number[]) => xs.join(', ');
-  const [debuffs, all] = await Promise.all([
-    client.bossDebuffs(report, f.start_time, f.end_time),
-    // Pre-pull potions are drunk a second or two before the pull.
-    client.events('summary', report, Math.max(0, f.start_time - 5000), f.end_time, {
-      filter:
-        `type = "combatantinfo" or type = "death" or (type = "cast" and ability.id in (${ids([...POTIONS, ...RUNES])}))`,
-    }),
-  ]);
-  const infos = (all.filter((e) => e.type === 'combatantinfo' && e.timestamp >= f.start_time && e.timestamp <= f.start_time + 1000) as unknown as Info[]).map(normalizeCombatantInfo);
-  return { debuffs, infos, events: all.filter((e) => e.type !== 'combatantinfo') };
+/** The whole log's events for the raid pages, both the same request, so they share it through the cache. */
+export const fetchRaidLog = (client: Pick<WclClient, 'events'>, report: string, fights: WclFightsResponse) =>
+  raidLogEvents(client, report, fights, [...POTIONS, ...RUNES]);
+
+/** One kill's part of the raid log: everyone's combatant info at the pull, and the deaths, potions and runes. */
+export function killEvents(log: WclEvent[], f: WclFight) {
+  const infos = (log.filter((e) => e.type === 'combatantinfo' && e.timestamp >= f.start_time && e.timestamp <= f.start_time + 1000) as unknown as Info[]).map(normalizeCombatantInfo);
+  // Pre-pull potions are drunk a second or two before the pull.
+  const events = log.filter((e) => (e.type === 'cast' || e.type === 'death') && e.timestamp >= f.start_time - 5000 && e.timestamp <= f.end_time);
+  return { infos, events };
+}
+
+/** A player's combatant info on the latest kill that has it. */
+export function latestPull(log: WclEvent[], kills: WclFight[], source: number): Info | undefined {
+  const own = log.filter((e) => e.type === 'combatantinfo' && e.sourceID === source);
+  for (const f of [...kills].reverse()) {
+    const info = killEvents(own, f).infos[0];
+    if (info) return info;
+  }
+  return undefined;
 }
 
 /** When the player died on the kill (their first death), as `{ diedAtSec }`, or nothing. */
@@ -172,48 +180,49 @@ const helps = (b: (typeof RAID_BUFFS)[number], icon: string) =>
 const isRaidBuff = (b: (typeof RAID_BUFFS)[number], a: { guid: number; name: string }) => b.ids.includes(a.guid) || b.names.includes(spellName(a.guid, a.name));
 const canBring = (by: string[], actors: WclActor[]) => by.filter((x) => actors.some((a) => a.icon === x || a.icon.startsWith(`${x}-`)));
 
+/** When a buff was up on each player of a kill (auraBands). A player without any event of it isn't in the map. */
+function buffBands(log: WclEvent[], id: number, f: WclFight): Map<number, [number, number][]> {
+  const byPlayer = new Map<number, WclEvent[]>();
+  for (const e of log) {
+    if (e.ability?.guid !== id || e.targetID === undefined || e.timestamp < f.start_time || e.timestamp > f.end_time) continue;
+    const own = byPlayer.get(e.targetID);
+    if (own) own.push(e);
+    else byPlayer.set(e.targetID, [e]);
+  }
+  return new Map([...byPlayer].map(([player, events]) => [player, auraBands(events, f.start_time, f.end_time)]));
+}
+
 /**
  * Raid buff coverage on one kill: per buff, the share of the players it helps that had it, times the share of the
- * fight (100 = all of them, all fight). One buff table for the kill, plus one per buff ID seen in it (that table,
- * with an ability ID, splits the uptime per player). Long class buffs come from the whole log's events instead (one
- * request per report: see longBuffs.ts). A buff that helps nobody in the kill gets no number.
+ * fight (100 = all of them, all fight). All of it from the raid log's events (fetchRaidLog); the long class buffs with
+ * the rest of the log as evidence (see longBuffs.ts). A buff that helps nobody in the kill gets no number.
  */
-export async function raidBuffCoverage(client: WclClient, report: string, f: WclFight, players: WclActor[]): Promise<Record<string, number>> {
-  const range = { start: f.start_time, end: f.end_time };
-  const [all, longEvents] = await Promise.all([client.table<WclTableAuras>('buffs', report, range), client.fights(report).then((fl) => longBuffEvents(client, report, fl))]);
+export function raidBuffCoverage(log: WclEvent[], f: WclFight, players: WclActor[]): Record<string, number> {
+  const duration = f.end_time - f.start_time;
+  const buffEvents = buffEventsIn(log);
   // The log's own long class buffs, and those taken as up because someone in the kill brings them (see longBuffs.ts).
   const icons = players.map((p) => p.icon);
-  const long = new Map(players.map((p) => [p.id, [...longBuffUptimes(longEvents, p.id, f.start_time, f.end_time), ...assumedClassBuffs(icons, p.icon, PHYSICAL_OR_TANK.test(p.icon))]]));
+  const long = new Map(players.map((p) => [p.id, [...longBuffUptimes(buffEvents, p.id, f.start_time, f.end_time), ...assumedClassBuffs(icons, p.icon, PHYSICAL_OR_TANK.test(p.icon))]]));
   const out: Record<string, number> = {};
-  await Promise.all(
-    RAID_BUFFS.map(async (b) => {
-      const helped = new Set(players.filter((p) => helps(b, p.icon)).map((p) => p.id));
-      if (!helped.size || !all.totalTime) return;
-      if (LONG_BUFFS.some((l) => l.name === b.name)) {
-        const best = (id: number) => Math.max(0, ...(long.get(id) ?? []).filter((u) => longBuffPct([u], b.name) !== undefined).map((u) => u.uptimePct));
-        const total = [...helped].reduce((s, id) => s + best(id), 0);
-        out[b.name] = Math.min(100, total / helped.size);
-        return;
-      }
-      const seen = [...new Set(all.auras.filter((a) => isRaidBuff(b, a) && a.totalUptime > 0).map((a) => a.guid))];
-      // Ranks of one buff, and the buffs of one slot, don't stack: each player counts by the time any of them was up.
-      const perPlayer = new Map<number, WclAura[]>();
-      for (const guid of seen) {
-        const t = await client.table<{ totalTime: number; auras: (WclAura & { id: number })[] }>('buffs', report, { ...range, abilityid: guid });
-        // That table's rows are players (their guid is the character's): each keeps the buff's ID instead.
-        for (const a of t.auras) if (helped.has(a.id)) perPlayer.set(a.id, [...(perPlayer.get(a.id) ?? []), { ...a, guid }]);
-      }
-      // Battle Shout and the crit auras log only their changes: a player with none of a brought one's events had it.
-      const total = players
-        .filter((p) => helped.has(p.id))
-        .reduce((s, p) => {
-          const auras = perPlayer.get(p.id) ?? [];
-          const assumed = assumedEventBuffs(icons, p.icon, auras.map((a) => a.guid), seen).some((a) => b.ids.includes(a.id));
-          return s + (assumed ? all.totalTime : Math.min(all.totalTime, tableUptime(auras)));
-        }, 0);
-      out[b.name] = Math.min(100, (total / (helped.size * all.totalTime)) * 100);
-    }),
-  );
+  for (const b of RAID_BUFFS) {
+    const helped = players.filter((p) => helps(b, p.icon));
+    if (!helped.length || duration <= 0) continue;
+    if (LONG_BUFFS.some((l) => l.name === b.name)) {
+      const best = (id: number) => Math.max(0, ...(long.get(id) ?? []).filter((u) => longBuffPct([u], b.name) !== undefined).map((u) => u.uptimePct));
+      out[b.name] = Math.min(100, helped.reduce((s, p) => s + best(p.id), 0) / helped.length);
+      continue;
+    }
+    // Ranks of one buff, and the buffs of one slot, don't stack: each player counts by the time any of them was up.
+    const ranks = b.ids.map((id) => ({ id, bands: buffBands(buffEvents, id, f) })).filter((r) => r.bands.size);
+    const seen = ranks.map((r) => r.id);
+    // Battle Shout and the crit auras log only their changes: a player with none of a brought one's events had it.
+    const total = helped.reduce((s, p) => {
+      const own = ranks.filter((r) => r.bands.has(p.id));
+      const assumed = assumedEventBuffs(icons, p.icon, own.map((r) => r.id), seen).some((a) => b.ids.includes(a.id));
+      return s + (assumed ? duration : Math.min(duration, coveredLength(own.flatMap((r) => r.bands.get(p.id)!))));
+    }, 0);
+    out[b.name] = Math.min(100, (total / (helped.length * duration)) * 100);
+  }
   return out;
 }
 

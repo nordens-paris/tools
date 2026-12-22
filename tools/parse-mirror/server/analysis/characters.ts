@@ -1,7 +1,10 @@
 // Finding a character's ranked kills. Logs don't say which region a character is from, so regions
 // are tried until one has the character.
+import { reportZones } from '../wcl/forever.ts';
 import { unlessOutage, type WclReader } from '../wcl/reader.ts';
-import type { WclFight, WclFightsResponse, WclParse } from '../wcl/types.ts';
+import type { WclClient } from '../wcl/client.ts';
+import type { WclActor, WclFight, WclFightsResponse, WclParse } from '../wcl/types.ts';
+import type { ReportPercentile } from '../wcl/v2.ts';
 
 const REGIONS = ['EU', 'US', 'KR', 'TW', 'CN'];
 /** Parse specs that rank healing. */
@@ -58,22 +61,25 @@ async function parsesIn(client: WclReader, name: string, server: string | undefi
   return { parses: [] };
 }
 
+const leftOut = (why: string) => `Warcraft Logs couldn’t be asked for parses (${why}), so they’re left out. The rest of the page is from the log.`;
+const reasonOf = (err: unknown) => (err as Error).message.replace(/\.$/, '');
+
 /**
- * Parses for a page that works without them (raid, whole raid): a rate limit or outage leaves them
+ * Parses for a page that works without them (raid): a rate limit or outage leaves them
  * out and says why in `failed`, instead of failing the page. One failure skips the remaining lookups.
  */
 export function optionalParses() {
   let failed: string | undefined;
   return {
     get failed() {
-      return failed && `Warcraft Logs couldn’t be asked for parses (${failed}), so they’re left out. The rest of the page is from the log.`;
+      return failed && leftOut(failed);
     },
     async of(...args: Parameters<typeof parsesFor>): Promise<WclParse[]> {
       if (failed) return [];
       return parsesFor(...args).then(
         (r) => r.parses,
         (err: Error) => {
-          failed ??= err.message.replace(/\.$/, '');
+          failed ??= reasonOf(err);
           return [];
         },
       );
@@ -93,4 +99,40 @@ export const percentileOf = (p: WclParse | undefined) => (p && !isPending(p) ? p
 export function parseOf(parses: WclParse[], fights: WclFightsResponse, fight: WclFight): WclParse | undefined {
   const pulled = (fights.start ?? 0) + fight.start_time;
   return parses.find((p) => p.encounterID === fight.boss && Math.abs(p.startTime - pulled) < 120_000);
+}
+
+/**
+ * Percentiles per kill for the whole-raid page, in one request for everyone. A log's percentiles come later there than
+ * in the characters' own parses, so the `players` still without one on a kill they were in are looked up one by one.
+ * The page works without them: a rate limit or outage leaves them out and says why in `failed`.
+ */
+export async function raidPercentiles(
+  client: Pick<WclClient, 'reportPercentiles'> & WclReader,
+  report: string,
+  fights: WclFightsResponse,
+  kills: WclFight[],
+  players: () => Promise<WclActor[]>,
+): Promise<{ failed?: string; of: (player: WclActor, kill: WclFight) => number | undefined }> {
+  const key = (fight: number, name: string, server = '') => `${fight}/${name}/${server}`.toLowerCase();
+  let failed: string | undefined;
+  const ids = kills.map((f) => f.id);
+  const rows = await (ids.length ? client.reportPercentiles(report, ids) : Promise.resolve([] as ReportPercentile[]))
+    .catch(unlessOutage([] as ReportPercentile[]))
+    .catch((err: unknown) => {
+      failed = leftOut(reasonOf(err));
+      return [] as ReportPercentile[];
+    });
+  const byKill = new Map(rows.map((r) => [key(r.fight, r.name, r.server), r.percentile]));
+  const inReport = (p: WclActor, f: WclFight) => byKill.get(key(f.id, p.name, p.server));
+
+  const missing = failed ? [] : (await players()).filter((p) => kills.some((k) => p.fights.some((f) => f.id === k.id) && inReport(p, k) === undefined));
+  const lookups = optionalParses();
+  const lookup = async (p: WclActor) => [p.id, await lookups.of(client, p.name, p.server, reportZones(fights), 'dps', report)] as const;
+  // One player first: once their server's region is known, everyone else on it needs only one request.
+  const first = missing.length ? [await lookup(missing[0])] : [];
+  const own = new Map([...first, ...(await Promise.all(missing.slice(1).map(lookup)))]);
+  return {
+    failed: failed ?? lookups.failed,
+    of: (player, kill) => inReport(player, kill) ?? percentileOf(parseOf(own.get(player.id) ?? [], fights, kill)),
+  };
 }

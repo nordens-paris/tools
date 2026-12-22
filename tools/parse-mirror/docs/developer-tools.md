@@ -22,7 +22,7 @@ Scripts that work across many players (`sim-vs-log`, `crit-unbiased`, `audit-aur
 | `build-wowsims.mjs <clone> [--wasm-only]` | Applies `wowsims-patches/` to a sim clone and builds the WebAssembly sim into `web/public/sim/` and `bin/wowsimcli` |
 | `screenshots.ts [url] [--only=landing,healer,...]` | Takes the README screenshots with the example logs (needs `npm run dev` and Chrome/Edge). `--only` takes some groups: landing, warlock, warrior, peers, hunter, healer, tank, raid |
 | `extract-wowsims-data.mjs <clone> [--only=file,file]` | Fetches names, icons, talent trees, procs, APLs and tank stats into `data/wowsims/` (`npm run extract-wowsims`); `--only` writes only the named files. SIML rotations are translated with `bin/wowsimcli` (or `WOWSIMS_CLI`), so the CLI must be built |
-| `prefetch-guild-logs.ts [--logs=12]` (`npm run prefetch-logs`) | Puts the guild's latest finished raids in `data/guild-logs`, so their raid pages cost no calls after a release. Only fetches what this computer doesn't have: about 5 calls a kill. Older logs leave the folder |
+| `prefetch-guild-logs.ts [--logs=12]` (`npm run prefetch-logs`) | Puts the guild's latest finished raids in `data/guild-logs`, so their raid pages cost no calls after a release. Only fetches what this computer doesn't have: about 2 calls a kill. Older logs leave the folder |
 | `check-threat.ts <clone>` (`npm run check-threat -- <clone>`) | Checks the tank threat values in `server/specs/tanks.ts` against the WoWSims source |
 
 ## Everyday tools

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { StoredAnalysis } from '../server/analysis/analyze.ts';
 import type { PlayerFightRaw } from '../server/analysis/collect.ts';
 import type { SimDps } from '../server/sim/runner.ts';
-import { limited, runScenarios } from '../server/sim/scenarios.ts';
+import { groupIterationsFor, limited, runScenarios } from '../server/sim/scenarios.ts';
 import { specs } from '../server/specs/index.ts';
 
 const you = JSON.parse(readFileSync('tests/fixtures/fury-fight.json', 'utf8')) as PlayerFightRaw;
@@ -40,6 +40,33 @@ test('a compared player whose sims fail is left out, with a note', async () => {
   assert.ok(!result.execution.some((e) => e.name === 'Fury Two'), 'the failed player is left out');
   assert.ok(result.execution.some((e) => e.name === 'Fury One'));
   assert.ok(result.notes.some((n) => /Fury Two.*left out.*WoWSims failed: test/.test(n)), result.notes.join('\n'));
+});
+
+test('compared players get half your iterations, and still a ± and the right sim DPS per ability', async () => {
+  const counts = new Map<number, Set<number>>();
+  const BLOODTHIRST = 23894;
+  const run = async (request: unknown): Promise<SimDps> => {
+    const { encounter, simOptions } = request as { encounter: { duration: number }; simOptions: { iterations: number } };
+    const n = simOptions.iterations;
+    const sec = Math.round(encounter.duration);
+    counts.set(sec, (counts.get(sec) ?? new Set()).add(n));
+    const values = Array.from({ length: n }, (_, i) => 1000 + (i % 7));
+    // 100 DPS of Bloodthirst in every iteration, whatever their number.
+    const actions = [{ id: { spellId: BLOODTHIRST }, targets: [{ casts: 10 * n, hits: 10 * n, damage: 100 * encounter.duration * n }] }];
+    return { avg: 1003, stdev: 2, values, player: { dps: { avg: 1003, stdev: 2 }, actions, auras: [], pets: [], resources: [] } as unknown as SimDps['player'] };
+  };
+  const result = await runScenarios(stored(), run, 1000);
+  assert.deepEqual([...counts.get(PEER_SEC)!], [500]);
+  // Your kill time: your sims and what-ifs at 1000, the compared player's setup at 500.
+  assert.deepEqual([...counts.get(Math.round(you.fight.durationSec))!].sort((a, b) => a - b), [500, 1000]);
+  const [mine, theirs] = [result.execution.find((e) => !e.rank)!, result.execution.find((e) => e.rank)!];
+  assert.ok(mine.noise!.group!.gearSe > 0 && theirs.noise!.gearSe! > 0);
+  const bloodthirst = (e: typeof mine) => e.abilities!.find((a) => a.name === 'Bloodthirst')!;
+  assert.ok(bloodthirst(mine).simDps > 0);
+  assert.ok(Math.abs(bloodthirst(theirs).simDps / bloodthirst(mine).simDps - 1) < 0.01, `${bloodthirst(theirs).simDps} against ${bloodthirst(mine).simDps}`);
+  assert.equal(bloodthirst(theirs).simCasts, bloodthirst(mine).simCasts);
+  // Never under 250, and never more than yours.
+  assert.deepEqual([2500, 500, 300, 250, 100].map(groupIterationsFor), [1250, 250, 250, 250, 100]);
 });
 
 test('the limit on sims at once holds when one finishes just as another is asked for', async () => {

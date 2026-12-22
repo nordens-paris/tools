@@ -1,7 +1,7 @@
 // Puts the guild's latest raids in data/guild-logs, so they come with the release: every Warcraft Logs answer the
 // whole-raid page needs (a player's own raid page shares most of them). Run it before a release and commit the folder.
 // Answers in this computer's cache or in the folder already aren't fetched again, so a run costs only the new raids:
-// about 5 calls a kill. Parses and rankings change, so they're never included.
+// about 2 calls a kill and 3 a log. Parses and rankings change, so they're never included.
 //
 //   npm run prefetch-logs [-- --logs=12]
 //
@@ -28,7 +28,7 @@ if (!logs.length) throw new Error('Warcraft Logs listed no logs for the guild.')
 
 const client = new WclClient(process.env.WCL_API_KEY ?? '');
 // The page's parses come from v2 and change: not wanted here.
-client.parses = async () => [];
+client.reportPercentiles = async () => [];
 
 const packs = new Set<string>();
 for (const { code, end } of logs) {

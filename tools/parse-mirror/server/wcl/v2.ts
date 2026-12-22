@@ -193,6 +193,15 @@ export interface ReportKills {
   players: { id: number; name: string; server: string; icon: string }[];
 }
 
+/** A player's percentile on one of a report's kills. */
+export interface ReportPercentile {
+  fight: number;
+  name: string;
+  server: string;
+  /** Missing while Warcraft Logs hasn't worked it out. */
+  percentile?: number;
+}
+
 /** A percentile out of `outOf` parses as a rank (1 = best). */
 const rankOf = (percent: number, outOf: number) => Math.min(outOf, Math.max(1, Math.round(((100 - percent) / 100) * outOf) + 1));
 
@@ -579,6 +588,35 @@ export class WclV2 {
         );
       },
     );
+  }
+
+  /**
+   * Everyone's DPS percentile on a report's kills, in one request (10 to 40 points, where `parses` takes about 13 per
+   * player and zone). Whole numbers, and Warcraft Logs' own estimate: mostly within a point of `WclParse.percentile`,
+   * at times three. (Its defaults compare with other players' best parses, which is further off.) Works for every log
+   * of a raid, not only the one Warcraft Logs ranked. A new log's percentiles can take more than a day, longer than in
+   * `parses`: while some of `kills` (the fights wanted) lack them, the answer is asked for again soon.
+   */
+  async reportPercentiles(code: string, kills: number[]): Promise<ReportPercentile[]> {
+    if (!this.configured()) return this.missing([] as ReportPercentile[]);
+    const complete = (rows: ReportPercentile[]) => kills.every((id) => rows.some((r) => r.fight === id)) && rows.every((r) => r.percentile !== undefined || !kills.includes(r.fight));
+    return this.cached(`report-percentiles/${code}`, (rows) => (complete(rows) ? RANKINGS_TTL_MS : EMPTY_TTL_MS), async () => {
+      type Row = { name: string; server?: { name: string } | null; rankPercent?: number | string | null; totalParses?: number };
+      const data = await this.query<{
+        reportData: { report: { rankings: { data?: { fightID: number; roles?: Record<string, { characters?: Row[] }> }[] } | null } | null };
+      }>('query ($code: String!) { reportData { report(code: $code) { rankings(playerMetric: dps, compare: Parses, timeframe: Historical) } } }', { code });
+      return (data.reportData.report?.rankings?.data ?? []).flatMap((f) =>
+        Object.values(f.roles ?? {})
+          .flatMap((role) => role.characters ?? [])
+          .map((c): ReportPercentile => ({
+            fight: f.fightID,
+            name: c.name,
+            server: c.server?.name ?? '',
+            // "-" out of no parses: not worked out yet.
+            ...(typeof c.rankPercent === 'number' && c.totalParses ? { percentile: c.rankPercent } : {}),
+          })),
+      );
+    });
   }
 
   /** Every guild on these servers (server ID -> name). Cached for a day per server. */

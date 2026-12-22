@@ -18,6 +18,7 @@ import { wclV2 } from '../wcl/v2.ts';
 import { FREE_MANA_DEBUFFS, freeManaOf, isBossEnemy, normalizeCombatantInfo } from '../wcl/forever.ts';
 import { flasksAtPulls, pullsOf } from './flasks.ts';
 import { assumedClassBuffs, longBuffEvents, longBuffUptimes, withAssumedBuffs, withLongBuffs } from './longBuffs.ts';
+import { DEBUFF_EVENT_TYPES, auraTable } from './auraEvents.ts';
 import { assumedEventBuffs } from './eventBuffs.ts';
 import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclFightsResponse, WclTableAuras, WclTableEntry } from '../wcl/types.ts';
 
@@ -508,9 +509,11 @@ export async function resourceAt(client: Pick<WclClient, 'table'>, report: strin
 
 /**
  * One request for what would take several: everyone's combatant info, the player's casts and the raid's shaman
- * totems. Filtered by name, as source.id doesn't work in a filter. Damage isn't in here: this view lacks some hits.
+ * totems, and what the spec reads of the player's own debuffs, debuffs on them and damage taken. Filtered by name, as
+ * source.id doesn't work in a filter. The player's damage isn't in here: this view lacks some hits.
  */
-function fightEventsFilter(name: string, shamans: WclActor[]) {
+function fightEventsFilter(name: string, shamans: WclActor[], reads: { ownDebuffs: boolean; selfDebuffs: boolean; damageTaken: boolean }) {
+  const debuffs = `type in (${DEBUFF_EVENT_TYPES.map((t) => `"${t}"`).join(', ')})`;
   const quoted = (n: string) => `"${n.replace(/"/g, '\\"')}"`;
   return [
     'type="combatantinfo"',
@@ -521,6 +524,9 @@ function fightEventsFilter(name: string, shamans: WclActor[]) {
     `(target.name=${quoted(name)} and type in ("applydebuff", "applydebuffstack", "removedebuff") and ability.id in (${Object.keys(FREE_MANA_DEBUFFS).join(', ')}))`,
     `(target.name=${quoted(name)} and type="resourcechange" and ability.id in (${[...WISDOM_IDS, MANA_TIDE].join(', ')}))`,
     ...(shamans.length ? [`(source.name in (${shamans.map((a) => quoted(a.name)).join(', ')}) and type="cast")`] : []),
+    ...(reads.ownDebuffs ? [`(source.name=${quoted(name)} and target.disposition="enemy" and ${debuffs})`] : []),
+    ...(reads.selfDebuffs ? [`(target.name=${quoted(name)} and ${debuffs})`] : []),
+    ...(reads.damageTaken ? [`(target.name=${quoted(name)} and type="damage")`] : []),
   ].join(' or ');
 }
 
@@ -797,6 +803,17 @@ function namedDamage<T extends { entries: WclDamageEntry[] }>(table: T): T {
   return { ...table, entries: table.entries.map((e) => ({ ...e, name: spellName(e.guid, e.name) })) };
 }
 
+/** Damage the player took, as Warcraft Logs' table counts it (absorbs and overkill included), and what did the most. */
+function damageTakenOf(logEvents: WclEvent[], source: number, start: number): { total: number; main?: string } {
+  const by = new Map<string, number>();
+  for (const e of logEvents) {
+    if (e.type !== 'damage' || e.targetID !== source || e.timestamp < start || !e.ability) continue;
+    const name = spellName(e.ability.guid, e.ability.name);
+    by.set(name, (by.get(name) ?? 0) + Number(e.amount ?? 0) + Number(e.absorbed ?? 0) + Number(e.overkill ?? 0));
+  }
+  return { total: [...by.values()].reduce((s, x) => s + x, 0), main: [...by].sort((a, b) => b[1] - a[1])[0]?.[0] };
+}
+
 /** The player's casts and cast starts in the fight, with the sim's spell names. */
 function castEventsOf(logEvents: WclEvent[], source: number, start: number): WclEvent[] {
   return logEvents
@@ -845,7 +862,8 @@ async function collectFight(
 
   // The raid's shamans, for the totems they cast.
   const shamans = fights.friendlies.filter((a) => a.id !== source && a.icon.startsWith('Shaman') && a.fights.some((f) => f.id === fightId));
-  const logEventsPromise = client.events('summary', report, Math.max(0, start - TOTEM_LEAD_MS), end, { filter: fightEventsFilter(actor.name, shamans) });
+  const reads = { ownDebuffs: !!(spec.debuffUptimes || spec.sim.selfProvided), selfDebuffs: !!spec.selfDebuffs, damageTaken: !!spec.rageFromDamageTaken };
+  const logEventsPromise = client.events('summary', report, Math.max(0, start - TOTEM_LEAD_MS), end, { filter: fightEventsFilter(actor.name, shamans, reads) });
   const damagePromise = client.table('damage-done', report, { start, end, sourceid: source });
   // No racial in the log: the official armory, in the report's region (a ranked player's own region). Its page takes
   // seconds, so it starts as soon as the casts and damage are in (the racial is read from those), alongside the
@@ -857,18 +875,14 @@ async function collectFight(
   });
   // Awaited below; until then a failure (or one after another request already failed) mustn't count as unhandled.
   armoryPromise.catch(() => {});
-  const [logEvents, damageFetched, buffsFetched, bossDebuffsFetched, ownDebuffsFetched, damageEvents, taken, selfDebuffsFetched, resourceAtPull, longEvents] = await Promise.all([
+  const [logEvents, damageFetched, buffsFetched, bossDebuffsFetched, damageEvents, resourceAtPull, longEvents] = await Promise.all([
     logEventsPromise,
     damagePromise,
     client.buffs(report, start, end, source),
     client.bossDebuffs(report, start, end),
-    spec.debuffUptimes || spec.sim.selfProvided ? client.bossDebuffs(report, start, end, actor.name) : Promise.resolve(undefined),
     // The player's and their pets' hits: resists, Improved Shadow Bolt, execute range, pet uptime
     // and damage on the boss are all read from these.
     client.events('damage-done', report, start, end, { sourceid: source }),
-    spec.rageFromDamageTaken ? client.table('damage-taken', report, { start, end, sourceid: source }) : Promise.resolve(undefined),
-    // Debuffs on the player (sourceid is the actor whose auras the table shows), for spec.selfDebuffs.
-    spec.selfDebuffs ? client.table<WclTableAuras>('debuffs', report, { start, end, sourceid: source }) : Promise.resolve(undefined),
     spec.resourceAtPull ? resourceAt(client, report, start, source, spec.resourceAtPull) : Promise.resolve(undefined),
     // Long class buffs over the whole log: see longBuffs.ts.
     longBuffEvents(client, report, fights, actor.name),
@@ -883,8 +897,9 @@ async function collectFight(
   const named = <T extends WclTableAuras | undefined>(t: T): T => (t ? { ...t, auras: t.auras.map((a) => ({ ...a, name: spellName(a.guid, a.name) })) } : t);
   const buffsTable = named(buffsFetched);
   const bossDebuffsTable = named(bossDebuffsFetched);
-  const ownDebuffsTable = named(ownDebuffsFetched);
-  const selfDebuffsTable = named(selfDebuffsFetched);
+  const debuffEvents = logEvents.filter((e) => DEBUFF_EVENT_TYPES.includes(e.type));
+  const ownDebuffsTable = reads.ownDebuffs ? named(auraTable(debuffEvents.filter((e) => e.sourceID === source && e.targetID !== source), start, end)) : undefined;
+  const selfDebuffsTable = reads.selfDebuffs ? named(auraTable(debuffEvents.filter((e) => e.targetID === source), start, end)) : undefined;
   // The combined request also has melee swings, which the casts view leaves out.
   const castEvents = castEventsOf(logEvents, source, start);
   // When the player died, if they did (the first death), and when they acted again if a resurrection brought them back.
@@ -971,8 +986,7 @@ async function collectFight(
     aliases: spec.outcomeAliases,
   });
   // Rage from damage taken from a level 63 boss: 2.5 rage per 243.6 damage (sim/core/rage.go, rageConversion).
-  const takenTotal = taken?.entries.reduce((sum, e) => sum + e.total, 0) ?? 0;
-  const mainTaken = taken?.entries.slice().sort((a, b) => b.total - a.total)[0];
+  const taken = reads.damageTaken ? damageTakenOf(logEvents, source, start) : undefined;
 
   const { gear, avgItemLevel } = gearOf(combatant);
 
@@ -1138,7 +1152,7 @@ async function collectFight(
       ...(expertise ? { expertise } : {}),
       ...(pets.pets.length ? { pets: pets.pets.map(({ actor: _actor, ...p }) => p) } : {}),
       ...(powerInfusion ? { powerInfusion } : {}),
-      ...(taken && minutes ? { rageFromDamageTaken: { perMinute: ((takenTotal * 2.5) / RAGE_CONVERSION_63) / minutes, mainSource: mainTaken && spellName(mainTaken.guid, mainTaken.name) } } : {}),
+      ...(taken && minutes ? { rageFromDamageTaken: { perMinute: ((taken.total * 2.5) / RAGE_CONVERSION_63) / minutes, mainSource: taken.main } } : {}),
       abilityEfficiency,
       bossDebuffs,
       ownDebuffs,

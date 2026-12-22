@@ -63,7 +63,7 @@ web (React)  ──/api──▶  server (Express)  ──▶  Warcraft Logs v1 
   to 1,000.
 - **Language.** Logs in other languages are fetched with `translate=true`, which gives modern English names;
   names are then corrected to WoW Forever's names by spell ID (`spellName()` in `server/data/db.ts`).
-- **Usage.** A fresh analysis costs about 30 calls (one combatant info for the whole raid,
+- **Usage.** A fresh top 10 analysis costs about 80 to 90 calls (one combatant info for the whole raid,
   tables, cast events, plus events for casters). Top players often share a raid, so fight data is fetched
   once. Repeat views come from the cache.
 
@@ -133,6 +133,10 @@ need to change.
    player hit into timed targets for the sim and sums their damage on adds by ability), consumables,
    cooldowns, active time and gaps between casts (channels like Mind Flay count), hit chance,
    expertise (melee), Power Infusion, Improved Shadow Bolt share of own hits, and the raid's totems.
+   The player's own debuffs, a warrior's Death Wish and damage taken come with the request for the casts
+   (`fightEventsFilter`): `auraEvents.ts` reads uptimes from events exactly as Warcraft Logs' tables do, and the damage
+   taken table counts absorbs and overkill. The damage-done table is still its own request: rebuilt from events, 3 of
+   101 fights came out up to 1.7 % off.
    Pets, guardians and totems are combined entries in the damage table with the pet's abilities under them:
    a hunter's pet (the family from its abilities, Gore → Ravager) and a warlock's demon are `pet`,
    Fire Elemental, Shadowfiend and trinket creatures are `guardian`. Their abilities go into luck as
@@ -161,17 +165,21 @@ need to change.
    can't summon one. Only when the group had one and you didn't, one more request looks for your other Infernos in the
    report (its cooldown is an hour).
 5. `raid.ts`, `guild.ts` and `progress.ts` make the cheap overviews. `raid.ts` (one player's raid)
-   and `guild.ts` (the whole raid) use the same calls per boss (damage table, combatant info,
-   debuff table and one event request), so they're shared through the cache, plus cached rankings and
-   parses; `raid.ts` adds the player's buff table per kill, `guild.ts` the raid's buff tables. Consumables,
-   gear, raid buffs and debuffs come from shared functions in `raidAudit.ts`. Parses are matched to kills by boss and pull time, because Warcraft Logs
-   only ranks one report when several log the same raid.
-6. `raidAudit.ts` makes the officer checks on the whole-raid page from a few calls per boss kill
-   (damage table, combatant info, debuff table, one event request for potions and runes, and buff tables):
+   and `guild.ts` (the whole raid) use the same calls: per boss the damage and debuff tables, and one event request
+   over the whole log (`fetchRaidLog`: combatant info, deaths, potions, raid buffs and flasks, a page or two), so
+   they're shared through the cache. `raid.ts` adds the player's buff table per kill, rankings and parses. Consumables,
+   gear, raid buffs and debuffs come from shared functions in `raidAudit.ts`. A player's parses are matched to kills by
+   boss and pull time, because Warcraft Logs only ranks one report when several log the same raid. `guild.ts` gets
+   everyone's percentiles in one v2 request (`raidPercentiles`, `report.rankings`), for every log of a raid. They are
+   whole numbers and Warcraft Logs' own estimate: over 7 raids 90 % were within a point of the player's own parse and
+   98 % within three. A new log can lack them for more than a day, so DPS players still without one are looked up one
+   by one. An 11-kill raid with 20 players takes about 25 requests.
+6. `raidAudit.ts` makes the officer checks on the whole-raid page from the raid log's events (`killEvents` takes one
+   kill's part) and each kill's debuff table:
    - *Raid buffs:* in WoW Forever buffs and totems reach the whole raid (only a shadow priest's Dark Inspiration
-     and Tremor Totem stay in the party), so there are no parties to work out. `raidBuffCoverage` takes the
-     kill's buff table (which gives each buff's best uptime on anyone) to see which buff IDs were up, then one
-     table per such ID with `abilityid`, which splits the uptime per player. Coverage is the summed uptime over
+     and Tremor Totem stay in the party), so there are no parties to work out. `raidBuffCoverage` reads
+     each player's uptime from the buffs' events as Warcraft Logs' tables do: per source (two druids' Leader of the
+     Pack), and up from the pull when the first event is a removal. Coverage is the summed uptime over
      the players the buff helps (`for`: physical DPS and tanks, casters, mana users or everyone) divided by their
      count times the kill. One player's raid page uses their own buff table (`playerRaidBuffs`). The long class
      buffs (Arcane Intellect, Fortitude, Mark of the Wild, Divine Spirit, Shadow Protection, the blessings) are
@@ -398,8 +406,10 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
     the browser's IndexedDB with the report data (`sim:<sim build>:<SHA-256 of the request>`): with the fixed seed the
     same request gives the same result, so a top player's sims come back from it in the next analysis of that boss and
     spec (20 of 36 sims in a test). The hosted site runs 500 iterations, other installs 1000 (`SIM_ITERATIONS`).
+    The compared players' sims get half of that, but at least 250 (`groupIterationsFor`).
   - **The sim download:** `wowsim.wasm.gz`, 6.8 MB. The hosted site's build also writes a brotli copy (4.9 MB,
     `vite.config.ts`), which the server sends to browsers that take brotli (only over HTTPS).
+    The page fetches and compiles it while the server makes the analysis (`preloadSim`); the workers start with the sims.
   - **Failures:** a compared player whose sims fail (gear or talents WoWSims rejects) or a what-if that fails is left
     out with a note; tank sims leave out a peer or gear swap with a warning. Only your own sim failing fails the run.
     Jobs not answered within 90 s are sent out again, and after 20 s if the browser

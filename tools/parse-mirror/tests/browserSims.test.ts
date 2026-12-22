@@ -74,6 +74,33 @@ function server(jobCount = 1, resultFails = 0) {
   return { posted, calls };
 }
 
+// First in the file: the compiled sim is kept for the rest of the page's life.
+test('the sim is downloaded ahead once, and a failed download is tried again by the run', async () => {
+  const { preloadSim, runBrowserSims } = await import('../web/src/browserSims.ts');
+  server();
+  const answer = globalThis.fetch;
+  let downloads = 0;
+  let offline = true;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/sim/')) {
+      downloads++;
+      if (offline) throw new TypeError('Failed to fetch');
+    }
+    return answer(url, init);
+  }) as typeof fetch;
+  preloadSim();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(downloads, 1);
+  offline = false;
+  preloadSim();
+  preloadSim();
+  // No workers before there's something to sim.
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(workersMade, 0);
+  assert.deepEqual(await runBrowserSims('ahead', () => {}), { ok: true });
+  assert.equal(downloads, 2);
+});
+
 test('a sim run finishes', async () => {
   const { runBrowserSims } = await import('../web/src/browserSims.ts');
   server();

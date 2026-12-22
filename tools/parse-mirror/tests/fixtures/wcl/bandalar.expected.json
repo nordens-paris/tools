@@ -157,21 +157,21 @@
      "ability": 1248422,
      "stacks": 1,
      "icon": "inv_misc_food_01.jpg",
-     "name": null
+     "name": "Well Fed"
     },
     {
      "source": 38,
      "ability": 1243969,
      "stacks": 1,
      "icon": "xp_icon.jpg",
-     "name": null
+     "name": "Well Fed XP Boost"
     },
     {
      "source": 38,
      "ability": 16323,
      "stacks": 1,
      "icon": "inv_misc_monsterscales_11.jpg",
-     "name": null
+     "name": "Juju Power"
     },
     {
      "source": 38,
@@ -185,7 +185,7 @@
      "ability": 16329,
      "stacks": 1,
      "icon": "inv_misc_monsterscales_07.jpg",
-     "name": null
+     "name": "Juju Might"
     },
     {
      "source": 38,
@@ -354,18 +354,18 @@
   "consumes": {
    "list": [
     {
-     "category": "Elixir",
-     "name": "Elixir of the Mongoose",
-     "simId": 13452,
-     "simulated": true,
-     "icon": "inv_potion_32.jpg"
-    },
-    {
      "category": "Food",
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
      "simulated": true,
      "icon": "inv_drink_04.jpg"
+    },
+    {
+     "category": "Juju & Zanza",
+     "name": "Juju Might",
+     "simId": 12460,
+     "simulated": true,
+     "icon": "inv_misc_monsterscales_07.jpg"
     },
     {
      "category": "Food",
@@ -376,17 +376,17 @@
     },
     {
      "category": "Juju & Zanza",
-     "name": "Juju Might",
-     "simId": 12460,
-     "simulated": true,
-     "icon": "inv_misc_monsterscales_07.jpg"
-    },
-    {
-     "category": "Juju & Zanza",
      "name": "Juju Power",
      "simId": 12451,
      "simulated": true,
      "icon": "inv_misc_monsterscales_11.jpg"
+    },
+    {
+     "category": "Elixir",
+     "name": "Elixir of the Mongoose",
+     "simId": 13452,
+     "simulated": true,
+     "icon": "inv_potion_32.jpg"
     },
     {
      "category": "Flask",
@@ -441,6 +441,7 @@
   "ownAuras": [
    "Battle Stance",
    "Well Fed",
+   "Well Fed XP Boost",
    "Juju Power",
    "Elixir of the Mongoose",
    "Juju Might",
@@ -448,24 +449,14 @@
   ],
   "outcomes": [
    {
-    "name": "Flame Lash",
-    "total": 2180,
-    "landed": 14,
-    "crits": 0,
-    "avoided": 0,
-    "normalAvg": 155.71428571428572,
-    "critAvg": 0,
-    "icon": "spell_fire_flameshock.jpg"
-   },
-   {
-    "name": "Whirlwind",
-    "total": 8011,
+    "name": "Hamstring",
+    "total": 781,
     "landed": 11,
-    "crits": 6,
+    "crits": 5,
     "avoided": 0,
-    "normalAvg": 467,
-    "critAvg": 946,
-    "icon": "ability_whirlwind.jpg"
+    "normalAvg": 45.833333333333336,
+    "critAvg": 101.2,
+    "icon": "ability_shockwave.jpg"
    },
    {
     "name": "Bloodthirst",
@@ -478,6 +469,36 @@
     "icon": "spell_nature_bloodlust.jpg"
    },
    {
+    "name": "Whirlwind",
+    "total": 8011,
+    "landed": 11,
+    "crits": 6,
+    "avoided": 0,
+    "normalAvg": 467,
+    "critAvg": 946,
+    "icon": "ability_whirlwind.jpg"
+   },
+   {
+    "name": "Whirlwind",
+    "total": 4172,
+    "landed": 11,
+    "crits": 5,
+    "avoided": 0,
+    "normalAvg": 257.1666666666667,
+    "critAvg": 525.8,
+    "icon": "ability_whirlwind.jpg"
+   },
+   {
+    "name": "Heroic Strike",
+    "total": 4188,
+    "landed": 6,
+    "crits": 2,
+    "avoided": 1,
+    "normalAvg": 499.5,
+    "critAvg": 1095,
+    "icon": "ability_rogue_ambush.jpg"
+   },
+   {
     "name": "Cleave",
     "total": 5022,
     "landed": 6,
@@ -486,16 +507,6 @@
     "normalAvg": 399.5,
     "critAvg": 1055.75,
     "icon": "ability_warrior_cleave.jpg"
-   },
-   {
-    "name": "Dragonbreath Chili",
-    "total": 496,
-    "landed": 6,
-    "crits": 2,
-    "avoided": 0,
-    "normalAvg": 69.5,
-    "critAvg": 109,
-    "icon": "spell_fire_incinerate.jpg"
    },
    {
     "name": "Deep Wound",
@@ -508,14 +519,24 @@
     "icon": "ability_backstab.jpg"
    },
    {
-    "name": "Ez-Thro Dynamite",
-    "total": 452,
-    "landed": 1,
-    "crits": 1,
+    "name": "Dragonbreath Chili",
+    "total": 496,
+    "landed": 6,
+    "crits": 2,
     "avoided": 0,
-    "normalAvg": 0,
-    "critAvg": 452,
-    "icon": "spell_fire_selfdestruct.jpg"
+    "normalAvg": 69.5,
+    "critAvg": 109,
+    "icon": "spell_fire_incinerate.jpg"
+   },
+   {
+    "name": "Fire Shield",
+    "total": 386,
+    "landed": 5,
+    "crits": 4,
+    "avoided": 0,
+    "normalAvg": 55,
+    "critAvg": 82.75,
+    "icon": "spell_fire_immolation.jpg"
    },
    {
     "name": "Victory Rush",
@@ -526,6 +547,56 @@
     "normalAvg": 230,
     "critAvg": 0,
     "icon": "ability_warrior_devastate.jpg"
+   },
+   {
+    "name": "Execute",
+    "total": 16797,
+    "landed": 14,
+    "crits": 5,
+    "avoided": 1,
+    "normalAvg": 867.2222222222222,
+    "critAvg": 1798.4,
+    "icon": "inv_sword_48.jpg"
+   },
+   {
+    "name": "Melee",
+    "total": 35072,
+    "landed": 111,
+    "crits": 48,
+    "avoided": 13,
+    "normalAvg": 188.66666666666666,
+    "critAvg": 530.2083333333334,
+    "icon": "inv_axe_02.jpg"
+   },
+   {
+    "name": "Windfury Totem",
+    "total": 16011,
+    "landed": 29,
+    "crits": 9,
+    "avoided": 0,
+    "normalAvg": 429.85,
+    "critAvg": 823.7777777777778,
+    "icon": "spell_nature_windfury.jpg"
+   },
+   {
+    "name": "Flame Lash",
+    "total": 2180,
+    "landed": 14,
+    "crits": 0,
+    "avoided": 0,
+    "normalAvg": 155.71428571428572,
+    "critAvg": 0,
+    "icon": "spell_fire_flameshock.jpg"
+   },
+   {
+    "name": "Ez-Thro Dynamite",
+    "total": 452,
+    "landed": 1,
+    "crits": 1,
+    "avoided": 0,
+    "normalAvg": 0,
+    "critAvg": 452,
+    "icon": "spell_fire_selfdestruct.jpg"
    },
    {
     "name": "Rend",
@@ -554,76 +625,6 @@
     "normalAvg": 0,
     "critAvg": 910,
     "icon": "ability_meleedamage.jpg"
-   },
-   {
-    "name": "Heroic Strike",
-    "total": 4188,
-    "landed": 6,
-    "crits": 2,
-    "avoided": 1,
-    "normalAvg": 499.5,
-    "critAvg": 1095,
-    "icon": "ability_rogue_ambush.jpg"
-   },
-   {
-    "name": "Windfury Totem",
-    "total": 16011,
-    "landed": 29,
-    "crits": 9,
-    "avoided": 0,
-    "normalAvg": 429.85,
-    "critAvg": 823.7777777777778,
-    "icon": "spell_nature_windfury.jpg"
-   },
-   {
-    "name": "Melee",
-    "total": 35072,
-    "landed": 111,
-    "crits": 48,
-    "avoided": 13,
-    "normalAvg": 188.66666666666666,
-    "critAvg": 530.2083333333334,
-    "icon": "inv_axe_02.jpg"
-   },
-   {
-    "name": "Fire Shield",
-    "total": 386,
-    "landed": 5,
-    "crits": 4,
-    "avoided": 0,
-    "normalAvg": 55,
-    "critAvg": 82.75,
-    "icon": "spell_fire_immolation.jpg"
-   },
-   {
-    "name": "Whirlwind",
-    "total": 4172,
-    "landed": 11,
-    "crits": 5,
-    "avoided": 0,
-    "normalAvg": 257.1666666666667,
-    "critAvg": 525.8,
-    "icon": "ability_whirlwind.jpg"
-   },
-   {
-    "name": "Execute",
-    "total": 16797,
-    "landed": 14,
-    "crits": 5,
-    "avoided": 1,
-    "normalAvg": 867.2222222222222,
-    "critAvg": 1798.4,
-    "icon": "inv_sword_48.jpg"
-   },
-   {
-    "name": "Hamstring",
-    "total": 781,
-    "landed": 11,
-    "crits": 5,
-    "avoided": 0,
-    "normalAvg": 45.833333333333336,
-    "critAvg": 101.2,
-    "icon": "ability_shockwave.jpg"
    }
   ],
   "encounterId": 3337,
@@ -1594,39 +1595,9 @@
    ],
    "buffs": [
     {
-     "id": 17538,
-     "name": "Elixir of the Mongoose",
-     "icon": "inv_potion_32.jpg",
-     "uptimePct": 100,
-     "uses": 1,
-     "starts": [
-      0
-     ]
-    },
-    {
      "id": 25804,
      "name": "Rumsey Rum Black Label",
      "icon": "inv_drink_04.jpg",
-     "uptimePct": 100,
-     "uses": 1,
-     "starts": [
-      0
-     ]
-    },
-    {
-     "id": 1248422,
-     "name": "Well Fed",
-     "icon": "inv_misc_food_01.jpg",
-     "uptimePct": 100,
-     "uses": 1,
-     "starts": [
-      0
-     ]
-    },
-    {
-     "id": 1243969,
-     "name": "Well Fed XP Boost",
-     "icon": "xp_icon.jpg",
      "uptimePct": 100,
      "uses": 1,
      "starts": [
@@ -1644,9 +1615,39 @@
      ]
     },
     {
+     "id": 1243969,
+     "name": "Well Fed XP Boost",
+     "icon": "xp_icon.jpg",
+     "uptimePct": 100,
+     "uses": 1,
+     "starts": [
+      0
+     ]
+    },
+    {
+     "id": 1248422,
+     "name": "Well Fed",
+     "icon": "inv_misc_food_01.jpg",
+     "uptimePct": 100,
+     "uses": 1,
+     "starts": [
+      0
+     ]
+    },
+    {
      "id": 16323,
      "name": "Juju Power",
      "icon": "inv_misc_monsterscales_11.jpg",
+     "uptimePct": 100,
+     "uses": 1,
+     "starts": [
+      0
+     ]
+    },
+    {
+     "id": 17538,
+     "name": "Elixir of the Mongoose",
+     "icon": "inv_potion_32.jpg",
      "uptimePct": 100,
      "uses": 1,
      "starts": [
@@ -2197,18 +2198,18 @@
    ],
    "consumes": [
     {
-     "category": "Elixir",
-     "name": "Elixir of the Mongoose",
-     "simId": 13452,
-     "simulated": true,
-     "icon": "inv_potion_32.jpg"
-    },
-    {
      "category": "Food",
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
      "simulated": true,
      "icon": "inv_drink_04.jpg"
+    },
+    {
+     "category": "Juju & Zanza",
+     "name": "Juju Might",
+     "simId": 12460,
+     "simulated": true,
+     "icon": "inv_misc_monsterscales_07.jpg"
     },
     {
      "category": "Food",
@@ -2219,17 +2220,17 @@
     },
     {
      "category": "Juju & Zanza",
-     "name": "Juju Might",
-     "simId": 12460,
-     "simulated": true,
-     "icon": "inv_misc_monsterscales_07.jpg"
-    },
-    {
-     "category": "Juju & Zanza",
      "name": "Juju Power",
      "simId": 12451,
      "simulated": true,
      "icon": "inv_misc_monsterscales_11.jpg"
+    },
+    {
+     "category": "Elixir",
+     "name": "Elixir of the Mongoose",
+     "simId": 13452,
+     "simulated": true,
+     "icon": "inv_potion_32.jpg"
     },
     {
      "category": "Flask",
@@ -4106,28 +4107,28 @@
      "ability": 1223984,
      "stacks": 1,
      "icon": "ability_hunter_zenarchery.jpg",
-     "name": null
+     "name": "Careful Aim"
     },
     {
      "source": 24,
      "ability": 1223755,
      "stacks": 1,
      "icon": "inv_weapon_crossbow_10.jpg",
-     "name": null
+     "name": "Focused Fire"
     },
     {
      "source": 24,
      "ability": 440529,
      "stacks": 1,
      "icon": "ability_hunter_resourcefulness.jpg",
-     "name": null
+     "name": "Resourcefulness"
     },
     {
      "source": 24,
      "ability": 1310496,
      "stacks": 1,
      "icon": "ability_hunter_mastertactitian.jpg",
-     "name": null
+     "name": "Survivalist's Discipline"
     },
     {
      "source": 24,
@@ -4141,14 +4142,14 @@
      "ability": 1248420,
      "stacks": 1,
      "icon": "inv_misc_food_01.jpg",
-     "name": null
+     "name": "Well Fed"
     },
     {
      "source": 24,
      "ability": 1243969,
      "stacks": 1,
      "icon": "xp_icon.jpg",
-     "name": null
+     "name": "Well Fed XP Boost"
     },
     {
      "source": 24,
@@ -4326,13 +4327,6 @@
   "consumes": {
    "list": [
     {
-     "category": "Elixir",
-     "name": "Elixir of the Mongoose",
-     "simId": 13452,
-     "simulated": true,
-     "icon": "inv_potion_32.jpg"
-    },
-    {
      "category": "Food",
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
@@ -4341,10 +4335,10 @@
     },
     {
      "category": "Elixir",
-     "name": "Elixir of Greater Strength",
-     "simId": 9206,
+     "name": "Winterfall Firewater",
+     "simId": 12820,
      "simulated": true,
-     "icon": "inv_potion_59.jpg"
+     "icon": "inv_potion_92.jpg"
     },
     {
      "category": "Food",
@@ -4355,10 +4349,17 @@
     },
     {
      "category": "Elixir",
-     "name": "Winterfall Firewater",
-     "simId": 12820,
+     "name": "Elixir of Greater Strength",
+     "simId": 9206,
      "simulated": true,
-     "icon": "inv_potion_92.jpg"
+     "icon": "inv_potion_59.jpg"
+    },
+    {
+     "category": "Elixir",
+     "name": "Elixir of the Mongoose",
+     "simId": 13452,
+     "simulated": true,
+     "icon": "inv_potion_32.jpg"
     },
     {
      "category": "Flask",
@@ -4394,8 +4395,8 @@
   "raceProto": "RaceOrc",
   "hasPet": true,
   "petIcons": [
-   "ability_hunter_animalhandler",
-   "ability_hunter_beastcall"
+   "ability_hunter_beastcall",
+   "ability_hunter_animalhandler"
   ],
   "ownAuras": [
    "Careful Aim",
@@ -4404,78 +4405,35 @@
    "Survivalist's Discipline",
    "Rumsey Rum Black Label",
    "Well Fed",
+   "Well Fed XP Boost",
    "Winterfall Firewater",
    "Elixir of the Mongoose",
    "Greater Strength",
-   "Explosive Trap",
    "Immolation Trap",
+   "Blackhand's Breadth",
    "Hunter's Mark",
-   "Blackhand's Breadth"
+   "Explosive Trap"
   ],
   "outcomes": [
    {
-    "name": "Flame Lash",
-    "total": 2847,
-    "landed": 16,
+    "name": "Volley",
+    "total": 2603,
+    "landed": 12,
+    "crits": 2,
+    "avoided": 0,
+    "normalAvg": 185.9,
+    "critAvg": 372,
+    "icon": "ability_marksmanship.jpg"
+   },
+   {
+    "name": "Mongoose Bite",
+    "total": 5056,
+    "landed": 12,
     "crits": 1,
     "avoided": 1,
-    "normalAvg": 172.73333333333332,
-    "critAvg": 256,
-    "icon": "spell_fire_flameshock.jpg"
-   },
-   {
-    "name": "Explosive Trap",
-    "total": 5528,
-    "landed": 0,
-    "crits": 0,
-    "avoided": 0,
-    "normalAvg": 0,
-    "critAvg": 0,
-    "ticks": 107,
-    "icon": "spell_fire_selfdestruct.jpg",
-    "tickRolls": {
-     "landed": 26,
-     "crits": 12,
-     "normalAvg": 50.357142857142854,
-     "critAvg": 75.91666666666667
-    }
-   },
-   {
-    "name": "Immolation Trap",
-    "total": 3875,
-    "landed": 0,
-    "crits": 0,
-    "avoided": 0,
-    "normalAvg": 0,
-    "critAvg": 0,
-    "ticks": 15,
-    "icon": "spell_fire_flameshock.jpg",
-    "tickRolls": {
-     "landed": 15,
-     "crits": 0,
-     "normalAvg": 258.3333333333333,
-     "critAvg": 0
-    }
-   },
-   {
-    "name": "Raptor Strike",
-    "total": 10483,
-    "landed": 16,
-    "crits": 5,
-    "avoided": 0,
-    "normalAvg": 429.45454545454544,
-    "critAvg": 1151.8,
-    "icon": "ability_meleedamage.jpg"
-   },
-   {
-    "name": "Strider Kick",
-    "total": 5772,
-    "landed": 14,
-    "crits": 3,
-    "avoided": 0,
-    "normalAvg": 317.3636363636364,
-    "critAvg": 760.3333333333334,
-    "icon": "ability_hunter_pet_tallstrider.jpg"
+    "normalAvg": 377.8181818181818,
+    "critAvg": 900,
+    "icon": "ability_hunter_swiftstrike.jpg"
    },
    {
     "name": "Wing Clip",
@@ -4498,14 +4456,41 @@
     "icon": "spell_fire_selfdestruct.jpg"
    },
    {
-    "name": "Windfury Totem",
-    "total": 5653,
-    "landed": 12,
+    "name": "Strider Kick",
+    "total": 5772,
+    "landed": 14,
     "crits": 3,
     "avoided": 0,
-    "normalAvg": 374.8888888888889,
-    "critAvg": 759.6666666666666,
-    "icon": "spell_nature_windfury.jpg"
+    "normalAvg": 317.3636363636364,
+    "critAvg": 760.3333333333334,
+    "icon": "ability_hunter_pet_tallstrider.jpg"
+   },
+   {
+    "name": "Immolation Trap",
+    "total": 3875,
+    "landed": 0,
+    "crits": 0,
+    "avoided": 0,
+    "normalAvg": 0,
+    "critAvg": 0,
+    "ticks": 15,
+    "icon": "spell_fire_flameshock.jpg",
+    "tickRolls": {
+     "landed": 15,
+     "crits": 0,
+     "normalAvg": 258.3333333333333,
+     "critAvg": 0
+    }
+   },
+   {
+    "name": "Summon Hawk",
+    "total": 2741,
+    "landed": 15,
+    "crits": 4,
+    "avoided": 0,
+    "normalAvg": 145.1818181818182,
+    "critAvg": 286,
+    "icon": "ability_hunter_animalhandler.jpg"
    },
    {
     "name": "Melee",
@@ -4518,34 +4503,51 @@
     "icon": "inv_axe_02.jpg"
    },
    {
-    "name": "Mongoose Bite",
-    "total": 5056,
+    "name": "Windfury Totem",
+    "total": 5653,
     "landed": 12,
+    "crits": 3,
+    "avoided": 0,
+    "normalAvg": 374.8888888888889,
+    "critAvg": 759.6666666666666,
+    "icon": "spell_nature_windfury.jpg"
+   },
+   {
+    "name": "Flame Lash",
+    "total": 2847,
+    "landed": 16,
     "crits": 1,
     "avoided": 1,
-    "normalAvg": 377.8181818181818,
-    "critAvg": 900,
-    "icon": "ability_hunter_swiftstrike.jpg"
+    "normalAvg": 172.73333333333332,
+    "critAvg": 256,
+    "icon": "spell_fire_flameshock.jpg"
    },
    {
-    "name": "Volley",
-    "total": 2603,
-    "landed": 12,
-    "crits": 2,
+    "name": "Raptor Strike",
+    "total": 10483,
+    "landed": 16,
+    "crits": 5,
     "avoided": 0,
-    "normalAvg": 185.9,
-    "critAvg": 372,
-    "icon": "ability_marksmanship.jpg"
+    "normalAvg": 429.45454545454544,
+    "critAvg": 1151.8,
+    "icon": "ability_meleedamage.jpg"
    },
    {
-    "name": "Summon Hawk",
-    "total": 2741,
-    "landed": 15,
-    "crits": 4,
+    "name": "Explosive Trap",
+    "total": 5528,
+    "landed": 0,
+    "crits": 0,
     "avoided": 0,
-    "normalAvg": 145.1818181818182,
-    "critAvg": 286,
-    "icon": "ability_hunter_animalhandler.jpg"
+    "normalAvg": 0,
+    "critAvg": 0,
+    "ticks": 107,
+    "icon": "spell_fire_selfdestruct.jpg",
+    "tickRolls": {
+     "landed": 26,
+     "crits": 12,
+     "normalAvg": 50.357142857142854,
+     "critAvg": 75.91666666666667
+    }
    },
    {
     "name": "Pet: Melee",
@@ -5545,29 +5547,9 @@
    ],
    "buffs": [
     {
-     "id": 1310496,
-     "name": "Survivalist's Discipline",
-     "icon": "ability_hunter_mastertactitian.jpg",
-     "uptimePct": 100,
-     "uses": 1,
-     "starts": [
-      0
-     ]
-    },
-    {
-     "id": 17538,
-     "name": "Elixir of the Mongoose",
-     "icon": "inv_potion_32.jpg",
-     "uptimePct": 100,
-     "uses": 1,
-     "starts": [
-      0
-     ]
-    },
-    {
-     "id": 1223755,
-     "name": "Focused Fire",
-     "icon": "inv_weapon_crossbow_10.jpg",
+     "id": 1223984,
+     "name": "Careful Aim",
+     "icon": "ability_hunter_zenarchery.jpg",
      "uptimePct": 100,
      "uses": 1,
      "starts": [
@@ -5585,9 +5567,9 @@
      ]
     },
     {
-     "id": 1223984,
-     "name": "Careful Aim",
-     "icon": "ability_hunter_zenarchery.jpg",
+     "id": 1223755,
+     "name": "Focused Fire",
+     "icon": "inv_weapon_crossbow_10.jpg",
      "uptimePct": 100,
      "uses": 1,
      "starts": [
@@ -5595,19 +5577,9 @@
      ]
     },
     {
-     "id": 1243969,
-     "name": "Well Fed XP Boost",
-     "icon": "xp_icon.jpg",
-     "uptimePct": 100,
-     "uses": 1,
-     "starts": [
-      0
-     ]
-    },
-    {
-     "id": 11405,
-     "name": "Greater Strength",
-     "icon": "inv_potion_59.jpg",
+     "id": 17038,
+     "name": "Winterfall Firewater",
+     "icon": "inv_potion_92.jpg",
      "uptimePct": 100,
      "uses": 1,
      "starts": [
@@ -5635,9 +5607,39 @@
      ]
     },
     {
-     "id": 17038,
-     "name": "Winterfall Firewater",
-     "icon": "inv_potion_92.jpg",
+     "id": 1243969,
+     "name": "Well Fed XP Boost",
+     "icon": "xp_icon.jpg",
+     "uptimePct": 100,
+     "uses": 1,
+     "starts": [
+      0
+     ]
+    },
+    {
+     "id": 11405,
+     "name": "Greater Strength",
+     "icon": "inv_potion_59.jpg",
+     "uptimePct": 100,
+     "uses": 1,
+     "starts": [
+      0
+     ]
+    },
+    {
+     "id": 1310496,
+     "name": "Survivalist's Discipline",
+     "icon": "ability_hunter_mastertactitian.jpg",
+     "uptimePct": 100,
+     "uses": 1,
+     "starts": [
+      0
+     ]
+    },
+    {
+     "id": 17538,
+     "name": "Elixir of the Mongoose",
+     "icon": "inv_potion_32.jpg",
      "uptimePct": 100,
      "uses": 1,
      "starts": [
@@ -6111,13 +6113,6 @@
    ],
    "consumes": [
     {
-     "category": "Elixir",
-     "name": "Elixir of the Mongoose",
-     "simId": 13452,
-     "simulated": true,
-     "icon": "inv_potion_32.jpg"
-    },
-    {
      "category": "Food",
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
@@ -6126,10 +6121,10 @@
     },
     {
      "category": "Elixir",
-     "name": "Elixir of Greater Strength",
-     "simId": 9206,
+     "name": "Winterfall Firewater",
+     "simId": 12820,
      "simulated": true,
-     "icon": "inv_potion_59.jpg"
+     "icon": "inv_potion_92.jpg"
     },
     {
      "category": "Food",
@@ -6140,10 +6135,17 @@
     },
     {
      "category": "Elixir",
-     "name": "Winterfall Firewater",
-     "simId": 12820,
+     "name": "Elixir of Greater Strength",
+     "simId": 9206,
      "simulated": true,
-     "icon": "inv_potion_92.jpg"
+     "icon": "inv_potion_59.jpg"
+    },
+    {
+     "category": "Elixir",
+     "name": "Elixir of the Mongoose",
+     "simId": 13452,
+     "simulated": true,
+     "icon": "inv_potion_32.jpg"
     },
     {
      "category": "Flask",
@@ -8199,25 +8201,18 @@
   "consumes": {
    "list": [
     {
-     "category": "Elixir",
-     "name": "Elixir of the Mongoose",
-     "simId": 13452,
-     "simulated": true,
-     "icon": "inv_potion_32.jpg"
-    },
-    {
-     "category": "Elixir",
-     "name": "Greater Arcane Elixir",
-     "simId": 13454,
-     "simulated": true,
-     "icon": "inv_potion_109.jpg"
-    },
-    {
      "category": "Food",
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
      "simulated": true,
      "icon": "inv_drink_04.jpg"
+    },
+    {
+     "category": "Food",
+     "name": "Well Fed, simmed as Lobster Stew",
+     "simId": 13933,
+     "simulated": true,
+     "icon": "inv_misc_food_01.jpg"
     },
     {
      "category": "Flask",
@@ -8227,11 +8222,18 @@
      "icon": "inv_potion_41.jpg"
     },
     {
-     "category": "Food",
-     "name": "Well Fed, simmed as Lobster Stew",
-     "simId": 13933,
+     "category": "Elixir",
+     "name": "Greater Arcane Elixir",
+     "simId": 13454,
      "simulated": true,
-     "icon": "inv_misc_food_01.jpg"
+     "icon": "inv_potion_109.jpg"
+    },
+    {
+     "category": "Elixir",
+     "name": "Elixir of the Mongoose",
+     "simId": 13452,
+     "simulated": true,
+     "icon": "inv_potion_32.jpg"
     },
     {
      "category": "Potion",
@@ -8282,123 +8284,11 @@
    "Supreme Power",
    "Elixir of the Mongoose",
    "Greater Arcane Elixir",
-   "Fireball",
    "Pyroblast",
+   "Fireball",
    "Ignite"
   ],
   "outcomes": [
-   {
-    "name": "Ignite",
-    "total": 1652,
-    "landed": 6,
-    "crits": 0,
-    "avoided": 0,
-    "normalAvg": 275.3333333333333,
-    "critAvg": 0,
-    "icon": "spell_fire_incinerate.jpg",
-    "resists": {
-     "resisted": 0,
-     "potential": 1652
-    }
-   },
-   {
-    "name": "Fireball",
-    "total": 2937,
-    "landed": 5,
-    "crits": 2,
-    "avoided": 0,
-    "normalAvg": 447,
-    "critAvg": 793,
-    "ticks": 6,
-    "icon": "spell_fire_flamebolt.jpg",
-    "resists": {
-     "resisted": 0,
-     "potential": 2927
-    },
-    "tickRolls": {
-     "landed": 6,
-     "crits": 1,
-     "normalAvg": 1.6,
-     "critAvg": 2
-    }
-   },
-   {
-    "name": "Pyroblast",
-    "total": 11212,
-    "landed": 4,
-    "crits": 1,
-    "avoided": 0,
-    "normalAvg": 1860,
-    "critAvg": 2919,
-    "ticks": 13,
-    "icon": "spell_fire_fireball02.jpg",
-    "resists": {
-     "resisted": 0,
-     "potential": 8499
-    },
-    "tickRolls": {
-     "landed": 13,
-     "crits": 0,
-     "normalAvg": 208.69230769230768,
-     "critAvg": 0
-    }
-   },
-   {
-    "name": "Arcane Wrath",
-    "total": 11191,
-    "landed": 6,
-    "crits": 0,
-    "avoided": 0,
-    "normalAvg": 1865.1666666666667,
-    "critAvg": 0,
-    "icon": "ability_mage_netherwindpresence.jpg",
-    "resists": {
-     "resisted": 0,
-     "potential": 11191
-    }
-   },
-   {
-    "name": "Goblin Sapper Charge",
-    "total": 992,
-    "landed": 1,
-    "crits": 1,
-    "avoided": 0,
-    "normalAvg": 0,
-    "critAvg": 992,
-    "icon": "spell_fire_selfdestruct.jpg",
-    "resists": {
-     "resisted": 0,
-     "potential": 992
-    }
-   },
-   {
-    "name": "Arcane Blast",
-    "total": 18759,
-    "landed": 19,
-    "crits": 9,
-    "avoided": 1,
-    "normalAvg": 675.2,
-    "critAvg": 1334.111111111111,
-    "icon": "spell_arcane_blast.jpg",
-    "resists": {
-     "resisted": 0,
-     "potential": 18759
-    }
-   },
-   {
-    "name": "Arcane Explosion",
-    "total": 6410,
-    "landed": 11,
-    "crits": 3,
-    "avoided": 0,
-    "normalAvg": 446.75,
-    "critAvg": 945.3333333333334,
-    "icon": "spell_nature_wispsplode.jpg",
-    "resists": {
-     "resisted": 0,
-     "potential": 6410
-    }
-   },
    {
     "name": "Fire Blast",
     "total": 9512,
@@ -8425,6 +8315,118 @@
     "resists": {
      "resisted": 0,
      "potential": 1705
+    }
+   },
+   {
+    "name": "Pyroblast",
+    "total": 11212,
+    "landed": 4,
+    "crits": 1,
+    "avoided": 0,
+    "normalAvg": 1860,
+    "critAvg": 2919,
+    "ticks": 13,
+    "icon": "spell_fire_fireball02.jpg",
+    "resists": {
+     "resisted": 0,
+     "potential": 8499
+    },
+    "tickRolls": {
+     "landed": 13,
+     "crits": 0,
+     "normalAvg": 208.69230769230768,
+     "critAvg": 0
+    }
+   },
+   {
+    "name": "Fireball",
+    "total": 2937,
+    "landed": 5,
+    "crits": 2,
+    "avoided": 0,
+    "normalAvg": 447,
+    "critAvg": 793,
+    "ticks": 6,
+    "icon": "spell_fire_flamebolt.jpg",
+    "resists": {
+     "resisted": 0,
+     "potential": 2927
+    },
+    "tickRolls": {
+     "landed": 6,
+     "crits": 1,
+     "normalAvg": 1.6,
+     "critAvg": 2
+    }
+   },
+   {
+    "name": "Arcane Explosion",
+    "total": 6410,
+    "landed": 11,
+    "crits": 3,
+    "avoided": 0,
+    "normalAvg": 446.75,
+    "critAvg": 945.3333333333334,
+    "icon": "spell_nature_wispsplode.jpg",
+    "resists": {
+     "resisted": 0,
+     "potential": 6410
+    }
+   },
+   {
+    "name": "Arcane Blast",
+    "total": 18759,
+    "landed": 19,
+    "crits": 9,
+    "avoided": 1,
+    "normalAvg": 675.2,
+    "critAvg": 1334.111111111111,
+    "icon": "spell_arcane_blast.jpg",
+    "resists": {
+     "resisted": 0,
+     "potential": 18759
+    }
+   },
+   {
+    "name": "Goblin Sapper Charge",
+    "total": 992,
+    "landed": 1,
+    "crits": 1,
+    "avoided": 0,
+    "normalAvg": 0,
+    "critAvg": 992,
+    "icon": "spell_fire_selfdestruct.jpg",
+    "resists": {
+     "resisted": 0,
+     "potential": 992
+    }
+   },
+   {
+    "name": "Arcane Wrath",
+    "total": 11191,
+    "landed": 6,
+    "crits": 0,
+    "avoided": 0,
+    "normalAvg": 1865.1666666666667,
+    "critAvg": 0,
+    "icon": "ability_mage_netherwindpresence.jpg",
+    "resists": {
+     "resisted": 0,
+     "potential": 11191
+    }
+   },
+   {
+    "name": "Ignite",
+    "total": 1652,
+    "landed": 6,
+    "crits": 0,
+    "avoided": 0,
+    "normalAvg": 275.3333333333333,
+    "critAvg": 0,
+    "icon": "spell_fire_incinerate.jpg",
+    "resists": {
+     "resisted": 0,
+     "potential": 1652
     }
    },
    {
@@ -9191,36 +9193,6 @@
    ],
    "buffs": [
     {
-     "id": 17538,
-     "name": "Elixir of the Mongoose",
-     "icon": "inv_potion_32.jpg",
-     "uptimePct": 100,
-     "uses": 1,
-     "starts": [
-      0
-     ]
-    },
-    {
-     "id": 400588,
-     "name": "Missile Barrage",
-     "icon": "ability_mage_missilebarrage.jpg",
-     "uptimePct": 100,
-     "uses": 1,
-     "starts": [
-      0
-     ]
-    },
-    {
-     "id": 17539,
-     "name": "Greater Arcane Elixir",
-     "icon": "inv_potion_109.jpg",
-     "uptimePct": 100,
-     "uses": 1,
-     "starts": [
-      0
-     ]
-    },
-    {
      "id": 25804,
      "name": "Rumsey Rum Black Label",
      "icon": "inv_drink_04.jpg",
@@ -9241,6 +9213,26 @@
      ]
     },
     {
+     "id": 1249520,
+     "name": "Well Fed",
+     "icon": "inv_misc_food_01.jpg",
+     "uptimePct": 100,
+     "uses": 1,
+     "starts": [
+      0
+     ]
+    },
+    {
+     "id": 400588,
+     "name": "Missile Barrage",
+     "icon": "ability_mage_missilebarrage.jpg",
+     "uptimePct": 100,
+     "uses": 1,
+     "starts": [
+      0
+     ]
+    },
+    {
      "id": 17628,
      "name": "Supreme Power",
      "icon": "inv_potion_41.jpg",
@@ -9251,9 +9243,9 @@
      ]
     },
     {
-     "id": 400624,
-     "name": "Heating Up",
-     "icon": "spell_fire_firebolt.jpg",
+     "id": 17539,
+     "name": "Greater Arcane Elixir",
+     "icon": "inv_potion_109.jpg",
      "uptimePct": 100,
      "uses": 1,
      "starts": [
@@ -9261,9 +9253,19 @@
      ]
     },
     {
-     "id": 1249520,
-     "name": "Well Fed",
-     "icon": "inv_misc_food_01.jpg",
+     "id": 17538,
+     "name": "Elixir of the Mongoose",
+     "icon": "inv_potion_32.jpg",
+     "uptimePct": 100,
+     "uses": 1,
+     "starts": [
+      0
+     ]
+    },
+    {
+     "id": 400624,
+     "name": "Heating Up",
+     "icon": "spell_fire_firebolt.jpg",
      "uptimePct": 100,
      "uses": 1,
      "starts": [
@@ -9650,25 +9652,18 @@
    ],
    "consumes": [
     {
-     "category": "Elixir",
-     "name": "Elixir of the Mongoose",
-     "simId": 13452,
-     "simulated": true,
-     "icon": "inv_potion_32.jpg"
-    },
-    {
-     "category": "Elixir",
-     "name": "Greater Arcane Elixir",
-     "simId": 13454,
-     "simulated": true,
-     "icon": "inv_potion_109.jpg"
-    },
-    {
      "category": "Food",
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
      "simulated": true,
      "icon": "inv_drink_04.jpg"
+    },
+    {
+     "category": "Food",
+     "name": "Well Fed, simmed as Lobster Stew",
+     "simId": 13933,
+     "simulated": true,
+     "icon": "inv_misc_food_01.jpg"
     },
     {
      "category": "Flask",
@@ -9678,11 +9673,18 @@
      "icon": "inv_potion_41.jpg"
     },
     {
-     "category": "Food",
-     "name": "Well Fed, simmed as Lobster Stew",
-     "simId": 13933,
+     "category": "Elixir",
+     "name": "Greater Arcane Elixir",
+     "simId": 13454,
      "simulated": true,
-     "icon": "inv_misc_food_01.jpg"
+     "icon": "inv_potion_109.jpg"
+    },
+    {
+     "category": "Elixir",
+     "name": "Elixir of the Mongoose",
+     "simId": 13452,
+     "simulated": true,
+     "icon": "inv_potion_32.jpg"
     },
     {
      "category": "Potion",
