@@ -5,7 +5,7 @@ import type { TankAnalysis, TankMetrics, TankTab } from '../../../../shared/type
 import { abilityIcon, fmt, fmtDate, fmtTime, wclUrl } from '../../format.ts';
 import { SIM_CLASSES } from '../../roleTabs.ts';
 import { DeathBanner, DeathPill } from '../DeathBanner.tsx';
-import { Findings } from '../Findings.tsx';
+import { FixAndFindings } from '../FixFirst.tsx';
 import { Hint } from '../Hint.tsx';
 import { Kpi } from '../SummaryCards.tsx';
 import { RowTable, fmtRow, iconOf, pct, rowTone } from '../healer/HealerTables.tsx';
@@ -90,35 +90,6 @@ function TankKpis({ analysis: a }: { analysis: TankAnalysis }) {
       {blocker ? kpi('coverage', `Swings under ${a.you.mitigation[0]?.name ?? 'mitigation'}`) : kpi('avoid', 'Swings avoided')}
       {kpi('opener', 'Opening threat (10 s)')}
       {kpi('tps', 'Threat per second')}
-    </section>
-  );
-}
-
-function FixFirst({ analysis: a, onTab }: { analysis: TankAnalysis; onTab: (t: TankTab) => void }) {
-  const items = a.findings.filter((f) => f.severity === 'high' || f.severity === 'medium').slice(0, 3);
-  if (!items.length) return null;
-  return (
-    <section className="panel fix-first">
-      <div className="panel-head">
-        <div>
-          <h2>Fix first</h2>
-          <p className="sub">The changes most likely to make you harder to kill and easier to tank behind, judged on what's in your hands.</p>
-        </div>
-      </div>
-      <ol className="fix-list">
-        {items.map((f, i) => (
-          <li key={f.title}>
-            <span className="fix-n">{i + 1}</span>
-            <div>
-              <div className="strong">{f.title}</div>
-              <div className="muted small">{f.detail}</div>
-            </div>
-            <button className="ghost small" onClick={() => onTab(f.tab)}>
-              {f.tab} →
-            </button>
-          </li>
-        ))}
-      </ol>
     </section>
   );
 }
@@ -732,12 +703,17 @@ export function TankPage({ analysis: a, tab, onTab, onRaid, picker }: { analysis
       <TankKpis analysis={a} />
       {tab === 'Overview' && (
         <>
-          <FixFirst analysis={a} onTab={onTab} />
           <div className="grid-2">
-            <Findings findings={a.findings.map((f) => ({ ...f, area: f.tab }))} warnings={a.warnings} alone={!a.peers.length} />
+            <FixAndFindings
+              findings={a.findings}
+              warnings={a.warnings}
+              alone={!a.peers.length}
+              sub="What makes you harder to kill and easier to tank behind, judged on what's in your hands."
+              onTab={onTab}
+            />
             <PeerMatch analysis={a} onTab={onTab} />
           </div>
-          <RowTable title="Compared with peers" subtitle="Gear choices, mitigation, threat and cooldowns: things in your hands." rows={a.judged} peers={a.peers} />
+          <RowTable title="Compared with peers" subtitle="Gear choices, mitigation, threat and cooldowns: things in your hands." rows={a.judged} peers={a.peers} byTone />
           <RowTable title="Context" subtitle="These depend on the boss, your raid and your role, so they explain differences but aren't judged." rows={a.context} peers={a.peers} />
         </>
       )}

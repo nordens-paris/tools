@@ -955,10 +955,12 @@ async function collectFight(
   const pets = petsOf(damage.entries, totalDamage, spec.className, spec.sim.unmodeledDamage, onBoss);
   const mainPet = pets.pets.find((p) => p.kind === 'pet');
   if (spec.petUptime && mainPet?.actor !== undefined) mainPet.uptimePct = petUptimePct(damageEvents, start, end, mainPet.actor);
-  const unmodeled = damage.entries.filter((e) => spec.sim.unmodeledDamage?.includes(e.name)).reduce((sum, e) => sum + e.total, 0);
+  const unmodeled = damage.entries.filter((e) => spec.sim.unmodeledDamage?.includes(spellName(e.guid, e.name))).reduce((sum, e) => sum + e.total, 0);
   const bossDamage = damageEvents.filter((e) => e.type === 'damage' && bosses.has(e.targetID!)).reduce((sum, e) => sum + Number(e.amount ?? 0) + Number(e.absorbed ?? 0), 0);
+  const unmodeledNames = spec.sim.unmodeledDamage ?? [];
   const adds = addsOf({
     damageEvents,
+    unmodeled: { names: unmodeledNames, actors: pets.pets.filter((p) => unmodeledNames.includes(p.summon ?? '')).map((p) => p.actor) },
     deaths: logEvents.filter((e) => e.type === 'death' && e.targetIsFriendly === false),
     bosses,
     enemies: fights.enemies ?? [],
@@ -1087,7 +1089,8 @@ async function collectFight(
     hasPet,
     petIcons: ownPets.map((p) => p.icon.replace(/^.*\//, '').replace(/\.jpg$/, '')),
     ownAuras: [...new Set(ownAuras.filter(Boolean))],
-    outcomes: outcomesOf(damage.entries, pets.outcomes, spec, source, onBoss, resistsOf),
+    // Without what the sim can't do: an Infernal's landing is logged as the warlock's own Inferno.
+    outcomes: outcomesOf(damage.entries.filter((e) => !unmodeledNames.includes(spellName(e.guid, e.name))), pets.outcomes, spec, source, onBoss, resistsOf),
     encounterId: fight.boss,
     encounterName: fight.name,
     weaponTotems: {

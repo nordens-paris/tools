@@ -20,15 +20,19 @@ export function MiniSim({
   const gains = sim?.scenarios.filter((s) => s.key !== 'baseline' && s.key !== 'all') ?? [];
   // What-ifs of your own (a hunter's full weave, a warlock's Demonic Sacrifice) beside the group's swaps.
   const ownWhatIfs = gains.some((s) => !['consumes', 'buffs', 'gear'].includes(s.key));
-  const max = Math.max(...gains.map((s) => Math.abs(s.deltaVsBaseline)), 1);
+  const rows = [...gains].sort((a, b) => b.deltaVsBaseline - a.deltaVsBaseline);
+  // One axis for all of them: losses left of zero, gains right.
+  const lo = Math.min(0, ...gains.map((s) => s.deltaVsBaseline));
+  const span = Math.max(Math.max(0, ...gains.map((s) => s.deltaVsBaseline)) - lo, 1);
+  const x = (v: number) => ((v - lo) / span) * 100;
   const you = sim?.execution.find((e) => !e.rank);
   return (
     <section className="panel">
-      <div className="panel-head">
+      <div className="panel-head keep-row">
         <div>
           <h2>What it's worth</h2>
           <p className="sub">
-            {G.short === 'Sim' ? 'Your own setup in the sim: there is no group to copy gear, buffs or consumes from yet.' : `DPS gained in the sim by swapping in what ${G.players} had${ownWhatIfs ? ', or by the change named' : ''}.`}
+            {G.short === 'Sim' ? 'Your own setup in the sim: there is no group to copy gear, buffs or consumes from yet.' : `DPS change in the sim if you swapped one thing for what ${G.players} had${ownWhatIfs ? ', or made the change named' : ''}.`}
           </p>
         </div>
         <button className="ghost" onClick={onOpen}>
@@ -43,15 +47,19 @@ export function MiniSim({
       {error && !sim && <div className="banner error">The sim failed: {error}</div>}
       {sim && (
         <div className="mini-scenarios">
-          {gains.map((s) => (
-            <div key={s.key} className="mini-scenario">
-              <span>{s.label}</span>
-              <span className={`num strong ${s.deltaVsBaseline >= 0 ? 'tone-good' : 'tone-bad'}`}>{fmtSigned(s.deltaVsBaseline)}</span>
-              <div className="bar-track">
-                <div className={`bar ${s.deltaVsBaseline < 0 ? 'neg' : ''}`} style={{ width: `${(Math.abs(s.deltaVsBaseline) / max) * 100}%` }} />
+          {rows.map((s) => {
+            const v = Math.round(s.deltaVsBaseline);
+            return (
+              <div key={s.key} className="mini-scenario">
+                <span className={v ? '' : 'muted'}>{s.label}</span>
+                <div className="mini-plot">
+                  <i className="mini-zero" style={{ left: `${x(0)}%` }} />
+                  {v !== 0 && <i className={`mini-bar ${v < 0 ? 'neg' : ''}`} style={{ left: `${x(Math.min(0, v))}%`, width: `${(Math.abs(v) / span) * 100}%` }} />}
+                </div>
+                <span className={`num strong ${v > 0 ? 'tone-good' : v < 0 ? 'tone-bad' : 'muted'}`}>{v ? fmtSigned(v) : '0'}</span>
               </div>
-            </div>
-          ))}
+            );
+          })}
           <div className="muted small">Your setup sims at {fmt(sim.scenarios[0].dps)} DPS.</div>
           {you && (
             <div className="muted small">

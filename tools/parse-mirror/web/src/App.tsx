@@ -18,7 +18,8 @@ import { Cooldowns } from './components/Cooldowns.tsx';
 import { DeathBanner } from './components/DeathBanner.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { Findings } from './components/Findings.tsx';
-import { FixFirst } from './components/FixFirst.tsx';
+import { FixFirst, useFixFirst } from './components/FixFirst.tsx';
+import { GapStrip } from './components/GapStrip.tsx';
 import { Gear } from './components/Gear.tsx';
 import { Landing } from './components/Landing.tsx';
 import { LogSearch } from './components/LogSearch.tsx';
@@ -297,6 +298,14 @@ export function App() {
   const a = matches(analysis, route) ? analysis : undefined;
   const rv = matchesRole(role, route) ? role : undefined;
   const h = rv?.kind === 'healer' ? rv : undefined;
+
+  // On a phone the tabs scroll sideways: bring the open one into view.
+  const openTab = rv ? roleTab(rv) : a ? tab : undefined;
+  useEffect(() => {
+    const nav = document.querySelector<HTMLElement>('nav.tabs');
+    const button = nav?.querySelector<HTMLElement>('[aria-current]');
+    if (nav && button) nav.scrollLeft += button.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - button.offsetWidth) / 2;
+  }, [openTab]);
   const tk = rv?.kind === 'tank' ? rv : undefined;
   const raidShown = route.view === 'raid' && raid?.report === route.report && raid.player.source === route.source ? raid : undefined;
   const guildShown = route.view === 'guild' && guild?.report === route.report ? guild : undefined;
@@ -458,22 +467,13 @@ export function App() {
               <SummaryCards analysis={a} sim={sim} />
 
               {tab === 'Overview' && (
-                <>
-                  <FixFirst analysis={a} sim={sim} onTab={(t) => setTab(asTab(t))} />
-                  <div className="grid-2">
-                    <Findings findings={a.findings} warnings={a.warnings} />
-                    <div className="stack">
-                      <MiniSim sim={sim} loading={simLoading} progress={simProgress} error={simError} onOpen={() => setTab('Sim')} />
-                      <CastingTimeline analysis={a} compact />
-                    </div>
-                  </div>
-                </>
+                <Overview analysis={a} sim={sim} simLoading={simLoading} simProgress={simProgress} simError={simError} onTab={(t) => setTab(asTab(t))} />
               )}
               {tab === 'Rotation' && (
                 <>
                   <CastingTimeline analysis={a} />
                   <MetricTable title="Cast efficiency" subtitle="Casts as a share of the most casts possible on cooldown." rows={a.metrics.efficiency} top={a.top} />
-                  <MetricTable title="Casts per minute" rows={a.metrics.casts} top={a.top} />
+                  <MetricTable title="Casts per minute" rows={a.metrics.casts} top={a.top} byGap />
                   {a.metrics.summary.some((m) => m.key === 'addDps') && (
                     <MetricTable
                       title="Damage on adds"
@@ -512,6 +512,25 @@ export function App() {
       <footer className="foot">
         {GUILD_NAME} · Data from Warcraft Logs · Sims by WoWSims Forever {simVersion} (MIT) · Tooltips by Wowhead · v{version}
       </footer>
+    </>
+  );
+}
+
+/** The DPS overview: where the gap is, what to fix first, then every other finding next to the sim's what-ifs. */
+function Overview(props: { analysis: AnalysisResult; sim?: SimResult; simLoading: boolean; simProgress?: { done: number; total: number }; simError?: string; onTab: (tab: string) => void }) {
+  const { analysis: a, sim, simLoading, onTab } = props;
+  const fix = useFixFirst(a, sim);
+  return (
+    <>
+      <GapStrip analysis={a} sim={sim} loading={simLoading} onOpen={() => onTab('Sim')} />
+      <FixFirst items={fix} sim={sim} onTab={onTab} />
+      <div className="grid-2">
+        <Findings findings={a.findings} warnings={a.warnings} shown={fix.flatMap((f) => f.titles)} />
+        <div className="stack">
+          <MiniSim sim={sim} loading={simLoading} progress={props.simProgress} error={props.simError} onOpen={() => onTab('Sim')} />
+          <CastingTimeline analysis={a} compact />
+        </div>
+      </div>
     </>
   );
 }

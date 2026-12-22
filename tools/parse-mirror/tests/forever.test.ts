@@ -1266,6 +1266,10 @@ test('adds the player hit become timed targets in the sim, each from the first h
     'Pet: Bite': { damage: 500, hits: 1, ticks: 0 },
   });
   // Without the boss among the enemies every hit would look like one on an add: none then.
+  // What the sim can't do (an Infernal and its landing) counts as damage on adds, but not per ability against the sim.
+  const without = addsOf({ damageEvents, deaths, bosses: new Set([50]), enemies, source: 7, start, end: start + 200_000, totalDamage: 14_500, unmodeled: { names: [], actors: [7] } });
+  assert.deepEqual(without.byAbility && Object.keys(without.byAbility).filter((k) => !k.startsWith('Pet: ')), []);
+  assert.deepEqual(without.damage, out.damage);
   assert.deepEqual(addsOf({ damageEvents, deaths, bosses: new Set(), enemies, source: 7, start, end: start + 200_000, totalDamage: 14_500 }), { adds: [] });
   // A stray hit (under 3% of the damage) is counted but makes no add fight in the sim.
   const stray = addsOf({ damageEvents: [hit(1_000, 50, 0, 100_000), hit(50_000, 83, 1, 1_000)], deaths, bosses: new Set([50]), enemies, source: 7, start, end: start + 200_000, totalDamage: 101_000 });

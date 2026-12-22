@@ -9,6 +9,7 @@
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { detectConsumes } from '../data/consumes.ts';
 import { loadJson, spellName } from '../data/db.ts';
+import { INFERNO, withPrepullInfernal } from '../analysis/infernal.ts';
 import { playerLogEvents } from '../analysis/longBuffs.ts';
 import { talentRank } from '../data/talents.ts';
 import type { SimPlayerSetup } from '../sim/request.ts';
@@ -213,7 +214,7 @@ const tracked = (main: string[]) => [
 
 const warlockBase = {
   className: 'Warlock',
-  fightExtras: demonicSacrificeOf,
+  fightExtras: async (ctx: Parameters<NonNullable<SpecConfig['fightExtras']>>[0]) => ({ ...(await demonicSacrificeOf(ctx)), cooldowns: withPrepullInfernal(ctx.fight) }),
   caster: true,
   activityLabel: 'Time casting',
   gapThresholdSec: 1,
@@ -323,12 +324,15 @@ const warlockSim = {
   aplFile: warlockAplFile,
   aplRewrite: warlockAdds,
   whatIfs: warlockWhatIfs,
+  // The sim has no Inferno: an Infernal's damage is left out of real DPS where the two are compared.
+  unmodeledDamage: [INFERNO],
   // The rotation keeps the assigned curse up itself, and Improved Shadow Bolt's Shadow Vulnerability.
   selfProvided: ['Curse of the Elements', 'Curse of Recklessness', 'Curse of Weakness', 'Shadow Vulnerability'],
   notes: [
     'Talents come from the log; the rotation is one of WoWSims Forever’s five warlock builds, picked from them: Affliction with Wrack (or SM/Ruin without it), Demonology with Searing Pain (Fire Brand) or Shadow Bolt (Shadow Brand), or Destruction.',
     'Your demon, Demon Armor and the curse you kept up (Elements, Recklessness or Weakness) come from the log. Bane of Doom is cast only when the fight lasts long enough for it to tick.',
     'Demonic Sacrifice: WoW Forever’s log almost never shows its buff, so with the talent you’re simmed with the sim build’s sacrifice (the Imp for Affliction and Shadow Brand, the Succubus for Fire Brand), unless your DoT ticks on the kill were about 13% smaller than on your other boss fights in the log with the same consumables: then it wasn’t up.',
+    'WoWSims can’t summon an Infernal, so its damage is left out of your DPS where it’s compared with the sim. What one is worth is measured from the logs of the players you’re compared with.',
   ],
   knockOn: 'Shadow Trance, Decimation and mana',
   distanceFromTarget: 20,
@@ -341,7 +345,7 @@ export const warlockAffliction: SpecConfig = {
   specName: 'Affliction',
   wcl: { classId: 10, specId: 1, actorType: 'Warlock' },
   trackedCasts: tracked(['Wrack', 'Corruption', 'Bane of Agony']),
-  cooldowns: ['Amplify Curse', ...RACIALS, 'Restore Mana', ...TRINKETS],
+  cooldowns: ['Amplify Curse', INFERNO, ...RACIALS, 'Restore Mana', ...TRINKETS],
   uptimes: ['Shadow Trance'],
   debuffUptimes: ['Corruption', 'Bane of Agony', 'Siphon Life'],
   sim: { ...warlockSim },
@@ -353,7 +357,7 @@ export const warlockDemonology: SpecConfig = {
   specName: 'Demonology',
   wcl: { classId: 10, specId: 2, actorType: 'Warlock' },
   trackedCasts: tracked(['Searing Pain', 'Soul Fire']),
-  cooldowns: [...RACIALS, 'Restore Mana', ...TRINKETS],
+  cooldowns: [INFERNO, ...RACIALS, 'Restore Mana', ...TRINKETS],
   uptimes: ['Decimation'],
   debuffUptimes: ['Immolate', 'Bane of Agony', 'Demonic Brand'],
   sim: { ...warlockSim },
@@ -365,7 +369,7 @@ export const warlockDestruction: SpecConfig = {
   specName: 'Destruction',
   wcl: { classId: 10, specId: 3, actorType: 'Warlock' },
   trackedCasts: tracked(['Conflagrate', 'Incinerate', 'Immolate']),
-  cooldowns: [...RACIALS, 'Restore Mana', ...TRINKETS],
+  cooldowns: [INFERNO, ...RACIALS, 'Restore Mana', ...TRINKETS],
   uptimes: [],
   debuffUptimes: ['Immolate', 'Bane of Agony'],
   sim: { ...warlockSim },

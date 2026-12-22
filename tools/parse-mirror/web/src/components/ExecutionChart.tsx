@@ -79,35 +79,43 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
   const k = simScale(rows);
   const noise = useMemo(() => gapNoise(rows, you), [rows, you]);
   const split = others.map((e) => ({ e, p: gapParts(e, you, k) }));
-  const extent = Math.max(
-    50,
-    ...split.flatMap(({ p }) => {
-      const v = Object.values(p);
-      return [v.filter((x) => x > 0).reduce((s, x) => s + x, 0), -v.filter((x) => x < 0).reduce((s, x) => s + x, 0)];
-    }),
-  );
-  const step = [25, 50, 100, 200, 250, 500, 1000].find((s) => extent / s <= 4) ?? 1000;
-  const lim = Math.ceil(extent / step) * step;
-  const x = (v: number) => `${((v + lim) / (2 * lim)) * 100}%`;
-  const ticks = Array.from({ length: (2 * lim) / step + 1 }, (_, i) => -lim + i * step);
+  const sums = split.map(({ p }) => {
+    const v = Object.values(p);
+    return [v.filter((x) => x > 0).reduce((s, x) => s + x, 0), -v.filter((x) => x < 0).reduce((s, x) => s + x, 0)];
+  });
+  // Each side is only as long as its own bars need.
+  const right = Math.max(...sums.map(([p]) => p), 0);
+  const left = Math.max(...sums.map(([, n]) => n), 0);
+  const step = [25, 50, 100, 200, 250, 500, 1000].find((s) => Math.max(50, right + left) / s <= 7) ?? 1000;
+  const hi = Math.max(1, Math.ceil(right / step)) * step;
+  const lo = -Math.ceil(left / step) * step;
+  const x = (v: number) => `${((v - lo) / (hi - lo)) * 100}%`;
+  const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
+  const synthetic = rows.some((e) => e.synthetic);
   const avg = (k: PartKey) => (split.length ? split.reduce((s, r) => s + r.p[k], 0) / split.length : 0);
 
   return (
     <>
-      {rows.some((e) => e.synthetic) ? (
-        <p className="sub">
-          How much more DPS the sim of your own setup did than you ({fmt(you.actualDps)} DPS on the boss), split into play and luck: with no one to compare with
-          yet, gear, buffs and kill time are the same on both sides. The sim isn’t scaled, so a sim that reads high or low shows up as play. The ± on each tile is a
-          95% range from the sims’ own noise and the luck estimates.
-        </p>
-      ) : (
       <p className="sub">
-        How much more DPS each of {G.noun} did than you ({fmt(you.actualDps)} DPS on the boss), split into four parts that add up to the real difference.
-        Kill time is taken out on its own: each player is simmed on their kill time and on yours.
-        Sim numbers are scaled to the {fmt(k * 100)}% of simmed DPS the median of {G.noun} turned into real DPS without luck, so a sim that reads high or low for everyone
-        doesn’t count as play. The ± on each tile is a 95% range from what is measured with noise: the sims’ own noise and the luck estimates. A greyed-out tile is within it.
+        {synthetic
+          ? `The bar splits the lead your own setup's sim has over you (${fmt(you.actualDps)} DPS) into play and luck.`
+          : `Each bar splits one player's lead over you (${fmt(you.actualDps)} DPS) into four parts. Right of “You”: why they did more.`}
       </p>
-      )}
+      <details className="changes">
+        <summary>How this is worked out</summary>
+        {synthetic ? (
+          <p>
+            With no one to compare with yet, gear, buffs and kill time are the same on both sides. The sim isn’t scaled, so a sim that reads high or low shows up as
+            play. The ± on each tile is a 95% range from the sims’ own noise and the luck estimates.
+          </p>
+        ) : (
+          <p>
+            The four parts add up to the real difference in DPS. Kill time is taken out on its own: each player is simmed on their kill time and on yours. Sim numbers
+            are scaled to the {fmt(k * 100)}% of simmed DPS the median of {G.noun} turned into real DPS without luck, so a sim that reads high or low for everyone doesn’t
+            count as play. The ± on each tile is a 95% range from what is measured with noise: the sims’ own noise and the luck estimates. A greyed-out tile is within it.
+          </p>
+        )}
+      </details>
       <div className="gap-tiles">
         {PARTS.map((part) => {
           const v = avg(part.key);
@@ -130,7 +138,7 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
                 {half >= 0.5 && <span className="noise-pm"> ±{fmt(half)}</span>}
               </span>
               <span className="muted small">
-                avg DPS vs you · {inNoise ? 'within the noise' : Math.abs(v) < 10 ? 'about even' : MEANING[part.key][v > 0 ? 0 : 1]}
+                {inNoise ? 'within the noise' : Math.abs(v) < 10 ? 'about even' : MEANING[part.key][v > 0 ? 0 : 1]}
               </span>
             </button>
           );
@@ -173,7 +181,7 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
                     <span
                       key={part.key}
                       className={`gap-seg gap-${part.cls}`}
-                      style={{ left: x(from), width: `${(Math.abs(v) / (2 * lim)) * 100}%` }}
+                      style={{ left: x(from), width: `${(Math.abs(v) / (hi - lo)) * 100}%` }}
                       title={`${part.label}: ${fmtSigned(v, 0)} DPS`}
                     />
                   );
@@ -188,8 +196,7 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
       </div>
       <PartialNote rows={rows} />
       <p className="muted small">
-        Bars right of “You” are reasons they did more, bars left are reasons they did less (a green bar on the left means you played your setup better than they did theirs); the thin vertical line is the real difference.
-        Click a tile to pick out one part. Your kill: {you.durationSec ? fmtTime(you.durationSec) : '–'}.
+        The thin vertical line is the real difference. Bars left of “You” are reasons they did less. Click a tile to pick out one part. Your kill: {you.durationSec ? fmtTime(you.durationSec) : '–'}.
       </p>
     </>
   );

@@ -23,12 +23,12 @@ export function ReportHeader({ analysis: a, picker, onRaid }: { analysis: Analys
             {you.kill ? 'Kill' : 'Wipe'} · {fmtTime(you.durationSec)}
           </span>
           {a.startTime ? <span className="pill">{fmtDate(a.startTime)}</span> : null}
-          <span className="pill">{you.race}</span>
-          <span className="pill" title={you.talents}>
+          <span className="pill wide-only">{you.race}</span>
+          <span className="pill wide-only" title={you.talents}>
             Talents {you.talentSplit.join('/')}
             {you.talentSource === 'log' ? '' : ' · standard build'}
           </span>
-          <span className="pill">ilvl {you.avgItemLevel.toFixed(1)}</span>
+          <span className="pill wide-only">ilvl {you.avgItemLevel.toFixed(1)}</span>
           <DeathPill death={you.diedAtSec !== undefined ? { atSec: you.diedAtSec, backAtSec: you.backAtSec } : undefined} />
           {(you.pets ?? [])
             .filter((p) => p.kind === 'pet' && p.sharePct >= 1)

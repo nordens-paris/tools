@@ -42,7 +42,7 @@ npm run dev
 ```
 
 Open http://localhost:5173. `npm run dev` starts the API server (port 5174) and Vite (port 5173,
-which proxies `/api`).
+which proxies `/api`). Set `PORT` for another Vite port; a port that's taken is an error, not a reason to move to the next.
 
 | Command | What it does |
 |---|---|

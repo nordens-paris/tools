@@ -59,7 +59,13 @@ setInterval(trimCache, 60 * 60 * 1000).unref();
 // analysis on it: say so and keep serving.
 process.on('unhandledRejection', (err) => log(`Unhandled failure (a bug): ${(err as Error)?.stack ?? err}`));
 
-app.listen(PORT, HOST, () => {
+app.listen(PORT, HOST, (err?: Error) => {
+  // Express passes a failed start (the port is taken) to this same callback.
+  if (err) {
+    const taken = (err as NodeJS.ErrnoException).code === 'EADDRINUSE';
+    log(taken ? `Port ${PORT} is already in use, probably by another Parse Mirror. The page uses that one.` : `Couldn't start: ${err.message}`);
+    process.exit(1);
+  }
   log(`Server listening on http://localhost:${PORT} (sims: ${SIM_MODE}${serverClient ? '' : '; no server API key: visitors must bring their own'})`);
   // On the developer's machine only: say when WoWSims Forever has a newer release. A failed check stays quiet.
   newerReleaseNotice().then((notice) => notice && log(notice), () => {});

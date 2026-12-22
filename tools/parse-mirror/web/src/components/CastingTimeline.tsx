@@ -1,5 +1,6 @@
 import type { AnalysisResult, IdleGap, PlayerFight } from '../../../shared/types.ts';
 import { fmt, fmtTime } from '../format.ts';
+import { tickEvery, useWidth } from '../useWidth.ts';
 import { Hint } from './Hint.tsx';
 
 /** Shared = at least half of the players compared with had a gap there (as server/analysis/gaps.ts). */
@@ -23,7 +24,9 @@ export function CastingTimeline({ analysis: a, compact = false }: { analysis: An
   const caster = a.spec.caster;
   // The full view puts everyone on one time scale, so kill lengths compare too.
   const maxDur = compact ? a.you.durationSec : Math.max(...players.map((p) => p.durationSec));
-  const ticks = Array.from({ length: Math.floor(maxDur / 30) + 1 }, (_, i) => i * 30);
+  const [axisRef, axisPx] = useWidth(800);
+  const every = tickEvery(maxDur, axisPx);
+  const ticks = Array.from({ length: Math.floor(maxDur / every) + 1 }, (_, i) => i * every);
   const share = a.you.idleShare;
   const by = share?.align === 'hp' ? 'the same boss health' : 'the same time';
   return (
@@ -60,7 +63,7 @@ export function CastingTimeline({ analysis: a, compact = false }: { analysis: An
         {!compact && (
           <div className="cd-row cd-head">
             <div className="eyebrow">Player</div>
-            <div className="cd-axis">
+            <div className="cd-axis" ref={axisRef}>
               {ticks.map((t) => (
                 <span key={t} style={{ left: `${(t / maxDur) * 100}%` }}>
                   {fmtTime(t)}

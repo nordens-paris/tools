@@ -34,7 +34,10 @@ export default defineConfig({
   define: { __SIM_VERSION__: JSON.stringify(simHash.digest('hex').slice(0, 12)) },
   plugins: [react(), brotliSim()],
   server: {
-    port: 5173,
+    // The desktop app's preview gives a free port in PORT when 5173 is taken. A taken port is an error: the next one up
+    // is the API server's.
+    port: Number(process.env.PORT) || 5173,
+    strictPort: true,
     proxy: { '/api': 'http://127.0.0.1:5174' },
     fs: { allow: ['..'] },
   },

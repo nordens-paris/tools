@@ -12,6 +12,9 @@ import { browserClient } from './wclBrowser.ts';
 
 export const scoreRef = ref as HealerScoreRef;
 
+/** A healer score as shown: whole, and rounded down like a parse, so 94.9 isn't an orange 95. */
+export const shownScore = (percentile: number) => Math.floor(percentile);
+
 /**
  * The healer analysis that scores a kill here, loaded the first time a kill needs it: with the sim's spell names it's a
  * third of the page's code, and most visits never score a healer kill in the browser.

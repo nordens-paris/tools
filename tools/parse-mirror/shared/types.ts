@@ -238,6 +238,13 @@ export interface Finding {
   area: 'Rotation' | 'Cooldowns' | 'Consumes' | 'Gear' | 'Talents' | 'Fight' | 'Buffs';
   title: string;
   detail: string;
+  /** Short wording for a Fix first card: what to do, and the numbers behind it. `dps`: what it's worth, when that's measured from logs. */
+  fix?: { title: string; text: string; dps?: number };
+  /**
+   * Findings of the same kind (every missing enchant) show as one. `item` is this finding's part of the merged line,
+   * listed under `note` with the others that share it ("10 of 10 enchant these: back, wrist").
+   */
+  group?: { key: 'consumes' | 'enchants' | 'cooldowns'; item: string; note: string };
 }
 
 export interface MetricRow {
@@ -844,6 +851,8 @@ export interface HealerRaidRow {
   cooldowns: number;
   idleSec: number;
   saves: number;
+  /** The healer score on this kill, as a percentile (shared/healerScore.ts); none on wipes. */
+  score?: number;
   /** In a heal spec but under 5% of the raid's healing: not counted as one of the raid's healers. */
   minor?: boolean;
 }
@@ -853,7 +862,7 @@ export interface HealerRaidBoss {
   /** Encounter id, for the healing split check. */
   encounterId: number;
   name: string;
-  /** Wipes of a minute or more are included, for the held-back check. */
+  /** Wipes of a minute or more are included while the held-back check is on. */
   kill: boolean;
   durationSec: number;
   healers: number;

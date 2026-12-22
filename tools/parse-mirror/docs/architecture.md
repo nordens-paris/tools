@@ -144,6 +144,9 @@ need to change.
    hit, talents, raid buffs, kill time). The texts follow the group ("top players" / "players a step
    ahead"). For casters "Time not casting" only uses the avoidable time, and only what's above
    the group's median of their own avoidable time (at least 2 % of the fight).
+   A warlock's missing Infernal has its own file, `infernal.ts`: its DPS is measured from the group's kills, since the sim
+   can't summon one. Only when the group had one and you didn't, one more request looks for your other Infernos in the
+   report (its cooldown is an hour).
 5. `raid.ts`, `guild.ts` and `progress.ts` make the cheap overviews. `raid.ts` (one player's raid)
    and `guild.ts` (the whole raid) use the same calls per boss (damage table, combatant info,
    debuff table and one event request), so they're shared through the cache, plus cached rankings and
@@ -222,13 +225,14 @@ comes from the log and a comparison with other healers.
    low for everyone in raids with many healers, so a higher bound throws exactly them out.)
 5. **`compare.ts`** fetches the peers' kills, splits the numbers into *rated* (fair whatever the raid) and
    *context* (HPS, share of the raid's healing, total overheal, mana left) and makes findings.
-6. **`raid.ts`** makes the healer rows for the raid pages, without peers.
+6. **`raid.ts`** makes the healer rows for the raid pages, without peers but with each kill's healer score. Wipes are only
+   fetched while the held-back check is on.
 7. **`history.ts`** and **`shared/healerScore.ts`** are the healer score. `shared/healerScoreRef.json`
-   (about 11 KB, built by `scripts/healer-score-ref.ts` without calls) has per spec and measure a
+   (about 12 KB, built by `scripts/healer-score-ref.ts` without calls) has per spec and measure a
    linear fit to the raid context and the pool's adjusted values at every 2nd percentile, and
    per boss how far the pool's percentiles are from 50 (subtracted from each part, so every boss
    is on the same scale), plus each spec's usual share of the healing and per boss the threshold for an
-   uneven healing distribution (`healingSplit`); the score is computed in the browser from a handful of numbers per healer per kill (`HealerScoreInputs`).
+   uneven healing distribution (`healingSplit`; off in WoW Forever for now, with the held-back check: `splitChecks`); the score is computed in the browser from a handful of numbers per healer per kill (`HealerScoreInputs`).
    `/api/healer/history` finds the healer's ranked healing kills in the four weeks up to the report
    (one `parses` call per raid zone). With the visitor's own key the browser fetches and
    analyzes each kill itself directly from Warcraft Logs (`web/src/wclBrowser.ts`; the v1 API
@@ -358,7 +362,8 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   Fire or Curse of Recklessness, Demoralizing Shout or Roar, Leader of the Pack or Moonkin Aura) count by the time
   any of them was up, as the one up longest (`slotAuras`).
 - **`scenarios.ts`** runs what-ifs and execution:
-  - *Your setup* (your own), *consumes* (the group's most used, swapped in per category),
+  - *Your setup* (your own), *consumes* (the group's most used, swapped in per category; a mana potion of yours
+    isn't traded for a damage one),
     *raid buffs* (what most of the group had; nothing you had is ever
     removed), *gear* (rank 1's gear) and *all of the above*. A spec can add its own (`sim.whatIfs`): the
     hunter's full melee weave, the warlock's missing Demonic Sacrifice.
@@ -413,8 +418,13 @@ without sims (`tests/dpsGap.test.ts`).
   doesn't run the analysis again. If the server has forgotten an analysis (restart), it's run again
   automatically.
 - `group.ts` gives every panel the same words for the comparison group.
-- The components in `components/` match the tabs: Overview (Fix first, findings), Rotation,
+- The components in `components/` match the tabs: Overview (`GapStrip.tsx`, Fix first, findings), Rotation,
   Cooldowns, Consumes, Gear (incl. hit), Sim (luck, what-ifs, where the difference comes from), Players.
+- `findingGroups.ts` merges findings of one kind (`group` on a finding) for the overview; `fix` on a finding is its
+  short wording for a Fix first card. The healer and tank pages use the same panels through `FixAndFindings`.
+- `useWidth.ts` measures an element, for charts whose layout or labels depend on the room they have.
+- Dark is the default theme, set in `web/public/boot.js` before the page draws. Light is kept in `sessionStorage`, so
+  each new visit starts dark.
 - `components/tank/` is the tank page (Overview, Survivability, Swings, Mitigation, Threat with
   the opener in `TankOpener.tsx`, Cooldowns, Sim in `TankSim.tsx`, Peers) and the tank parts of
   the raid pages; `/api/analyze` answers with `kind: 'tank'` for tanks. The tank sim starts when the Sim

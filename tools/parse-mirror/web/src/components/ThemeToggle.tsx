@@ -2,9 +2,8 @@ import { useState } from 'react';
 
 type Theme = 'light' | 'dark';
 
-const current = (): Theme =>
-  (document.documentElement.dataset.theme as Theme | undefined) ??
-  (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+/** Dark unless light was picked in this tab (boot.js applies it before the page draws). */
+const current = (): Theme => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
 
 export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>(current);
@@ -12,7 +11,7 @@ export function ThemeToggle() {
     const next: Theme = theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
     try {
-      localStorage.setItem('np-theme', next);
+      sessionStorage.setItem('np-theme', next);
     } catch {
       // Storage can be unavailable (private mode); the theme still applies for this visit.
     }

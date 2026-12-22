@@ -5,6 +5,7 @@ import { groupRows } from '../../shared/dpsGap.ts';
 import type { ConsumeUse, LuckSummary, SimPlayerResult, SimResult, SimScenarioResult } from '../../shared/types.ts';
 import type { StoredAnalysis } from '../analysis/analyze.ts';
 import { WCL_SLOTS, type PlayerFightRaw } from '../analysis/collect.ts';
+import { PotionClass, consumableById } from '../data/consumes.ts';
 import { consumables, itemInfo } from '../data/db.ts';
 import { median, mostCommon } from '../analysis/stats.ts';
 
@@ -117,7 +118,7 @@ export async function runScenarios(
     {
       key: 'consumes',
       label: `${group.short} consumes`,
-      description: `Your gear, with the consumes most ${group.players} used added or swapped in. Consumes you used that they skip are kept.`,
+      description: `Your gear, with the consumes most ${group.players} used added or swapped in. Consumes you used that they skip are kept.${consumes.keptPotion ? ` So is your ${consumes.keptPotion}: most of them drank a damage potion instead, but on your kill time you may need the mana.` : ''}`,
       changes: [...consumes.changes, ...consumeEnvChanges],
       player: { ...yourSetup, consumes: consumes.list, flags: consumes.flags, conjuredId: consumes.conjuredId },
       // Consumable world buffs are applied through the environment.
@@ -392,15 +393,23 @@ const STACKING: ConsumeUse['category'][] = ['Elixir', 'Juju & Zanza', 'Scroll'];
 
 /**
  * Your consumes with the top players' choices swapped in per category, and the elixirs, jujus and scrolls they
- * use that you don't added (in WoW Forever a flask and elixirs stack). Categories they don't use keep yours.
+ * use that you don't added (in WoW Forever a flask and elixirs stack). Categories they don't use keep yours, and so
+ * does a mana potion they traded for a damage one: the two share a cooldown, and whether you can do without the mana
+ * depends on how long your kill is (`keptPotion`).
  */
 function upgradeConsumes(you: PlayerFightRaw, top: ConsumeUse[], flags: Pick<SimPlayerSetup, 'flags' | 'conjuredId'>) {
   const list = [...you.consumes.list];
   const changes: string[] = [];
+  let keptPotion: string | undefined;
   for (const c of top) {
     if (list.some((x) => x.name === c.name)) continue;
     // One-per-kind consumes replace yours in the same category; stacking ones add.
     const i = c.simId && !STACKING.includes(c.category) ? list.findIndex((x) => x.category === c.category && x.simId) : -1;
+    const restores = (use: ConsumeUse) => !!consumableById(use.simId!)?.pc?.includes(PotionClass.Resource);
+    if (i >= 0 && c.category === 'Potion' && restores(list[i]) && !restores(c)) {
+      keptPotion = list[i].name;
+      continue;
+    }
     changes.push(i >= 0 ? `${c.category}: ${list[i].name} → ${c.name}` : `${c.category}: + ${c.name}`);
     if (i >= 0) list[i] = c;
     else list.push(c);
@@ -411,7 +420,7 @@ function upgradeConsumes(you: PlayerFightRaw, top: ConsumeUse[], flags: Pick<Sim
     const name = consumables.find((c) => c.id === flags.conjuredId)?.name ?? `item ${flags.conjuredId}`;
     if (!changes.some((c) => c.includes(name))) changes.push(`Conjured: + ${name}`);
   }
-  return { list, changes, flags: merged, conjuredId: you.consumes.conjuredId ?? flags.conjuredId };
+  return { list, changes, keptPotion, flags: merged, conjuredId: you.consumes.conjuredId ?? flags.conjuredId };
 }
 
 /** Slots where the rank 1 player's item differs from yours. */

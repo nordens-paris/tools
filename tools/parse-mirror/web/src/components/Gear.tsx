@@ -1,66 +1,141 @@
-import type { AnalysisResult, GearItem } from '../../../shared/types.ts';
+import type { AnalysisResult, GearItem, PlayerFight } from '../../../shared/types.ts';
 import { QUALITY_CLASS, itemIcon, wowheadItem } from '../format.ts';
 import { useGroup } from '../group.ts';
 
 const SLOTS = ['Head', 'Neck', 'Shoulder', 'Back', 'Chest', 'Wrist', 'Hands', 'Waist', 'Legs', 'Feet', 'Finger 1', 'Finger 2', 'Trinket 1', 'Trinket 2', 'Main Hand', 'Off Hand', 'Ranged'];
 const PAIRED = (slot: string) => slot.replace(/ \d$/, '');
 
+interface SlotRow {
+  slot: string;
+  mine?: GearItem;
+  /** With the enchant most of them have on it. */
+  popular?: { item: GearItem; n: number };
+}
+
+/** Your item in each slot next to the group's most popular one. Rings and trinkets are matched as pairs, in either slot. */
+function slotRows(you: GearItem[], withGear: PlayerFight[]): SlotRow[] {
+  return [...new Set(SLOTS.map(PAIRED))].flatMap((kind) => {
+    const slots = SLOTS.filter((s) => PAIRED(s) === kind);
+    const counts = new Map<number, { item: GearItem; n: number; enchants: Map<string, { n: number; id?: number }> }>();
+    for (const g of withGear.flatMap((p) => p.gear.filter((x) => PAIRED(x.slot) === kind))) {
+      const e = counts.get(g.id) ?? { item: g, n: 0, enchants: new Map() };
+      e.n++;
+      const name = g.enchantName ?? '';
+      e.enchants.set(name, { n: (e.enchants.get(name)?.n ?? 0) + 1, id: g.enchantId });
+      counts.set(g.id, e);
+    }
+    const popular = [...counts.values()]
+      .sort((a, b) => b.n - a.n)
+      .slice(0, slots.length)
+      .map(({ item, n, enchants }) => {
+        const [name, best] = [...enchants].sort((a, b) => b[1].n - a[1].n)[0];
+        return { item: { ...item, enchantId: best.id, enchantName: name || undefined }, n };
+      });
+    const mine = slots.flatMap((slot) => you.find((g) => g.slot === slot) ?? []);
+    // What you share with them first, then what's left of yours next to what's left of theirs.
+    const same = popular.flatMap((p) => {
+      const m = mine.find((g) => g.id === p.item.id);
+      return m ? [{ slot: kind, mine: m, popular: p }] : [];
+    });
+    const restMine = mine.filter((g) => !same.some((r) => r.mine === g));
+    const restPopular = popular.filter((p) => !same.some((r) => r.popular === p));
+    const rest = Array.from({ length: Math.max(restMine.length, restPopular.length) }, (_, i) => ({ slot: kind, mine: restMine[i], popular: restPopular[i] }));
+    return [...same, ...rest];
+  });
+}
+
+const bare = (g?: GearItem) => !!g?.canEnchant && !g.enchantId;
+
 export function Gear({ analysis }: { analysis: AnalysisResult }) {
   const G = useGroup();
   const withGear = analysis.top.filter((p) => p.gear.length);
+  const rows = slotRows(analysis.you.gear, withGear);
+  const isSame = (r: SlotRow) => !!r.mine && r.mine.id === r.popular?.item.id;
+  const enchant = rows.filter((r) => isSame(r) && bare(r.mine) && r.popular!.item.enchantName);
+  // Both have an enchant, but not the same one.
+  const otherEnchant = rows.filter((r) => isSame(r) && !!r.mine!.enchantName && !!r.popular!.item.enchantName && r.mine!.enchantName !== r.popular!.item.enchantName);
+  const different = rows.filter((r) => !isSame(r));
+  const same = rows.filter((r) => isSame(r) && !enchant.includes(r) && !otherEnchant.includes(r));
+  const sections = withGear.length
+    ? [
+        { title: 'Same item, add the enchant', list: enchant },
+        { title: 'Same item, another enchant', list: otherEnchant },
+        { title: 'Different item', list: different },
+      ].filter((s) => s.list.length)
+    : [{ title: '', list: rows }];
 
   return (
     <section className="panel">
       <div className="panel-head">
         <div>
           <h2>Gear vs {G.noun}</h2>
-          <p className="sub">Your item in each slot next to the most popular item among {G.noun}. Hover an item for its Wowhead tooltip.</p>
+          <p className="sub">
+            {!withGear.length
+              ? 'Your item in each slot. Hover an item for its Wowhead tooltip.'
+              : different.length + enchant.length + otherEnchant.length
+                ? `Only the slots where you differ from the most popular item among ${G.noun}. Hover an item for its Wowhead tooltip.`
+                : `You wear the most popular item among ${G.noun} in every slot.`}
+          </p>
         </div>
       </div>
       <div>
-        <div className="gear-row gear-head">
-          <div>Slot</div>
-          <div>Your item</div>
-          <div>Most popular in {G.noun}</div>
-        </div>
-        {SLOTS.map((slot) => {
-          const mine = analysis.you.gear.find((g) => g.slot === slot);
-          // Rings and trinkets are compared as pairs: slot 1 vs the most popular, slot 2 vs the next.
-          const counts = new Map<number, { item: GearItem; n: number }>();
-          for (const p of withGear) {
-            for (const g of p.gear.filter((x) => PAIRED(x.slot) === PAIRED(slot))) {
-              if (PAIRED(slot) === slot && g.slot !== slot) continue;
-              const e = counts.get(g.id);
-              if (e) e.n++;
-              else counts.set(g.id, { item: g, n: 1 });
-            }
-          }
-          const sorted = [...counts.values()].sort((a, b) => b.n - a.n);
-          const popular = slot.endsWith(' 2') ? sorted[1] : sorted[0];
-          // A ring or trinket counts as the same in either of its two slots.
-          const worn = !!popular && analysis.you.gear.some((g) => PAIRED(g.slot) === PAIRED(slot) && g.id === popular.item.id);
-          const missingEnchant = mine?.canEnchant && !mine.enchantId;
-          return (
-            <div key={slot} className="gear-row">
-              <div className="muted small">{slot}</div>
-              <div>{mine ? <ItemCell item={mine} warn={missingEnchant ? 'No enchant' : undefined} /> : <span className="missing">Empty</span>}</div>
-              <div>
-                {popular ? (
-                  <div className="popular">
-                    <ItemCell item={popular.item} same={worn} />
-                    <span className="pill">
-                      {popular.n}/{withGear.length}
-                    </span>
-                  </div>
-                ) : (
-                  <span className="missing">—</span>
-                )}
-              </div>
-            </div>
-          );
-        })}
+        {sections.length > 0 && (
+          <div className="gear-row gear-head">
+            <div>Slot</div>
+            <div>Your item</div>
+            <div>Most popular in {G.noun}</div>
+          </div>
+        )}
+        {sections.map((s) => (
+          <div key={s.title}>
+            {s.title && (
+              <h3 className="group-title">
+                {s.title} ({s.list.length})
+              </h3>
+            )}
+            {s.list.map((r, i) => (
+              <GearRow key={`${r.slot}-${i}`} row={r} of={withGear.length} />
+            ))}
+          </div>
+        ))}
+        {withGear.length > 0 && same.length > 0 && (
+          <details className="fold">
+            <summary>
+              <span className="muted">Same as theirs ({same.length})</span>
+              <span className="fold-icons">
+                {same.map((r, i) => (
+                  <img key={i} src={itemIcon(r.mine!.icon)} alt={r.mine!.name} title={`${r.slot}: ${r.mine!.name}`} className={`item-icon ${QUALITY_CLASS[r.mine!.quality]}`} />
+                ))}
+              </span>
+            </summary>
+            {same.map((r, i) => (
+              <GearRow key={`${r.slot}-${i}`} row={r} of={withGear.length} />
+            ))}
+          </details>
+        )}
       </div>
     </section>
+  );
+}
+
+function GearRow({ row: { slot, mine, popular }, of }: { row: SlotRow; of: number }) {
+  return (
+    <div className="gear-row">
+      <div className="muted small">{slot}</div>
+      <div>{mine ? <ItemCell item={mine} warn={bare(mine) ? 'No enchant' : undefined} /> : <span className="missing">Empty</span>}</div>
+      <div>
+        {popular ? (
+          <div className="popular">
+            <ItemCell item={popular.item} same={mine?.id === popular.item.id} />
+            <span className="pill">
+              {popular.n}/{of}
+            </span>
+          </div>
+        ) : (
+          <span className="missing">—</span>
+        )}
+      </div>
+    </div>
   );
 }
 

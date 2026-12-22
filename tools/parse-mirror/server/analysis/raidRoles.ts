@@ -28,7 +28,7 @@ export async function roleRowsOn(
   const tanking = can.tank && (await isTanking(client, report, fightId, source, fights)) ? await tankRowOn(client, report, fightId, source, fights) : undefined;
   if (tanking || !can.heal) return { tanking };
   const model = new FightModel(await fetchHealerFight(client, report, fightId, fights));
-  return { healing: model.healers.has(source) ? raidRow(healerMetrics(model, source)) : undefined };
+  return { healing: model.healers.has(source) ? raidRow(healerMetrics(model, source), model.data.fight.boss) : undefined };
 }
 
 /** Puts the rows on the bosses and decides whether the player was a tank or healer on most kills. */

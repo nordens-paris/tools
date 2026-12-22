@@ -377,10 +377,11 @@ the times in its target inputs, so a sim can fight a log's adds; see [Adds](#add
   level 60). Proc heals are in `AUTO_HEALS`, so they're neither overheal by choice nor a reaction. Peers come from the
   boss's raid rankings as before; without them, the other healers of your spec in the same kill (`sameKillPeers` in
   `compare.ts`). Carrion Swarm and Shadow of Death are found by boss and debuff name.
-- **Healer score:** off. `shared/healerScoreRef.json` is the TBC pool, marked `"game": "tbc"`, and `scoreReady` keeps the
-  score, the healing split and the held-back check off with it. Fit again on Forever raid kills with the healer score
-  scripts (see [healer-score.md](healer-score.md)); `healer-score-ref.ts` marks the new pool `"forever"`, which turns
-  them on.
+- **Healer score:** on since v0.9.11, with its own pool of Forever raid kills (`shared/healerScoreRef.json`, marked
+  `"game": "forever"`; one marked `"tbc"` turns the score, the healing split and the held-back check off, `scoreReady`).
+  The healing split and the held-back check are off (`splitChecks: false`): too few kills per boss since the hotfix.
+  Discipline Priests aren't scored yet: too few in the pool. `healer-pool.ts` collects more kills and
+  `healer-score-ref.ts` fits the pool (see [healer-score.md](healer-score.md#the-wow-forever-pool)).
 - **Every DPS spec** is ported. A new spec follows [new-spec.md](new-spec.md); a spec without a module answers "not
   ported yet".
 

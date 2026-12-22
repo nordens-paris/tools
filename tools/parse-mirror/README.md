@@ -54,15 +54,19 @@ how much of the kill that was, and when a resurrection brought you back. Your DP
 you were dead pulls it and your execution down; the sim fought all of it. The healer and tank pages show the same
 bar.
 
+When the sims are done, one bar shows the way from your DPS to the top 10's average: how much of the difference is
+gear and buffs, kill time, play and luck. **Full breakdown** opens the Sim tab, where each player has a bar.
+
 **Fix first** is the three things most likely to raise your DPS: the top 10's consumables, if
-the sim measures a real gain, and then the biggest findings. The button on the right opens the tab with
-the details.
+the sim measures a real gain, the ability you lose most play on, and then the biggest findings. Each has its DPS
+from the sim, or measured from the logs when it says so (a warlock's Infernal, [section 4](#4-cooldowns-and-consumables)),
+and a link to the tab with the details.
 
 ![Findings](docs/images/03-findings.png)
 
-**What to look at** is every finding ranked by importance. "Big impact" and "Worth fixing" are things
-you can change yourself; "Context" explains differences that aren't about your play (longer kill,
-raid buffs you didn't have, Power Infusion from a priest). Filter by area with the buttons.
+**What to look at** is every finding ranked by importance, with those of one kind (missing enchants, skipped
+consumables, cooldown timing) in one line; the number in front is how many it covers. **Why the numbers differ**
+(click to open) explains differences that aren't about your play, such as a longer kill or damage on adds.
 
 ### 3. Rotation
 
@@ -80,7 +84,8 @@ the group's gaps line up better by time (mechanics on a clock), the same time. *
 
 The tables show **cast efficiency** (casts of core abilities against the most possible),
 **casts per minute** and **uptimes**. The grey bar is the top 10's range, the line their median, and
-the dot you (green is good, red is worth a look). Hover over a bar for each player's numbers.
+the dot you (green is good, red is worth a look). Hover over a bar for each player's numbers. Casts per minute
+starts with what you're furthest behind on, and abilities the top 10 rarely use are folded away at the bottom.
 
 ### 4. Cooldowns and consumables
 
@@ -88,7 +93,14 @@ the dot you (green is good, red is worth a look). Hover over a bar for each play
 
 **Cooldown timing** shows each player's cooldowns as bars on their own fight. Cooldowns
 used together share a bar. If you used your cooldowns well before the top 10 (instead of stacking them, often with
-a potion and the execute phase) or well after them, that's also a finding.
+a potion and the execute phase) or well after them, that's also a finding. It counts only when it's so both in seconds and
+as a share of the kill, since a longer kill moves everything back.
+
+**A warlock's Infernal** is checked too. If the top 10 summoned one on the boss and you didn't, a finding says how many
+did and what it would have added to your DPS. The sim can't summon one, so that's measured from their logs: the landing,
+and the damage their Infernals did per second, over your kill, less the casting time and mana it costs you. Inferno has a 1-hour
+cooldown, so if you had used yours within the hour before the pull the page says so instead of calling it a mistake,
+and if you used it on a later boss it names that one.
 
 ![Consumables](docs/images/14-consumables.png)
 
@@ -106,13 +118,14 @@ many sims are done, and the dot on the tab disappears when it's ready.
 **Was it luck?** compares your crits, misses, resists and proc uptimes with what the sim expects
 for exactly your gear and buffs, and converts it to DPS. The best parses are almost always
 lucky: rankings show each player's *best* kill out of many. **Chance alone** is how much
-crits and misses alone typically move DPS on a kill like yours: 95 % of kills fall within it.
+crits and misses alone typically move DPS on a kill like yours: 95 % of kills fall within it. Per ability, the dot
+is what you rolled and the ring what the sim expects; the line between them is green when it helped you.
 
 ![What-ifs](docs/images/07-whatif.png)
 
 **What would change your DPS?** sims your character with one thing swapped at a time: the top 10's
 consumables, their raid buffs, rank 1's gear, and all of it together. "What changed" shows exactly what
-was swapped, so you know what to get. Consumables and raid buffs are only added; nothing you had is ever
+was swapped, so you know what to get. A mana potion of yours isn't traded for a damage potion. Consumables and raid buffs are only added; nothing you had is ever
 removed. Some specs get a what-if of their own: a hunter who weaved melee gets **Full melee weave** (a swing after every
 Auto Shot) and **No weaving**, and a warlock whose Demonic Sacrifice was missing gets **With Demonic Sacrifice**. Each what-if has a ± (e.g. "+120 DPS · ±25"): the 95 % interval from
 the sim's own randomness. A what-if within its ± is grey, because it might as well be 0.
@@ -163,7 +176,8 @@ for a raid boss. Under the cap costs misses; far over is rating that could have 
 
 ![Gear](docs/images/11-gear.png)
 
-**Gear** shows your item in each slot next to the most popular among the top 10, with enchants.
+**Gear** shows the slots where you differ from the most popular item among the top 10: first the ones that only need
+an enchant, then the different items. What you share with them is folded into one row of icons; click it for the list.
 Hover over an item for the Wowhead tooltip. Missing enchants are also findings.
 
 ### 7. Compare with "Same gear, a step ahead"
@@ -191,7 +205,7 @@ With a link with only `source=` you get **your raid**:
 - **Gear check** on one line: missing enchants and hit under the cap.
 - **Boss kills:** DPS against the top 10's median, your place in the raid, parse with ▲/▼ against your previous kill
   of the boss (hover for the previous kill and your best parse), and consumables as icons,
-  red if something was missing. **Analyze** opens the full comparison for a boss.
+  red if something was missing. Click a boss for the full comparison; **Log** opens it on Warcraft Logs.
 - **Next to your raid:** your DPS next to the raid's others of the same class (or the raid's top three
   with the same kind of damage, if you're the only one), as a difference per boss.
 - **Your raid setup:** your own uptime of the raid buffs that raise your damage (Battle Shout, Leader of the
@@ -212,6 +226,7 @@ their healing parses.
   oil; a yellow dot that the player had elixirs but no flask. The menu switches to consumables as icons:
   everything at once, or only flask & elixirs, food, weapon oil/stone, scrolls or potions & runes.
   A red cell is something that was missing (for potions: a DPS player without), yellow elixirs without a flask.
+- **Raid buffs** and debuffs that were on target on every kill are folded into one line; click it to see them.
 - **Debuffs on the boss:** uptime per kill for the debuffs the raid can bring: those that raise everyone's damage
   (Sunder/Expose Armor, Faerie Fire or Curse of Recklessness, Curse of the Elements, the Judgements, Hunter's Mark),
   so gaps cost the whole raid, and Thunder Clap and Demoralizing Shout, which cut the damage the tanks take. Debuffs
@@ -266,35 +281,26 @@ longer than yours. HPS, share of the raid's healing, total overheal and mana lef
 they depend on the raid. At the top are also the raid's number of healers and damage per healer next to
 yours.
 
-**Healer score.** *Off in WoW Forever for now:* its reference pool is from TBC kills, whose spells, mana and
-damage taken don't compare with level 60 healing, so it comes back once it's fit on Forever raid kills
-(`scripts/healer-score-ref.ts`). The uneven-split and held-back checks below use the same pool and are off with it.
-At the top of Overview: how you heal compared with healers of the same spec in other
-raids, after subtracting what the raid decides for you (damage per healer, number of healers,
-kill time and share on tanks). 50 is the middle. The score is the average of four habits (healing per mana,
+**Healer score.** At the top of Overview, and meant to replace the healing parse: it reads like one and has Warcraft
+Logs' colors, but it's about how you heal. An 84 means the kill was better than 84 % of the kills by healers of your spec
+in other raids, after subtracting what the raid decides for you (damage per healer, number of healers,
+kill time and share on tanks). It's built from four habits (healing per mana,
 overheal by own choice, idle while someone is low, reaction time) and HPS for your situation, each
-as a percentile among the pool's healer kills (2,400 on every boss of TBC's Hyjal and Black Temple before) and corrected for
-the boss (Council is easy to look good on, Reliquary hard). One kill is a rough picture, so the score
+as a percentile among 1,125 healer kills from other raids (every boss in Hyjal Summit, Barrow Deeps and Onyxia's Lair)
+and corrected for the boss (The Restoration of Ala'ro is easy to look good on, Torment of the Sayaad hard).
+Discipline Priests don't get a score yet: there were too few in those raids to compare with. One kill is a rough picture, so the score
 is also shown over **the last four weeks** up to the raid: your ranked
 healing kills are found with one call, and **Score N more kills** fetches the ones you haven't seen before (about
 10 calls per kill on your key). The browser stores them, so each kill is fetched once, and a kill fetched
 for one healer counts for every healer in it. The score measures how you heal, not who saved
 the raid; why is in [healer-score.md](docs/healer-score.md).
 
-**Uneven healing distribution.** If the healers take turns holding back so one gets a high healing parse,
-the distribution is far more skewed than in other raids. A kill where the best healer's share (relative to
-what the spec usually gets) is more times the lowest than in 95 % of the pool's kills on the same boss gets a
-warning and doesn't count in any of the healers' four-week score. On the raid page **Healing
-split** under **Show healers** shows each healer's share per boss and marks the skewed kills. If one
-healer holds back (far less than their usual share that night, or much more idle than the other
-healers, and a low score), the healer is marked on the healer page and under **Show healers**, also on
-wipes, and the kill doesn't count in the score.
-
 **The tabs:**
 
-- **Overview:** healer score, Fix first, findings, who you're compared with, and every number against peers.
-- **Mana:** the mana curve against peers (stretched to the same length), when you used cooldowns and potions
-  and with how much mana, and where the mana came from.
+- **Overview:** Fix first, other findings, who you're compared with, and every number against peers, with what
+  you're behind on first.
+- **Mana:** the mana curve against the peers' median and range (stretched to the same length), when you used cooldowns
+  and potions and with how much mana, and where the mana came from.
 - **Spells:** share of your healing, healing per mana and overheal per spell, against peers.
 - **Overheal:** overheal split into five causes. Only **your choice** is yours: the heal was already bigger
   than the missing health when you started casting (or when an instant landed). Other healers who
@@ -315,7 +321,7 @@ wipes, and the kill doesn't count in the score.
 ![Deaths](docs/images/24-healer-deaths.png)
 
 **The raid pages:** a healer's own raid shows healing per mana, overheal, mana left, potions and
-idle per boss. On **Everyone in this raid**, **Show healers** fetches every healer on every boss
+idle per boss. On **Everyone in this raid**, **Show healers** fetches every healer on every boss, with their healer scores first
 (it takes a little while the first time).
 
 ![Healers in the raid](docs/images/25-healers.png)
@@ -420,7 +426,7 @@ and items WoWSims doesn't know are left out and named under the tab.
 - **API key** at the top right shows the usage of the Warcraft Logs quota, and lets you use your own
   key if the server's is used up. Your key is only stored in your browser and only sent with your own
   requests; the server never stores or logs it.
-- The sun/moon switches between light and dark theme.
+- The site opens in the dark theme. The sun switches to the light one, until you close the tab.
 
 ### 12. What each class is checked for
 
@@ -431,7 +437,7 @@ particular to each class, and what the sim assumes. Every DPS spec is ported to 
 | Class | Specs | Particular |
 |---|---|---|
 | Warrior | Fury, Arms | Rage from damage taken (standing in boss AoE is a strategy). Recklessness, Death Wish and Retaliation are simmed at your own times, or not at all if you didn't use them. Fury: APL by weapon (two one-handers or a two-hander). Arms: Mortal Strike, Slam, Overpower, Rend and Spearing Strike in Battle Stance. Sunder Armor, Hamstring and stance dance are only simmed if you did them. Weapon skill is shown (race and gear count). The sim starts with the rage you had at the pull (from the log's rage graph; 0 if you had waited). If you took at least a third of the boss's melee damage, the page says you tanked, and doesn't judge your rotation. |
-| Warlock | Affliction, Demonology, Destruction | The sim's build is picked from your talents: Affliction with Wrack (or SM/Ruin without), Demonology with Searing Pain (Fire Brand) or Shadow Bolt (Shadow Brand), or Destruction (Incinerate, Conflagrate, Shadowburn). Your demon, Demon Armor and your curse (Elements, Recklessness or Weakness) come from the log. The log almost never shows Demonic Sacrifice, so with the talent you're simmed with the build's sacrifice (Imp for Affliction and Shadow Brand, Succubus for Fire Brand), unless your DoTs ticked about 13 % smaller than on your other boss fights in the log with the same consumables: then it's a finding and a what-if; Banes are cast by the rotation, Bane of Doom only when the fight is long enough for it to tick. An Imp that did no damage (phase shift for Blood Pact) isn't counted as out. Suppression gives 1 % hit per rank. |
+| Warlock | Affliction, Demonology, Destruction | The sim's build is picked from your talents: Affliction with Wrack (or SM/Ruin without), Demonology with Searing Pain (Fire Brand) or Shadow Bolt (Shadow Brand), or Destruction (Incinerate, Conflagrate, Shadowburn). Your demon, Demon Armor and your curse (Elements, Recklessness or Weakness) come from the log. The log almost never shows Demonic Sacrifice, so with the talent you're simmed with the build's sacrifice (Imp for Affliction and Shadow Brand, Succubus for Fire Brand), unless your DoTs ticked about 13 % smaller than on your other boss fights in the log with the same consumables: then it's a finding and a what-if; Banes are cast by the rotation, Bane of Doom only when the fight is long enough for it to tick. An Imp that did no damage (phase shift for Blood Pact) isn't counted as out. Suppression gives 1 % hit per rank. An Infernal isn't in the sim: its damage is left out where your DPS is compared with a sim, and a missing one is a finding with its DPS measured from the top 10's logs. |
 | Mage | Arcane, Fire, Frost | The sim's rotation is picked from your talents: Arcane (Arcane Wrath, Missile Barrage, Arcane Blast), Arcane with Fire fill (Pyroblast on Heating Up), Fire (Scorch to five stacks, Fire Blast, Fireball), Frostfire Bolt if you cast it from a Fire or Arcane build, or Frost (Frostbolt, Cone of Cold on Winter's Chill, Ice Lance, Ice Barrier for Frigid Power) when Frost is your deepest tree, Frostfire Bolt or not. Your armor comes from the log; Arcane Power and Combustion are used when you used them. Arcane Missiles is logged as one cast per missile and counted as one cast per channel. The hit cap is 17 % against a raid boss; Precision gives 2 % per rank. |
 | Priest | Shadow | The sim's rotation: Shadow Word: Pain and Devouring Plague kept up, Mind Blast and Shadow Word: Death on cooldown, Starshards when it beats Mind Flay, Inner Focus with Mind Flay, Mind Flay clipped after the third tick. The sim doesn't cast Vampiric Embrace (it heals the party). Your race's own spells (Elune's Light, Eureka!, Shadowguard) are used when you have them. Shadow Focus gives 1 % Shadow hit per rank. |
 | Shaman | Enhancement, Elemental | Enhancement: the sim's rotation: Stormstrike, Flame Shock, Earth Shock, Lightning Bolt at five Maelstrom Weapon stacks and Fire Nova. The sim drops Windfury, Strength of Earth, Mana Spring and Magma Totem itself, so other shamans' totems of those kinds don't count on top, and it keeps Water Shield up. Your imbue is found from your damage (Windfury Weapon when the log doesn't show one). Rage of the Farseer is used when you used it. Elemental: the sim's rotation with Flame Shock kept up, Lightning Mastery (Forever's Elemental Mastery) at your own time, Chain Lightning outside Lightning Mastery, otherwise Lightning Bolt, and Searing Totem kept down; Mana Tide under half mana when you have the talent. Both specs drop Strength of Earth, Windfury and Mana Spring Totem themselves, so other shamans' totems of those kinds don't count on top. Tidal Focus gives 1 % hit per rank. |

@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 
-import { healingSplit, scoreReady } from '../../../../shared/healerScore.ts';
+import { healingSplit, splitChecksOn } from '../../../../shared/healerScore.ts';
 import type { HeldBack } from '../../../../shared/healerScore.ts';
 import type { HealerRaidBoss, HealerRaidRow, HealerRaidSummary, RaidSummary } from '../../../../shared/types.ts';
 import { KEY_CHANGED, getApiKey, openKeyForm } from '../../apiKey.ts';
 import { game } from '../../game.ts';
-import { scoreRef } from '../../healerHistory.ts';
+import { scoreRef, shownScore } from '../../healerHistory.ts';
 import { raidHealers } from '../../roles.ts';
 import { fmt, fmtTime, medianOf as median, wclUrl } from '../../format.ts';
 import { Hint } from '../Hint.tsx';
+import { BossArrow, BossCell, BossRow } from '../RaidChecks.tsx';
+import { pctClass } from '../RaidOverview.tsx';
 import { iconOf, pct } from './HealerTables.tsx';
 
 const ROLE = { tank: 'Tanks', mixed: 'Both', raid: 'Raid' } as const;
@@ -36,16 +38,31 @@ export function HealerKeyNote() {
   );
 }
 
+function averageScore(rows: HealerRaidRow[]) {
+  const xs = rows.map((r) => r.score).filter((v): v is number => v !== undefined);
+  return xs.length ? xs.reduce((s, v) => s + v, 0) / xs.length : undefined;
+}
+
 /** Healer KPIs over a player's raid. */
 export function HealerRaidKpis({ raid }: { raid: RaidSummary }) {
   const rows = raid.bosses.map((b) => b.healing).filter((h): h is HealerRaidRow => !!h);
   const hpm = median(rows.map((r) => r.healPerMana).filter((v): v is number => v !== undefined));
   const own = median(rows.map((r) => r.ownOverheal));
+  const scored = rows.filter((r) => r.score !== undefined).length;
+  const score = averageScore(rows);
   const withPotion = rows.filter((r) => r.potions > 0).length;
   const roles = rows.reduce((m, r) => ({ ...m, [r.role]: (m[r.role] ?? 0) + 1 }), {} as Record<string, number>);
   const role = Object.entries(roles).sort((a, b) => b[1] - a[1])[0]?.[0] as keyof typeof ROLE | undefined;
   return (
-    <section className="kpis four">
+    <section className="kpis">
+      <div className="kpi">
+        <span className="eyebrow">
+          Healer score
+          <Hint text="Your average over these kills. Each kill's score says how many kills by healers of your spec in other raids yours beats, after taking out what your raid decides (damage taken, number of healers, kill length, time on tanks). It reads like a parse." />
+        </span>
+        <span className={`kpi-value ${score !== undefined ? pctClass(shownScore(score)) : ''}`}>{score !== undefined ? shownScore(score) : '–'}</span>
+        <span className="kpi-sub">{scored ? `Average over ${scored} kill${scored === 1 ? '' : 's'}` : 'Too few healers of your spec to compare with yet'}</span>
+      </div>
       <div className="kpi">
         <span className="eyebrow">
           Healing per mana
@@ -86,7 +103,7 @@ export function HealerBossTable({ raid, onOpen, loading }: { raid: RaidSummary; 
       <div className="panel-head">
         <div>
           <h2>Boss kills</h2>
-          <p className="sub">Your healing on each kill. Open a boss to compare with healers of your spec and assignment from well-run raids.</p>
+          <p className="sub">Your healing on each kill. Click a boss to compare with healers of your spec and assignment from well-run raids.</p>
         </div>
       </div>
       <div className="table-scroll">
@@ -94,6 +111,10 @@ export function HealerBossTable({ raid, onOpen, loading }: { raid: RaidSummary; 
           <thead>
             <tr>
               <th>Boss</th>
+              <th className="num">
+                Score
+                <Hint text="Healer score: the share of kills by healers of your spec in other raids that this one beats, in the same situation. Colored like a parse." />
+              </th>
               <th>Assignment</th>
               <th className="num">HPS</th>
               <th className="num">
@@ -116,16 +137,16 @@ export function HealerBossTable({ raid, onOpen, loading }: { raid: RaidSummary; 
           <tbody>
             {raid.bosses.map((b) => {
               const h = b.healing;
+              const why = h ? undefined : 'Not healing on this kill';
+              const open = () => !loading && onOpen(b.fight);
               return (
-                <tr key={b.fight}>
-                  <td>
-                    <a className="strong" href={wclUrl(raid.report, b.fight, raid.player.source).replace('type=damage-done', 'type=healing')} target="_blank" rel="noreferrer">
-                      {b.name}
-                    </a>
-                    <div className="muted small mono">{fmtTime(b.durationSec)}</div>
-                  </td>
+                <BossRow key={b.fight} onOpen={open} why={why}>
+                  <BossCell name={b.name} log={wclUrl(raid.report, b.fight, raid.player.source).replace('type=damage-done', 'type=healing')} onOpen={open} why={why}>
+                    {fmtTime(b.durationSec)}
+                  </BossCell>
                   {h ? (
                     <>
+                      <td className={`num mono strong ${h.score !== undefined ? pctClass(shownScore(h.score)) : 'muted'}`}>{h.score !== undefined ? shownScore(h.score) : '–'}</td>
                       <td className="small">
                         {ROLE[h.role]} <span className="muted">· {pct(h.tankShare)} on tanks</span>
                       </td>
@@ -139,16 +160,12 @@ export function HealerBossTable({ raid, onOpen, loading }: { raid: RaidSummary; 
                       <td className="num mono">{h.idleSec.toFixed(0)} s</td>
                     </>
                   ) : (
-                    <td colSpan={7} className="muted small">
+                    <td colSpan={8} className="muted small">
                       Not healing on this kill
                     </td>
                   )}
-                  <td className="num">
-                    <button disabled={!h || loading} onClick={() => onOpen(b.fight)}>
-                      Analyze
-                    </button>
-                  </td>
-                </tr>
+                  <BossArrow why={why} />
+                </BossRow>
               );
             })}
           </tbody>
@@ -159,6 +176,7 @@ export function HealerBossTable({ raid, onOpen, loading }: { raid: RaidSummary; 
 }
 
 const VIEWS = [
+  { key: 'score', label: 'Healer score', get: (r: HealerRaidRow) => (r.score !== undefined ? String(shownScore(r.score)) : '–') },
   { key: 'hpm', label: 'Healing per mana', get: (r: HealerRaidRow) => (r.healPerMana !== undefined ? r.healPerMana.toFixed(1) : '–') },
   { key: 'own', label: 'Overheal by choice', get: (r: HealerRaidRow) => pct(r.ownOverheal) },
   { key: 'mana', label: 'Mana left', get: (r: HealerRaidRow) => (r.manaEnd !== undefined ? pct(r.manaEnd) : '–') },
@@ -180,12 +198,18 @@ const heldText = (h: HeldBack) =>
 /** In an uneven kill, a healer under this share of their spec's usual looks held back. */
 const HELD_BACK = 0.6;
 
+/** A healer's average score over the raid's kills. */
+function AverageScore({ rows }: { rows: HealerRaidRow[] }) {
+  const v = averageScore(rows);
+  return <td className={`num mono ${v === undefined ? 'muted' : pctClass(shownScore(v))}`}>{v === undefined ? '·' : <span className="cell">{shownScore(v)}</span>}</td>;
+}
+
 /** Every healer on every boss, loaded on request (about 10 requests per boss). */
 export function HealerRaidPanel({ report, onFight }: { report: string; onFight: (fight: number, source: number) => void }) {
   const [data, setData] = useState<HealerRaidSummary>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
-  const [view, setView] = useState<(typeof VIEWS)[number]['key']>('hpm');
+  const [view, setView] = useState<(typeof VIEWS)[number]['key']>('score');
   const allowed = useRolesAllowed();
   const load = async () => {
     setLoading(true);
@@ -209,12 +233,12 @@ export function HealerRaidPanel({ report, onFight }: { report: string; onFight: 
       <div className="panel-head">
         <div>
           <h2>Healers</h2>
-          <p className="sub">Each healer on each boss: efficiency, overheal they chose, mana and potions. Open a cell for the full comparison with healers from well-run raids.</p>
+          <p className="sub">Each healer on each boss: healer score (colored like a parse), efficiency, overheal they chose, mana and potions. Open a cell for the full comparison.</p>
         </div>
         {data && (
           <div className="segmented" role="group" aria-label="Healer view">
-            {/* The split needs each spec's usual share from the score's pool, which is off until it's fit on WoW Forever kills. */}
-            {VIEWS.filter((v) => v.key !== 'split' || scoreReady(scoreRef)).map((v) => (
+            {/* The split needs each spec's usual share from the score's pool, and is off with its checks (splitChecks). */}
+            {VIEWS.filter((v) => v.key !== 'split' || splitChecksOn(scoreRef)).map((v) => (
               <button key={v.key} aria-pressed={view === v.key} onClick={() => setView(v.key)}>
                 {v.label}
               </button>
@@ -259,7 +283,7 @@ export function HealerRaidPanel({ report, onFight }: { report: string; onFight: 
       )}
       {data && (
         <div className="table-scroll">
-          <table className="t guild compact">
+          <table className={`t guild compact ${view === 'score' ? 'parse-grid' : ''}`}>
             <thead>
               <tr>
                 <th>Healer</th>
@@ -274,6 +298,7 @@ export function HealerRaidPanel({ report, onFight }: { report: string; onFight: 
                     {b.kill === false && <div className="muted small">wipe</div>}
                   </th>
                 ))}
+                {view === 'score' && <th className="num">Average</th>}
               </tr>
             </thead>
             <tbody>
@@ -292,7 +317,7 @@ export function HealerRaidPanel({ report, onFight }: { report: string; onFight: 
                     const hb = r && b.heldBack?.find((x) => x.name === r.name);
                     const bad = !!hb || (view === 'potions' && r && !r.potions) || (view === 'split' && split?.uneven && share !== undefined && share < HELD_BACK);
                     return (
-                      <td key={b.fight} className={`num mono ${bad ? 'cell-bad' : ''}`}>
+                      <td key={b.fight} className={`num mono ${bad ? 'cell-bad' : ''} ${view === 'score' ? (r?.score !== undefined ? pctClass(shownScore(r.score)) : 'muted') : ''}`}>
                         {r ? (
                           <button
                             className="link cell"
@@ -307,6 +332,7 @@ export function HealerRaidPanel({ report, onFight }: { report: string; onFight: 
                       </td>
                     );
                   })}
+                  {view === 'score' && <AverageScore rows={data.bosses.flatMap((b) => b.rows.filter((x) => x.source === h.source))} />}
                 </tr>
               ))}
             </tbody>

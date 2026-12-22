@@ -1,10 +1,15 @@
 // The officer checks on the whole-raid page: raid buffs, raid debuffs on the boss and gear problems.
 // The data comes from server/analysis/raidAudit.ts.
+import type { ReactNode } from 'react';
+
 import type { GearIssue, GuildSummary, RaidUptimeRow } from '../../../shared/types.ts';
 import { QUALITY_CLASS, fmt, itemIcon, wowheadItem } from '../format.ts';
 import { Hint } from './Hint.tsx';
 
-export const shortBoss = (name: string) => name.replace(/^(High Warlord|The|Mother|Lady|Fathom-Lord|High Astromancer) /, '').split(' ')[0];
+/** A boss as people say it: "Bandalar, Summit Guardian" -> "Bandalar", "Gharalis the Abyssal" -> "Gharalis". */
+export const bossName = (name: string) => name.replace(/^(High Warlord|Mother|Lady|Fathom-Lord|High Astromancer|Old) (?=\S)/, '').replace(/(, | the ).*$/, '');
+/** One word for a narrow column: "Ancient of Decay" -> "Decay", "Time-Lost Battalion" -> "Battalion". */
+const bossWord = (name: string) => bossName(name).split(' ').at(-1)!;
 export const classIcon = (icon: string) => itemIcon(`classicon_${icon.split('-')[0].toLowerCase()}`);
 
 export function PlayerName({ p }: { p: { name: string; icon: string } }) {
@@ -15,6 +20,54 @@ export function PlayerName({ p }: { p: { name: string; icon: string } }) {
     </span>
   );
 }
+
+/** A boss kill as a row that opens its analysis from anywhere on it. `why`: what stops it from opening. */
+export function BossRow({ onOpen, why, children }: { onOpen: () => void; why?: string; children: ReactNode }) {
+  return (
+    <tr
+      className={why === undefined ? 'opens' : undefined}
+      title={why}
+      onClick={
+        why === undefined
+          ? (e) => {
+              // The log link and text being selected keep their own meaning.
+              if (!(e.target as HTMLElement).closest('a, button') && !window.getSelection()?.toString()) onOpen();
+            }
+          : undefined
+      }
+    >
+      {children}
+    </tr>
+  );
+}
+
+/** The row's first cell: the boss (a button, for the keyboard), what's under it, and the log. */
+export function BossCell({ name, log, onOpen, why, children }: { name: string; log: string; onOpen: () => void; why?: string; children: ReactNode }) {
+  return (
+    <td>
+      {why === undefined ? (
+        <button className="link strong" onClick={onOpen}>
+          {name}
+        </button>
+      ) : (
+        <span className="strong">{name}</span>
+      )}
+      <div className="muted small mono">
+        {children} ·{' '}
+        <a href={log} target="_blank" rel="noreferrer" title={`${name} on Warcraft Logs`}>
+          Log ↗
+        </a>
+      </div>
+    </td>
+  );
+}
+
+/** The row's last cell. */
+export const BossArrow = ({ why }: { why?: string }) => (
+  <td className="num boss-arrow" aria-hidden>
+    {why === undefined ? '›' : ''}
+  </td>
+);
 
 export const upClass = (u: number, target: number) => (u >= target ? 'up-ok' : u >= target - 25 ? 'up-warn' : 'up-bad');
 
@@ -48,6 +101,12 @@ export function RaidBuffsPanel({ guild }: { guild: GuildSummary }) {
 
 function UptimePanel({ guild, rows, title, hint, sub, on }: { guild: GuildSummary; rows: RaidUptimeRow[]; title: string; hint: string; sub: string; on: string }) {
   if (!rows.length) return null;
+  // On target on every kill it could be up: nothing to look at, so folded into one line.
+  const ok = rows.filter((d) => guild.bosses.every((b) => (d.uptime[b.fight] ?? Infinity) >= d.target));
+  const gaps = rows.filter((d) => !ok.includes(d));
+  const table = (list: RaidUptimeRow[]) => (
+    <UptimeTable guild={guild} rows={list} label={title === 'Raid buffs' ? 'Buff' : 'Debuff'} on={on} />
+  );
   return (
     <section className="panel">
       <div className="panel-head">
@@ -59,46 +118,65 @@ function UptimePanel({ guild, rows, title, hint, sub, on }: { guild: GuildSummar
           <p className="sub">{sub}</p>
         </div>
       </div>
-      <div className="table-scroll">
-        <table className="t guild compact">
-          <thead>
-            <tr>
-              <th>{title === 'Raid buffs' ? 'Buff' : 'Debuff'}</th>
-              {guild.bosses.map((b) => (
-                <th key={b.fight} className="num boss-col" title={b.name}>
-                  {shortBoss(b.name).slice(0, 4)}
-                </th>
+      {gaps.length > 0 && table(gaps)}
+      {ok.length > 0 && (
+        <details className="fold">
+          <summary>
+            <span className="tone-good strong small">✓ {ok.length} on target every kill</span>
+            <span className="fold-icons">
+              {ok.map((d) => (
+                <img key={d.name} className="ic" src={itemIcon(d.icon)} alt={d.name} title={`${d.name}${d.assumed ? ' (assumed)' : ''}`} />
               ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((d) => (
-              <tr key={d.name}>
-                <td title={d.assumed ? `${d.name}, from ${d.by}: taken as up all fight, as the log loses it` : `${d.name}, from ${d.by}`}>
-                  <span className="who">
-                    <img className="ic" src={itemIcon(d.icon)} alt="" />
-                    <span className="debuff-name">{d.name}</span>
-                    {d.assumed && <em className="muted"> assumed</em>}
-                  </span>
-                </td>
-                {guild.bosses.map((b) => {
-                  const u = d.uptime[b.fight];
-                  return u === undefined ? (
-                    <td key={b.fight} className="num mono muted" title={`${d.name} on ${b.name}: nobody it helps was there`}>
-                      –
-                    </td>
-                  ) : (
-                    <td key={b.fight} className={`num mono ${upClass(u, d.target)}`} title={`${d.name} ${on}, ${b.name}: ${fmt(u)}% (target ${d.target}%)`}>
-                      {fmt(u)}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </span>
+          </summary>
+          {table(ok)}
+        </details>
+      )}
     </section>
+  );
+}
+
+function UptimeTable({ guild, rows, label, on }: { guild: GuildSummary; rows: RaidUptimeRow[]; label: string; on: string }) {
+  return (
+    <div className="table-scroll">
+      <table className="t guild compact">
+        <thead>
+          <tr>
+            <th>{label}</th>
+            {guild.bosses.map((b) => (
+              <th key={b.fight} className="num boss-col" title={b.name}>
+                {bossWord(b.name)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((d) => (
+            <tr key={d.name}>
+              <td title={d.assumed ? `${d.name}, from ${d.by}: taken as up all fight, as the log loses it` : `${d.name}, from ${d.by}`}>
+                <span className="who">
+                  <img className="ic" src={itemIcon(d.icon)} alt="" />
+                  <span className="debuff-name">{d.name}</span>
+                  {d.assumed && <em className="muted"> assumed</em>}
+                </span>
+              </td>
+              {guild.bosses.map((b) => {
+                const u = d.uptime[b.fight];
+                return u === undefined ? (
+                  <td key={b.fight} className="num mono muted" title={`${d.name} on ${b.name}: nobody it helps was there`}>
+                    –
+                  </td>
+                ) : (
+                  <td key={b.fight} className={`num mono ${upClass(u, d.target)}`} title={`${d.name} ${on}, ${b.name}: ${fmt(u)}% (target ${d.target}%)`}>
+                    {fmt(u)}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

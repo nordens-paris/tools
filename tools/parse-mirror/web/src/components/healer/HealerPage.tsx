@@ -4,7 +4,7 @@ import { median } from '../../../../server/analysis/stats.ts';
 import type { HealerAnalysis, HealerTab } from '../../../../shared/types.ts';
 import { fmt, fmtDate, fmtTime, wclUrl } from '../../format.ts';
 import { DeathBanner, DeathPill } from '../DeathBanner.tsx';
-import { Findings } from '../Findings.tsx';
+import { FixAndFindings } from '../FixFirst.tsx';
 import { Kpi } from '../SummaryCards.tsx';
 import { CooldownList, ManaChart, ManaSources, OverhealBars } from './HealerCharts.tsx';
 import { HealerScorePanel } from './HealerScore.tsx';
@@ -102,36 +102,6 @@ function HealerKpis({ analysis: a }: { analysis: HealerAnalysis }) {
   );
 }
 
-/** The three changes most worth making, with a jump to the tab that shows them. */
-function HealerFixFirst({ analysis: a, onTab }: { analysis: HealerAnalysis; onTab: (t: HealerTab) => void }) {
-  const items = a.findings.filter((f) => f.severity === 'high' || f.severity === 'medium').slice(0, 3);
-  if (!items.length) return null;
-  return (
-    <section className="panel fix-first">
-      <div className="panel-head">
-        <div>
-          <h2>Fix first</h2>
-          <p className="sub">The changes most likely to make your healing count for more, judged only on what your raid doesn't decide for you.</p>
-        </div>
-      </div>
-      <ol className="fix-list">
-        {items.map((f, i) => (
-          <li key={f.title}>
-            <span className="fix-n">{i + 1}</span>
-            <div>
-              <div className="strong">{f.title}</div>
-              <div className="muted small">{f.detail}</div>
-            </div>
-            <button className="ghost small" onClick={() => onTab(f.tab)}>
-              {f.tab} →
-            </button>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
 /** How the peers were picked, and how close their raids are to yours. */
 function PeerMatch({ analysis: a, onTab }: { analysis: HealerAnalysis; onTab: (t: HealerTab) => void }) {
   const g = a.group;
@@ -220,12 +190,17 @@ export function HealerPage({
       {tab === 'Overview' && (
         <>
           <HealerScorePanel analysis={a} />
-          <HealerFixFirst analysis={a} onTab={onTab} />
           <div className="grid-2">
-            <Findings findings={a.findings.map((f) => ({ ...f, area: f.tab }))} warnings={a.warnings} alone={!a.peers.length} />
+            <FixAndFindings
+              findings={a.findings}
+              warnings={a.warnings}
+              alone={!a.peers.length}
+              sub="What costs you most, leaving out what your raid decides."
+              onTab={onTab}
+            />
             <PeerMatch analysis={a} onTab={onTab} />
           </div>
-          <RowTable title="Compared with peers" subtitle="Things in your hands, whatever the raid around you." rows={a.judged} peers={a.peers} />
+          <RowTable title="Compared with peers" subtitle="Things in your hands, whatever the raid around you." rows={a.judged} peers={a.peers} byTone />
           <RowTable
             title="Context"
             subtitle="These depend on your raid (how many healers, how much damage), so they explain differences but aren't judged."

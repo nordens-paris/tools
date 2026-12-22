@@ -15,6 +15,9 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
   // Spells can be partially resisted, and full resists count as misses.
   const spells = l.resistPct !== undefined;
   const showResists = l.abilities.some((a) => a.resistPct !== undefined);
+  // Misses and resists are small numbers: their axes end at the largest one, or 20%.
+  const avoidMax = Math.max(20, ...l.abilities.flatMap((a) => [a.avoidPct, a.expectedAvoidPct]));
+  const resistMax = Math.max(20, ...l.abilities.flatMap((a) => [a.resistPct ?? 0, a.expectedResistPct ?? 0]));
   const verdict =
     Math.abs(l.luckPct) < 3
       ? { cls: '', text: `Normal luck: RNG changed your DPS by ${fmtSigned(l.luckPct, 1)}%, well within normal variation. The difference to ${G.noun} is about setup and play.` }
@@ -106,38 +109,57 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
         </div>
       )}
       {l.abilities.length > 0 && (
-        <div className="table-scroll">
-          <table className="t">
-            <thead>
-              <tr>
-                <th>Ability</th>
-                <th className="num">Crit</th>
-                <th className="num">Expected</th>
-                <th className="num">{spells ? 'Missed' : 'Avoided'}</th>
-                <th className="num">Expected</th>
-                {showResists && <th className="num">Resisted</th>}
-                {showResists && <th className="num">Expected</th>}
-                <th className="num">DPS from luck</th>
-              </tr>
-            </thead>
-            <tbody>
-              {l.abilities.map((a, i) => (
-                // Main- and off-hand hits of one ability share a name.
-                <tr key={`${a.name}-${i}`}>
-                  <td className="strong">{a.name}</td>
-                  <td className="num">{fmt(a.critPct, 1)}%</td>
-                  <td className="num muted">{fmt(a.expectedCritPct, 1)}%</td>
-                  <td className="num">{fmt(a.avoidPct, 1)}%</td>
-                  <td className="num muted">{fmt(a.expectedAvoidPct, 1)}%</td>
-                  {showResists && <td className="num">{a.resistPct !== undefined ? `${fmt(a.resistPct, 1)}%` : '–'}</td>}
-                  {showResists && <td className="num muted">{a.expectedResistPct !== undefined ? `${fmt(a.expectedResistPct, 1)}%` : '–'}</td>}
-                  <td className={`num strong ${a.luckDps >= 0 ? 'tone-good' : 'tone-bad'}`}>{fmtSigned(a.luckDps)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div>
+          <div className="legend">
+            <span>
+              <i className="luck-key you" /> You
+            </span>
+            <span>
+              <i className="luck-key" /> Expected
+            </span>
+          </div>
+          <div className={`luck-rows ${showResists ? 'resists' : ''}`}>
+            <div className="luck-row luck-head">
+              <div>Ability</div>
+              <div>Crit</div>
+              <div>{spells ? 'Missed' : 'Avoided'}</div>
+              {showResists && <div>Resisted</div>}
+              <div className="num">DPS from luck</div>
+            </div>
+            {l.abilities.map((a, i) => (
+              // Main- and off-hand hits of one ability share a name.
+              <div key={`${a.name}-${i}`} className="luck-row">
+                <div className="strong">{a.name}</div>
+                <LuckPlot label="Crit" you={a.critPct} expected={a.expectedCritPct} max={100} more />
+                <LuckPlot label={spells ? 'Missed' : 'Avoided'} you={a.avoidPct} expected={a.expectedAvoidPct} max={avoidMax} />
+                {showResists &&
+                  (a.resistPct !== undefined ? <LuckPlot label="Resisted" you={a.resistPct} expected={a.expectedResistPct ?? 0} max={resistMax} /> : <div className="muted">–</div>)}
+                <div className={`num strong ${a.luckDps >= 0 ? 'tone-good' : 'tone-bad'}`}>{fmtSigned(a.luckDps)}</div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </section>
+  );
+}
+
+/** What you rolled (dot) against what the sim expects (ring); the line between them is green when it helped you. */
+function LuckPlot({ label, you, expected, max, more }: { label: string; you: number; expected: number; max: number; more?: boolean }) {
+  const at = (v: number) => Math.min(100, (v / max) * 100);
+  const lucky = more ? you >= expected : you <= expected;
+  return (
+    <div className="luck-cell" title={`${label}: ${fmt(you, 1)}%, expected ${fmt(expected, 1)}%`}>
+      <span className="luck-label small muted">{label}</span>
+      <div className="exec-plot">
+        <span className="pba-track" />
+        <span className={`exec-luck ${lucky ? 'lucky' : 'unlucky'}`} style={{ left: `${at(Math.min(you, expected))}%`, width: `${Math.abs(at(you) - at(expected))}%` }} />
+        <span className="exec-ring" style={{ left: `${at(expected)}%` }} />
+        <span className="exec-dot" style={{ left: `${at(you)}%` }} />
+      </div>
+      <span className="num small">
+        <b>{fmt(you, 1)}%</b> <span className="muted">/ {fmt(expected)}%</span>
+      </span>
+    </div>
   );
 }
