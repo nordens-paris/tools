@@ -419,7 +419,7 @@ the usual totems up.
   110 DPS, its landing not counted, on Bandalar (17 of 74 warlocks brought one) and 97–117 on the other bosses with more than one.
   Nobody used one on five of the 13 bosses: with a 1-hour cooldown it's one or two bosses a night.
 - Adds are simmed from the player's own hits (forever.md, Adds); a boss that can't be hit for a while isn't, and
-  rotations without AoE in WoWSims (Arcane, Fire, rogues, Shadow, Feral, Retribution) stay on the boss.
+  rotations without AoE in WoWSims (Arcane, Fire, rogues, Feral, Retribution) stay on the boss. Shadow only puts Shadow Word: Pain on the adds.
 - Real warriors spam Execute under 20 %; WoWSims' APL keeps Bloodthirst/Whirlwind above it.
 - Self-buffs (armor, Shadowform) and totems before the pull are assumed, not measured.
 - Some consumables (unknown Well Fed buffs, rare oils) aren't wired to the sim; they're shown

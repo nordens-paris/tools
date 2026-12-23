@@ -9,7 +9,7 @@ import { mayBeDps, specForIcon } from '../specs/index.ts';
 import type { WclClient } from '../wcl/client.ts';
 import { isPlayer, type WclActor, type WclEvent } from '../wcl/types.ts';
 import { raidPercentiles } from './characters.ts';
-import { NOT_DPS, consumesAt, fetchRaidLog, iconByTalents, gearIssues, killEvents, latestPull, potionsUsed, raidBuffCoverage, raidBuffRows, raidDebuffs } from './raidAudit.ts';
+import { NOT_DPS, consumesAt, fetchRaidLog, iconByTalents, gearIssues, killEvents, latestPull, potionsUsed, raidBuffCoverage, raidBuffRows, raidDeaths, raidDebuffs } from './raidAudit.ts';
 import { flasksAtPulls } from './flasks.ts';
 import { buffEventsIn } from './longBuffs.ts';
 
@@ -56,7 +56,7 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
     title: fights.title,
     startTime: fights.start,
     ...(parses.failed ? { parsesFailed: parses.failed } : {}),
-    bosses: kills.map((f) => ({ fight: f.id, encounterId: f.boss, name: f.name, durationSec: (f.end_time - f.start_time) / 1000 })),
+    bosses: kills.map((f, i) => ({ fight: f.id, encounterId: f.boss, name: f.name, durationSec: (f.end_time - f.start_time) / 1000, deaths: raidDeaths(perBoss[i].events, f, players) })),
     raidBuffs: raidBuffRows(kills, new Map(perBoss.map((b) => [b.fight.id, b.buffCoverage])), players),
     debuffs: raidDebuffs(kills, new Map(perBoss.map((b) => [b.fight.id, b.debuffs])), players),
     players: players

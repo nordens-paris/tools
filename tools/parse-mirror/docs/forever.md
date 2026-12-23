@@ -429,8 +429,9 @@ player's, the what-ifs) gets its own player's adds.
 The WoWSims APLs that count targets (Frost mage, warriors, hunters, Elemental and Enhancement, Balance, Destruction
 and Demonology) switch to their AoE group at three targets, the boss included; on Bandalar Kimjong's sim casts about
 eight Blizzards and puts 40% of its damage on the Treants, and his execution reads 95% instead of 116%. The rest
-(Arcane and Fire mages, rogues, Shadow, Feral, Retribution) stay on the boss, and only what hits several targets by
-itself (Consecration, Seal of Command, Whirlwind's extra targets) reaches the adds. The note under the findings says
+(Arcane and Fire mages, rogues, Feral, Retribution) stay on the boss, and only what hits several targets by
+itself (Consecration, Seal of Command, Whirlwind's extra targets) reaches the adds. Shadow (since WoWSims 1.0.131) and
+SM/Ruin only put their DoTs on them (`rotationAdds` says 'dots'). The note under the findings says
 which a player got.
 
 Warlocks follow the log (`warlockAdds` in `specs/warlock.ts`). Every Affliction warlock on the Bandalar kills

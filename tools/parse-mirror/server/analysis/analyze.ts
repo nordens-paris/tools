@@ -184,13 +184,16 @@ export async function analyze(
     const names = addNames(adds);
     const counts = `The adds were ${names}. Damage on them counts, as it does on Warcraft Logs`;
     const fought = `so your sim fought the same ${adds.count} adds, each from your first hit on it to its death,`;
+    const onAdds = rotationAdds(spec, setupFromRaw(you, spec));
     findings.push({
       severity: 'info',
       area: 'Fight',
       title: `${Math.round(adds.damagePct)}% of your damage went to adds`,
-      detail: rotationAdds(spec, setupFromRaw(you, spec)) === 'aoe'
-        ? `${counts}, ${fought} and switched to its AoE spells while three or more targets were up. The ${group.players} each had theirs in their own sims.`
-        : `${counts}, ${fought} but the sim's ${spec.specName} rotation${spec.wcl.actorType === 'Warlock' ? ' without Hellfire (you cast none)' : ''} has no AoE: it stays on the boss, and only what hits several targets by itself reaches the adds. Your damage on them can put you over 100% of it.`,
+      detail: {
+        dots: `${counts}, ${fought} and put its DoTs on them too. It has no other AoE, so your other damage on them can put you over 100% of it. The ${group.players} each had theirs in their own sims.`,
+        aoe: `${counts}, ${fought} and switched to its AoE spells while three or more targets were up. The ${group.players} each had theirs in their own sims.`,
+        none: `${counts}, ${fought} but the sim's ${spec.specName} rotation${spec.wcl.actorType === 'Warlock' ? ' without Hellfire (you cast none)' : ''} has no AoE: it stays on the boss, and only what hits several targets by itself reaches the adds. Your damage on them can put you over 100% of it.`,
+      }[onAdds],
     });
   }
   if (you.combatant === undefined) warnings.push('No gear/talent info in the log for this player (combatant info missing).');

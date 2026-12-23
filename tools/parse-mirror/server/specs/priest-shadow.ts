@@ -70,7 +70,7 @@ export const priestShadow: SpecConfig = {
     // The player's own Shadow Weaving comes from their talents in the sim.
     selfProvided: ['Shadow Weaving'],
     notes: [
-      'Talents come from the log; the rotation is WoWSims Forever’s Shadow APL: Shadow Word: Pain and Devouring Plague kept up, Mind Blast and Shadow Word: Death on cooldown, Starshards when it beats Mind Flay, Inner Focus with Mind Flay, and Mind Flay clipped after its third tick.',
+      'Talents come from the log; the rotation is WoWSims Forever’s Shadow APL: Shadow Word: Pain and Devouring Plague kept up, Mind Blast and Shadow Word: Death on cooldown, Starshards when it beats Mind Flay, Inner Focus with Mind Flay, and Mind Flay clipped after its third tick. Adds get Shadow Word: Pain, up to five targets.',
       'The sim casts no Vampiric Embrace (it heals, it adds no damage). Your race’s own spells (Elune’s Light, Eureka!, Shadowguard) are used when your race has them.',
     ],
     knockOn: 'mana and Shadow Weaving',

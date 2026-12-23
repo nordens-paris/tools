@@ -1,0 +1,194 @@
+// The officers' raid recap (web/src/recap.ts) and the deaths behind it (raidAudit.ts raidDeaths).
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { after, before, test } from 'node:test';
+
+import type { GuildSummary } from '../shared/types.ts';
+import { guildSummary } from '../server/analysis/guild.ts';
+import { raidDeaths } from '../server/analysis/raidAudit.ts';
+import { WclClient } from '../server/wcl/client.ts';
+import { SHIPPED_DIR } from '../server/wcl/shippedLogs.ts';
+import type { WclActor, WclEvent, WclFight } from '../server/wcl/types.ts';
+import { bossName, fmtTime } from '../web/src/format.ts';
+import { DISCORD_MAX, buildRecap, recapText } from '../web/src/recap.ts';
+
+type Player = GuildSummary['players'][number];
+type Consumes = NonNullable<Player['fights'][number]['consumes']>;
+const READY: Consumes = { flask: 'full', food: true, used: [] };
+
+/** A player on the given kills, with what they had at each pull (undefined: out of range). */
+const player = (source: number, name: string, icon: string, pulls: Record<number, Consumes | undefined>, noEnchant: string[] = []): Player => ({
+  source,
+  name,
+  icon,
+  supported: true,
+  dps: true,
+  fights: Object.fromEntries(Object.entries(pulls).map(([f, consumes]) => [f, { dps: 1, consumes, potions: [] }])),
+  gearIssues: noEnchant.map((slot) => ({ kind: 'enchant' as const, slot, text: `${slot}: no enchant` })),
+});
+const boss = (fight: number, name: string, deaths: GuildSummary['bosses'][number]['deaths'] = [], durationSec = 200) => ({ fight, encounterId: fight, name, durationSec, deaths });
+const debuff = (name: string, by: string, uptime: Record<number, number>) => ({ name, icon: 'x', by, uptime, target: 90 });
+const raid = (over: Partial<GuildSummary>): GuildSummary => ({
+  report: 'aaaaaaaaaaaaaaaa',
+  title: 'Test raid',
+  startTime: Date.UTC(2026, 11, 16, 12),
+  bosses: [boss(1, 'Gharalis the Abyssal')],
+  players: [player(1, 'Testmage', 'Mage-Fire', { 1: READY })],
+  debuffs: [],
+  ...over,
+});
+/** One section's lines in the Discord text. */
+const lines = (g: GuildSummary, title: string) =>
+  recapText(g)
+    .split('\n\n')
+    .find((s) => s.startsWith(`**${title}**`))
+    ?.split('\n- ')
+    .slice(1);
+const PREP = 'Flasks, food and weapon oil';
+const DEBUFFS = 'Biggest raid debuff gaps';
+
+test('a clean raid says so, and a kill without deaths too', () => {
+  const g = raid({ debuffs: [debuff('Sunder or Expose Armor', 'Mage', { 1: 97 })] });
+  assert.equal(
+    recapText(g),
+    `**Test raid** · Wed, 16 Dec 2026 · 1 boss kill · <https://forever.warcraftlogs.com/reports/aaaaaaaaaaaaaaaa>
+100% fully prepared · DPS potion on 0% of kills
+
+**Boss kills**
+- Gharalis: 3:20, no deaths
+
+**Biggest raid debuff gaps**
+- None, the raid kept its debuffs up.
+
+**Flasks, food and weapon oil**
+- Everyone had a flask or elixirs, food, and oil if they use it.
+
+**Missing enchants**
+- None, shoulders aside.`,
+  );
+});
+
+test('a log without boss kills has no recap', () => {
+  assert.equal(buildRecap(raid({ bosses: [], players: [] })), undefined);
+});
+
+test('the first death names everyone who died in the same moment, unless they are many', () => {
+  const players = ['Zara', 'Bo', 'Cai', 'Dee', 'Eli'].map((n, i) => player(i + 1, n, 'Mage-Fire', { 1: READY }));
+  const at = (...deaths: [number, number][]) => lines(raid({ players, bosses: [boss(1, 'Boss', deaths.map(([source, atSec]) => ({ source, atSec })))] }), 'Boss kills');
+  assert.deepEqual(at([1, 61.3], [2, 61.4], [3, 80]), ['Boss: 3:20, 3 died, first Bo and Zara at 1:01']);
+  assert.deepEqual(at([1, 10], [2, 10], [3, 10], [4, 10], [5, 10.5]), ['Boss: 3:20, 5 died: 5 players at 0:10']);
+  assert.deepEqual(at([4, 100]), ['Boss: 3:20, 1 died: Dee at 1:40']);
+});
+
+test('deaths: the first per player, in order, without Feign Death, adds and other fights', () => {
+  const f = { id: 1, start_time: 10_000, end_time: 100_000 } as WclFight;
+  const death = (timestamp: number, targetID: number | undefined, extra = {}): WclEvent => ({ timestamp, type: 'death', targetID, ...extra });
+  const events = [death(9000, 1), death(13_300, 2, { feign: true }), death(20_000, 99), death(21_000, undefined), death(50_000, 1), death(60_000, 2), death(70_000, 1), { timestamp: 30_000, type: 'cast', targetID: 1 }];
+  assert.deepEqual(raidDeaths(events, f, [{ id: 1 }, { id: 2 }] as WclActor[]), [
+    { source: 1, atSec: 40 },
+    { source: 2, atSec: 50 },
+  ]);
+});
+
+test('missing consumes: named with how often, in alphabetical order, elixirs count, out of range does not', () => {
+  const none: Consumes = { flask: 'none', food: false, used: [] };
+  const half: Consumes = { flask: 'half', food: true, used: [] };
+  const g = raid({
+    bosses: [boss(1, 'One'), boss(2, 'Two'), boss(3, 'Three')],
+    players: [player(1, 'Zara', 'Mage-Fire', { 1: none, 2: none, 3: none }), player(2, 'Bo', 'Mage-Fire', { 1: { ...READY, food: false }, 2: READY, 3: undefined }), player(3, 'Cai', 'Mage-Fire', { 1: half })],
+  });
+  assert.deepEqual(lines(g, PREP), ['No flask or elixirs: Zara (all 3 kills)', 'No food: Bo (1 of 2 kills), Zara (all 3 kills)']);
+  const oil = raid({ players: [player(1, 'Zara', 'Mage-Fire', { 1: { ...READY, weapon: false } }), player(2, 'Bo', 'Mage-Fire', { 1: { ...READY, weapon: true } })] });
+  assert.deepEqual(lines(oil, PREP), ['No weapon oil: Zara']);
+  assert.equal(buildRecap(oil)!.preparedPct, 50);
+  const many = raid({ players: ['A', 'B', 'C', 'D', 'E', 'F'].map((n, i) => player(i, n, 'Mage-Fire', { 1: i ? none : READY })) });
+  assert.deepEqual(lines(many, PREP), ['No flask or elixirs: 5 of 6 players', 'No food: 5 of 6 players']);
+});
+
+test('missing enchants by slot, the raid-wide ones first and counted, shoulders left out', () => {
+  const players = ['Eli', 'Dee', 'Cai', 'Bo', 'Ann'].map((n, i) => player(i, n, 'Mage-Fire', { 1: READY }, i < 2 ? ['Back', 'Shoulder', 'Head'] : ['Shoulder', 'Head']));
+  const g = raid({ players });
+  assert.deepEqual(lines(g, 'Missing enchants'), ['Head: 5 of 5 players', 'Back: Dee, Eli']);
+  // The page can still show who, behind the number.
+  assert.deepEqual(buildRecap(g)!.enchants[0].who.map((w) => w.player.name), ['Ann', 'Bo', 'Cai', 'Dee', 'Eli']);
+  const shoulders = raid({ players: [player(1, 'Zara', 'Mage-Fire', { 1: READY }, ['Shoulder'])] });
+  assert.equal(buildRecap(shoulders)!.unenchanted, 0);
+  assert.deepEqual(lines(shoulders, 'Missing enchants'), ['None, shoulders aside.']);
+});
+
+test('raid buff gaps: only measured ones, and only when there are any', () => {
+  const players = [player(1, 'Tank', 'Warrior-Protection', { 1: READY })];
+  const shout = (up: number, assumed?: boolean) => raid({ players, raidBuffs: [{ ...debuff('Battle Shout', 'Warrior', { 1: up }), assumed }] });
+  assert.deepEqual(lines(shout(46), 'Raid buff gaps'), ['Battle Shout: 46% coverage on Gharalis']);
+  assert.equal(lines(shout(46, true), 'Raid buff gaps'), undefined);
+  assert.equal(lines(shout(80), 'Raid buff gaps'), undefined);
+});
+
+test('debuff gaps: the three with the most lost, the worst kill named', () => {
+  const g = raid({
+    bosses: [boss(1, 'One'), boss(2, 'Two'), boss(3, 'Three')],
+    players: [player(1, 'Tank', 'Warrior-Protection', { 1: READY, 2: READY, 3: READY })],
+    debuffs: [
+      debuff('Fine', 'Warrior', { 1: 98, 2: 98, 3: 98 }),
+      debuff('Close', 'Warrior', { 1: 66, 2: 70, 3: 89 }),
+      debuff('Once', 'Warrior', { 1: 95, 2: 40.4, 3: 95 }),
+      debuff('Twice', 'Warrior', { 1: 30, 2: 95, 3: 20 }),
+      debuff('Never', 'Warrior', { 1: 0, 2: 0, 3: 0 }),
+      debuff('Small', 'Warrior', { 1: 60, 2: 95, 3: 95 }),
+    ],
+  });
+  assert.deepEqual(lines(g, DEBUFFS), ['Never: not used on any of 3 kills', 'Twice: low on 2 of 3 kills, lowest 20% uptime on Three', 'Once: 40% uptime on Two']);
+});
+
+test('a debuff is only a gap when the raid could have had it up', () => {
+  const paladin = (source: number, pulls: Record<number, Consumes>) => player(source, `Pala${source}`, 'Paladin-Holy', pulls);
+  const judgements = [debuff('Judgement of the Crusader', 'Paladin', { 1: 0, 2: 0 }), debuff('Judgement of Wisdom', 'Paladin', { 1: 98, 2: 97 })];
+  const bosses = [boss(1, 'One'), boss(2, 'Two')];
+  // One paladin has one judgement; with a second on boss two, the other judgement was theirs to give.
+  assert.deepEqual(lines(raid({ bosses, players: [paladin(1, { 1: READY, 2: READY })], debuffs: judgements }), DEBUFFS), ['None, the raid kept its debuffs up.']);
+  assert.deepEqual(lines(raid({ bosses, players: [paladin(1, { 1: READY, 2: READY }), paladin(2, { 2: READY })], debuffs: judgements }), DEBUFFS), ['Judgement of the Crusader: not used on Two']);
+  // Nobody there to bring it.
+  const mark = [debuff('Sunder', 'Paladin', { 1: 98 }), debuff("Hunter's Mark", 'Hunter', { 1: 0 })];
+  assert.deepEqual(lines(raid({ players: [paladin(1, { 1: READY })], debuffs: mark }), DEBUFFS), ['None, the raid kept its debuffs up.']);
+  // A boss that could be attacked half the time.
+  const away = [debuff('Sunder', 'Warrior', { 1: 50 }), debuff('Thunder Clap', 'Warrior', { 1: 40 })];
+  assert.deepEqual(lines(raid({ players: [player(1, 'Tank', 'Warrior-Protection', { 1: READY })], debuffs: away }), DEBUFFS), ['None, the raid kept its debuffs up.']);
+});
+
+test('text from the log is not Discord formatting or a ping', () => {
+  const text = recapText(raid({ title: '*Hyjal* @everyone', startTime: undefined }));
+  assert.ok(text.startsWith('**\\*Hyjal\\* @\u200beveryone** · 1 boss kill'), text);
+});
+
+test('boss names keep what comes after "of"', () => {
+  assert.deepEqual(['Bandalar, Summit Guardian', 'Gharalis the Abyssal', 'Priestess of the Eclipse', "The Restoration of Ala'ro"].map(bossName), ['Bandalar', 'Gharalis', 'Priestess of the Eclipse', "The Restoration of Ala'ro"]);
+});
+
+const realFetch = globalThis.fetch;
+before(() => {
+  globalThis.fetch = (async () => {
+    throw new Error('the shipped logs need no network');
+  }) as typeof fetch;
+});
+after(() => {
+  globalThis.fetch = realFetch;
+});
+
+test('every shipped log gives a recap that fits in one Discord message and agrees with the raid tables', async () => {
+  const client = new WclClient('offline');
+  client.reportPercentiles = async () => [];
+  for (const file of fs.readdirSync(SHIPPED_DIR).filter((f) => f.endsWith('.pack'))) {
+    const g = await guildSummary(client, file.replace('.pack', ''));
+    const text = recapText(g);
+    assert.ok(text.length <= DISCORD_MAX, `${file}: ${text.length} characters`);
+    assert.doesNotMatch(text, /undefined|NaN/);
+    const recap = buildRecap(g)!;
+    assert.deepEqual(lines(g, 'Boss kills')!.map((l) => l.split(': ')[1].split(',')[0]), g.bosses.map((b) => fmtTime(b.durationSec)));
+    assert.equal(recap.deathless, g.bosses.filter((b) => !b.deaths.length).length);
+    for (const e of recap.enchants) {
+      const n = g.players.filter((p) => p.gearIssues.some((i) => i.kind === 'enchant' && i.slot === e.label)).length;
+      assert.equal(e.who.length, n, `${file} ${e.label}`);
+      assert.ok(n > 4 ? e.text === `${n} of ${g.players.length} players` : e.text.split(', ').length === n, `${file} ${e.label}`);
+    }
+  }
+});

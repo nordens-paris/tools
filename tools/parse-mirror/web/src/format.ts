@@ -24,6 +24,9 @@ export const fmtTime = (sec: number) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
 
+/** A boss as people say it: "Bandalar, Summit Guardian" -> "Bandalar", "Gharalis the Abyssal" -> "Gharalis" (not "Priestess of"). */
+export const bossName = (name: string) => name.replace(/^(High Warlord|Mother|Lady|Fathom-Lord|High Astromancer|Old) (?=\S)/, '').replace(/(, |(?<! of) the ).*$/, '');
+
 export const abilityIcon = (icon?: string) =>
   icon ? `https://assets.rpglogs.com/img/warcraft/abilities/${icon}` : undefined;
 

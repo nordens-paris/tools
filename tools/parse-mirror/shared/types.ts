@@ -476,7 +476,8 @@ export interface GuildSummary {
   startTime?: number;
   /** Parses couldn't be fetched (a rate limit): why, for a note on the page. */
   parsesFailed?: string;
-  bosses: { fight: number; encounterId: number; name: string; durationSec: number }[];
+  /** `deaths`: each player's first death on the kill, in order, without a hunter's Feign Death. */
+  bosses: { fight: number; encounterId: number; name: string; durationSec: number; deaths: { source: number; atSec: number }[] }[];
   players: {
     source: number;
     name: string;

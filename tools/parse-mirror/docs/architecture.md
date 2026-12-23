@@ -174,6 +174,9 @@ need to change.
    whole numbers and Warcraft Logs' own estimate: over 7 raids 90 % were within a point of the player's own parse and
    98 % within three. A new log can lack them for more than a day, so DPS players still without one are looked up one
    by one. An 11-kill raid with 20 players takes about 25 requests.
+   The Recap tab is built in the browser from the same `GuildSummary` (`web/src/recap.ts`), so it costs no requests:
+   `buildRecap` picks what to say and `recapText` writes the same picks as Discord text. The only thing it
+   needs beyond the tables is `bosses[].deaths` (`raidDeaths`, which skips deaths the log marks `feign`).
 6. `raidAudit.ts` makes the officer checks on the whole-raid page from the raid log's events (`killEvents` takes one
    kill's part) and each kill's debuff table:
    - *Raid buffs:* in WoW Forever buffs and totems reach the whole raid (only a shadow priest's Dark Inspiration
@@ -372,7 +375,7 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   the time the player used them, and not at all if they didn't. The adds the player hit follow the boss as targets
   of `wowsims-patches/timed-adds.patch` (preset 99990, "Timed Add"): each spawns and dies at its own target inputs,
   deals no damage and gets none of the raid's debuffs. Tank sims leave them out; `rotationAdds` says whether the
-  player's rotation, after the spec's edits, switches to AoE for them (a shown action counts the targets). A spec's
+  player's rotation, after the spec's edits, switches to AoE for them (a shown action counts the targets) or only puts its DoTs on them. A spec's
   `aplRewrite` can change the whole APL, groups and variables too: `warlockAdds` adds Hellfire for warlocks who cast it.
 - **`environment.ts`** translates buffs and debuffs from the log into WoWSims' raid/party/individual
   buffs and debuffs, plus mana from others (Innervate, Mana Tide). Buffs WoWSims doesn't

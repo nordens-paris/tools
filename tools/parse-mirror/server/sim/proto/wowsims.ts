@@ -1844,6 +1844,7 @@ export interface PlayerStats {
   versusEffects?: VersusEffect[];
   doneMultipliers?: DoneMultipliers;
   shapeshiftForm?: number;
+  offHandMeleeCritCap?: MeleeCritCapInfo;
 }
 export interface PresetEncounter {
   path?: string;
@@ -1978,6 +1979,8 @@ export interface ProtoVersion {
   savedVersionNumber?: number;
 }
 export interface PvpSource {
+  rankGear?: boolean;
+  faction?: Faction;
 }
 export interface QuestSource {
   id?: number;

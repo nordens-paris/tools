@@ -9,6 +9,43 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.18 (24 December 2026) · Windows package
+
+A raid recap for officers, ready to post on Discord.
+
+- **New Recap tab on the whole-raid page:** the few things worth saying after a raid, on one page. At the top: kills, kills without
+  a death, how prepared the raid was and missing enchants.
+- **Boss kills as a timeline:** how long each fight took, a mark for every death, and who died first. A hunter's Feign Death
+  doesn't count.
+- **Biggest raid gaps:** the debuffs and raid buffs that were lowest, kill by kill. A kill counts only when someone there could bring
+  it, one paladin isn't expected to keep up two judgements, and a boss that can't be attacked all the time is measured against
+  its best debuff.
+- **Who lacked what:** flask, food, weapon oil and enchants, with names in class colors that open the player's raid. Shoulder
+  enchants are left out for now; the gear check still has them.
+- **Copy for Discord** gives the same content as text: "Head: 7 of 20 players", "No food: Testmage (2 of 9 kills)". Something more
+  than four players lacked is a number there, not a list of names.
+- **Fixed:** the raid tables cut "Priestess of the Eclipse" to "Priestess of", and "Torment of the Sayaad" to "Torment of".
+
+## v0.9.17 (24 December 2026)
+
+The newest WoWSims, with the game's hotfixes of 22 December.
+
+### WoWSims Forever 1.0.134 (from 1.0.122)
+
+- **Mages:** Fire and Arcane spells do 9–19% more base damage. Fire's sim holds Fire Blast until it's ready instead of trying it
+  too early. Sims use today's numbers, so a mage's kill from before 22 December now reads lower against its sim.
+- **Item procs no longer grow with spell power.** Fury and Enhancement sims are 0–2% lower for it.
+- **Arcanum of Rapidity** gives cast speed too.
+- **Shadow priests** put Shadow Word: Pain on up to five targets, and save their mana potion until mana runs low.
+- **Reckless Swings** costs warriors a full 1.5-second global cooldown.
+- **Blade Flurry's** extra hit has the same spell as in the game's data, and gear made for another class no longer stops a sim.
+
+### Fixed
+
+- **GCD usage for Fury and Arms** counts Reckless Swings. It was left out, so each one looked like a pause.
+- **The note about adds** says so when the sim puts DoTs on them. SM/Ruin warlocks were told their sim stayed on the boss.
+- Sims saved in your browser run once more after this update.
+
 ## v0.9.16 (23 December 2026) · Windows package
 
 - **Fixed "The sim failed: That request is too large" on fights with many adds:** the browser sent the server a row per ability for
