@@ -284,6 +284,13 @@ export function App() {
     setRoute(r);
   };
 
+  const setGuildTab = (t: 'Recap' | undefined) => {
+    if (route.view !== 'guild') return;
+    const r: Route = { view: 'guild', report: route.report, ...(t ? { tab: t } : {}) };
+    window.history.replaceState(null, '', routeUrl(r));
+    setRoute(r);
+  };
+
   // The popstate listener is added once; it calls the current load through a ref.
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -363,9 +370,18 @@ export function App() {
               ))}
             </nav>
           )}
+          {guildShown && (
+            <nav className="tabs" aria-label="Raid sections">
+              {([undefined, 'Recap'] as const).map((t) => (
+                <button key={t ?? 'Overview'} aria-current={route.view === 'guild' && route.tab === t ? 'page' : undefined} onClick={() => setGuildTab(t)}>
+                  {t ?? 'Overview'}
+                </button>
+              ))}
+            </nav>
+          )}
           <div className="top-actions">
             {/* Another page starts with an empty box and no open list; a tab switch keeps them. */}
-            {route.view !== 'home' && <LogSearch key={routeUrl(route.view === 'analysis' ? { ...route, tab: undefined } : route)} variant="compact" onAnalyze={openFight} onRaid={openRaid} onGuild={openGuild} onCharacter={openCharacter} loading={loading} />}
+            {route.view !== 'home' && <LogSearch key={routeUrl(route.view === 'analysis' || route.view === 'guild' ? { ...route, tab: undefined } : route)} variant="compact" onAnalyze={openFight} onRaid={openRaid} onGuild={openGuild} onCharacter={openCharacter} loading={loading} />}
             <ApiKeyPanel />
             <ThemeToggle />
           </div>
@@ -406,7 +422,7 @@ export function App() {
             {characterShown && <CharacterPage character={characterShown} loading={loading} onRaid={openRaid} onFight={openFight} />}
 
             {guildShown && (
-              <GuildOverview guild={guildShown} onRaid={(source) => openRaid(guildShown.report, source)} onFight={(fight, source) => openFight(guildShown.report, fight, source)} />
+              <GuildOverview guild={guildShown} recap={route.view === 'guild' && route.tab === 'Recap'} onRaid={(source) => openRaid(guildShown.report, source)} onFight={(fight, source) => openFight(guildShown.report, fight, source)} />
             )}
 
             {raidShown && (

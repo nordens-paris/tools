@@ -1,6 +1,6 @@
 // Every view has its own URL, so links can be shared and the back button works.
 //   ?c=ID                      a character's recent raids (Warcraft Logs' character ID)
-//   ?r=REPORT                  whole raid, every player (guild overview)
+//   ?r=REPORT                  whole raid, every player (guild overview; &tab=Recap for the officers' recap)
 //   ?r=REPORT&s=SOURCE         one player's raid
 //   ?r=REPORT&s=SOURCE&p=1     one player's progress over time
 //   ?r=REPORT&f=FIGHT&s=SOURCE one fight vs a comparison group (&tab=Sim for a tab; &vs=top, peers,
@@ -9,7 +9,7 @@
 export type Route =
   | { view: 'home' }
   | { view: 'character'; id: number }
-  | { view: 'guild'; report: string }
+  | { view: 'guild'; report: string; tab?: 'Recap' }
   | { view: 'raid'; report: string; source: number }
   | { view: 'progress'; report: string; source: number }
   | { view: 'analysis'; report: string; fight: number; source: number; tab?: string; vs?: CompareMode; refs?: string[] };
@@ -36,7 +36,7 @@ export function parseRoute(search: string): Route {
     }
     return q.get('p') ? { view: 'progress', report, source } : { view: 'raid', report, source };
   }
-  return { view: 'guild', report };
+  return { view: 'guild', report, ...(q.get('tab') === 'Recap' ? { tab: 'Recap' } : {}) };
 }
 
 export function routeUrl(route: Route): string {
@@ -49,6 +49,7 @@ export function routeUrl(route: Route): string {
   if (route.view === 'analysis' && route.vs) q.set('vs', route.vs);
   if (route.view === 'analysis' && route.refs?.length) q.set('refs', route.refs.join(','));
   if (route.view === 'analysis' && route.tab && route.tab !== 'Overview') q.set('tab', route.tab);
+  if (route.view === 'guild' && route.tab) q.set('tab', route.tab);
   const s = q.toString();
   return s ? `/?${s}` : '/';
 }

@@ -257,6 +257,19 @@ their healing parses.
 
 All of it can be exported as CSV, with semicolons and decimal commas for Danish Excel.
 
+The **Recap** tab at the top is the short version, for officers after the raid:
+
+- **Key numbers:** boss kills, kills without a death, the share of pulls where players were fully prepared, and players
+  with an enchant missing.
+- **Boss kills:** a bar as long as the fight with a mark for each player's first death, and who died first. A hunter's Feign
+  Death isn't a death.
+- **Biggest raid gaps:** up to three boss debuffs and two raid buffs that were low, with every kill. A kill only counts when
+  someone there could bring it (one paladin isn't expected to keep up two judgements).
+- **Flasks, food, weapon oil and enchants:** who lacked what. Click a name for their raid. Shoulder enchants are left out.
+
+**Copy for Discord** copies the same content as text. Something more than four players lacked is a number there instead of a
+list of names.
+
 ![Debuffs and gear check](docs/images/19-debuffs-gear.png)
 
 ### 9. Healers
@@ -443,7 +456,7 @@ particular to each class, and what the sim assumes. Every DPS spec is ported to 
 | Warrior | Fury, Arms | Rage from damage taken (standing in boss AoE is a strategy). Recklessness, Death Wish and Retaliation are simmed at your own times, or not at all if you didn't use them. Fury: APL by weapon (two one-handers or a two-hander). Arms: Mortal Strike, Slam, Overpower, Rend and Spearing Strike in Battle Stance. Sunder Armor, Hamstring and stance dance are only simmed if you did them. Weapon skill is shown (race and gear count). The sim starts with the rage you had at the pull (from the log's rage graph; 0 if you had waited). If you took at least a third of the boss's melee damage, the page says you tanked, and doesn't judge your rotation. |
 | Warlock | Affliction, Demonology, Destruction | The sim's build is picked from your talents: Affliction with Wrack (or SM/Ruin without), Demonology with Searing Pain (Fire Brand) or Shadow Bolt (Shadow Brand), or Destruction (Incinerate, Conflagrate, Shadowburn). Your demon, Demon Armor and your curse (Elements, Recklessness or Weakness) come from the log. The log almost never shows Demonic Sacrifice, so with the talent you're simmed with the build's sacrifice (Imp for Affliction and Shadow Brand, Succubus for Fire Brand), unless your DoTs ticked about 13 % smaller than on your other boss fights in the log with the same consumables: then it's a finding and a what-if; Banes are cast by the rotation, Bane of Doom only when the fight is long enough for it to tick. An Imp that did no damage (phase shift for Blood Pact) isn't counted as out. Suppression gives 1 % hit per rank. An Infernal isn't in the sim: its damage is left out where your DPS is compared with a sim, and a missing one is a finding with its DPS measured from the top 10's logs. |
 | Mage | Arcane, Fire, Frost | The sim's rotation is picked from your talents: Arcane (Arcane Wrath, Missile Barrage, Arcane Blast), Arcane with Fire fill (Pyroblast on Heating Up), Fire (Scorch to five stacks, Fire Blast, Fireball), Frostfire Bolt if you cast it from a Fire or Arcane build, or Frost (Frostbolt, Cone of Cold on Winter's Chill, Ice Lance, Ice Barrier for Frigid Power) when Frost is your deepest tree, Frostfire Bolt or not. Your armor comes from the log; Arcane Power and Combustion are used when you used them. Arcane Missiles is logged as one cast per missile and counted as one cast per channel. The hit cap is 17 % against a raid boss; Precision gives 2 % per rank. |
-| Priest | Shadow | The sim's rotation: Shadow Word: Pain and Devouring Plague kept up, Mind Blast and Shadow Word: Death on cooldown, Starshards when it beats Mind Flay, Inner Focus with Mind Flay, Mind Flay clipped after the third tick. The sim doesn't cast Vampiric Embrace (it heals the party). Your race's own spells (Elune's Light, Eureka!, Shadowguard) are used when you have them. Shadow Focus gives 1 % Shadow hit per rank. |
+| Priest | Shadow | The sim's rotation: Shadow Word: Pain and Devouring Plague kept up, Mind Blast and Shadow Word: Death on cooldown, Starshards when it beats Mind Flay, Inner Focus with Mind Flay, Mind Flay clipped after the third tick. Adds get Shadow Word: Pain. The sim doesn't cast Vampiric Embrace (it heals the party). Your race's own spells (Elune's Light, Eureka!, Shadowguard) are used when you have them. Shadow Focus gives 1 % Shadow hit per rank. |
 | Shaman | Enhancement, Elemental | Enhancement: the sim's rotation: Stormstrike, Flame Shock, Earth Shock, Lightning Bolt at five Maelstrom Weapon stacks and Fire Nova. The sim drops Windfury, Strength of Earth, Mana Spring and Magma Totem itself, so other shamans' totems of those kinds don't count on top, and it keeps Water Shield up. Your imbue is found from your damage (Windfury Weapon when the log doesn't show one). Rage of the Farseer is used when you used it. Elemental: the sim's rotation with Flame Shock kept up, Lightning Mastery (Forever's Elemental Mastery) at your own time, Chain Lightning outside Lightning Mastery, otherwise Lightning Bolt, and Searing Totem kept down; Mana Tide under half mana when you have the talent. Both specs drop Strength of Earth, Windfury and Mana Spring Totem themselves, so other shamans' totems of those kinds don't count on top. Tidal Focus gives 1 % hit per rank. |
 | Druid | Feral, Balance | Feral: the sim's adaptive cat rotation: Shred (or Claw), Rake, Rip, Ferocious Bite with Predatory Discipline and Shifting Power, opening from Prowl. Faerie Fire is only kept up if you cast it, and Innervate only if you cast it on yourself. A cat's weapon skill follows level, so weapon skill from gear doesn't count in the hit check; Nature's Reach gives 2 % hit per rank. Bears have the same "Druid-Feral" icon in the log: if you were in bear form longer than in Cat Form, you get the tank page. Balance: the sim's rotation with Moonfire and Insect Swarm kept up, Starfire while Eclipse has charges and otherwise Wrath. Innervate goes where yours went in the log: on yourself, or on someone else, so you only get Dreamstate's share. The hit cap is 17 %; Nature's Reach gives 2 % per rank. |
 | Paladin | Retribution | The sim's rotation is picked from your talents: Unsealed Wrath, twisting Seal of Command and Seal of Righteousness on Echo stacks; Holy Shock with that talent; Seal of Fury in the twist if you cast it. The judgement you kept on the boss for the raid, and your aura, come from the log. Which seal and which judgement you kept up isn't compared with others' (it follows build and raid assignment). |
@@ -471,9 +484,9 @@ everyone alike doesn't count against you.
 
 - Bosses with adds: every sim fights the adds its player hit, each from their first hit on it to its death, and
   switches to its AoE spells (Blizzard, Multi-Shot, Whirlwind...) while three or more targets are up. The sims of
-  Arcane and Fire mages, rogues, Shadow priests, Feral druids and Retribution paladins have no AoE and stay on the
-  boss, and the page says so. Warlocks Hellfire the adds if they cast Hellfire in the log; Affliction keeps its DoTs
-  on the boss. Pauses, when the boss can't be hit, aren't simmed.
+  Arcane and Fire mages, rogues, Feral druids and Retribution paladins have no AoE and stay on the boss, and the page
+  says so. Shadow priests put Shadow Word: Pain on the adds. Warlocks Hellfire them if they cast Hellfire in the log;
+  Affliction with Wrack keeps its DoTs on the boss, SM/Ruin puts them on the adds too. Pauses, when the boss can't be hit, aren't simmed.
 - Totems and self-buffs (Demon Armor, Shadowform, Mage Armor) aren't in the logs and are therefore assumed, and so
   are the long class buffs and Demonic Sacrifice, which WoW Forever's log loses. What the sim got is under "How the
   sim was set up" at the bottom of the Sim tab.

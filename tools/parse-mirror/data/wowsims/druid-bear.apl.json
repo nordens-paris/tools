@@ -497,6 +497,219 @@
       }
     },
     {
+      "notes": "On two or more targets, keep five Lacerates on the main target before Swipe",
+      "action": {
+        "condition": {
+          "and": {
+            "vals": [
+              {
+                "cmp": {
+                  "op": "OpGe",
+                  "lhs": {
+                    "numberTargets": {}
+                  },
+                  "rhs": {
+                    "const": {
+                      "val": "2"
+                    }
+                  }
+                }
+              },
+              {
+                "spellIsKnown": {
+                  "spellId": {
+                    "spellId": 1235827,
+                    "rank": 3
+                  }
+                }
+              },
+              {
+                "not": {
+                  "val": {
+                    "targetIsBleedImmune": {}
+                  }
+                }
+              },
+              {
+                "or": {
+                  "vals": [
+                    {
+                      "cmp": {
+                        "op": "OpLt",
+                        "lhs": {
+                          "auraNumStacks": {
+                            "sourceUnit": {
+                              "type": "CurrentTarget"
+                            },
+                            "auraId": {
+                              "spellId": 1235827
+                            }
+                          }
+                        },
+                        "rhs": {
+                          "const": {
+                            "val": "5"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "cmp": {
+                        "op": "OpLt",
+                        "lhs": {
+                          "auraRemainingTime": {
+                            "sourceUnit": {
+                              "type": "CurrentTarget"
+                            },
+                            "auraId": {
+                              "spellId": 1235827
+                            }
+                          }
+                        },
+                        "rhs": {
+                          "const": {
+                            "val": "7s"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "spellId": 1235827,
+            "rank": 3
+          }
+        }
+      }
+    },
+    {
+      "notes": "On two targets, keep five Lacerates on the second target too",
+      "action": {
+        "condition": {
+          "and": {
+            "vals": [
+              {
+                "cmp": {
+                  "op": "OpEq",
+                  "lhs": {
+                    "numberTargets": {}
+                  },
+                  "rhs": {
+                    "const": {
+                      "val": "2"
+                    }
+                  }
+                }
+              },
+              {
+                "spellIsKnown": {
+                  "spellId": {
+                    "spellId": 1235827,
+                    "rank": 3
+                  }
+                }
+              },
+              {
+                "not": {
+                  "val": {
+                    "targetIsBleedImmune": {
+                      "targetUnit": {
+                        "type": "NextTarget"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "or": {
+                  "vals": [
+                    {
+                      "cmp": {
+                        "op": "OpLt",
+                        "lhs": {
+                          "auraNumStacks": {
+                            "sourceUnit": {
+                              "type": "NextTarget"
+                            },
+                            "auraId": {
+                              "spellId": 1235827
+                            }
+                          }
+                        },
+                        "rhs": {
+                          "const": {
+                            "val": "5"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "cmp": {
+                        "op": "OpLt",
+                        "lhs": {
+                          "auraRemainingTime": {
+                            "sourceUnit": {
+                              "type": "NextTarget"
+                            },
+                            "auraId": {
+                              "spellId": 1235827
+                            }
+                          }
+                        },
+                        "rhs": {
+                          "const": {
+                            "val": "7s"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "spellId": 1235827,
+            "rank": 3
+          },
+          "target": {
+            "type": "NextTarget"
+          }
+        }
+      }
+    },
+    {
+      "notes": "Use Swipe as the filler on three or more targets",
+      "action": {
+        "condition": {
+          "cmp": {
+            "op": "OpGe",
+            "lhs": {
+              "numberTargets": {}
+            },
+            "rhs": {
+              "const": {
+                "val": "3"
+              }
+            }
+          }
+        },
+        "castSpell": {
+          "spellId": {
+            "spellId": 9908,
+            "rank": 5
+          }
+        }
+      }
+    },
+    {
       "notes": "Build or refresh Lacerate when no higher-priority attack needs the global and bleeds can land",
       "action": {
         "condition": {

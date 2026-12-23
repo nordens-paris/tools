@@ -194,6 +194,45 @@ section.panel { background: var(--surface); border: 1px solid var(--line); borde
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .stack { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 
+/* Raid recap */
+.recap { display: contents; }
+/* The two darkest class colours, readable as text on the dark surface. */
+:root:not([data-theme='light']) .recap .cls-Shaman { color: #3f97f6; }
+:root:not([data-theme='light']) .recap .cls-Warlock { color: #9a88e6; }
+.recap-kills, .recap-short { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.recap-kills li { display: grid; grid-template-columns: 180px 40px minmax(120px, 1fr) 90px minmax(0, 290px); gap: 4px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.recap-boss { color: var(--fg); }
+.recap-time { text-align: right; }
+.recap-track { display: block; }
+.recap-bar { position: relative; display: block; height: 8px; border-radius: 4px; background: var(--range); }
+.recap-bar i { position: absolute; top: -6px; width: 10px; height: 20px; margin-left: -5px; }
+.recap-bar i::before, .recap-key { content: ''; background: var(--bad); border-radius: 2px; box-shadow: 0 0 0 1px var(--surface); }
+.recap-bar i::before { position: absolute; left: 3px; top: 4px; width: 3px; height: 12px; }
+.recap-bar i.first::before { top: 0; height: 20px; }
+.recap-key { display: inline-block; width: 3px; height: 12px; margin: 0 2px; vertical-align: -2px; }
+.recap-died { justify-self: start; }
+.recap-first { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; }
+.recap-gaps td:first-child { white-space: normal; min-width: 230px; }
+.recap-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.recap-short li { padding: 9px 0; border-top: 1px solid var(--line); }
+.recap-short-head { display: grid; grid-template-columns: 140px minmax(40px, 1fr) auto; gap: 12px; align-items: center; }
+.recap-short summary { cursor: pointer; }
+.recap-short summary::-webkit-details-marker { display: none; }
+.recap-short summary > .strong::after { content: ' ▸'; color: var(--muted); }
+.recap-short details[open] summary > .strong::after { content: ' ▾'; }
+.recap-share { height: 6px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.recap-share > span { display: block; height: 100%; border-radius: 99px; background: var(--warn); }
+.recap-names { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+.recap-good { margin: 0; font-size: 13px; }
+.recap-message > summary { cursor: pointer; font-size: 13px; }
+.recap-text { margin: 12px 0 0; padding: 12px; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .recap-pair { grid-template-columns: 1fr; }
+  .recap-kills li { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .recap-track { grid-row: 2; grid-column: 1 / -1; margin: 6px 0; }
+  .recap-first { grid-column: 1 / -1; }
+}
+
 /* Report header */
 .back { align-self: flex-start; }
 .report-head { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }

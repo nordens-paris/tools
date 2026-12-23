@@ -3,13 +3,11 @@
 import type { ReactNode } from 'react';
 
 import type { GearIssue, GuildSummary, RaidUptimeRow } from '../../../shared/types.ts';
-import { QUALITY_CLASS, fmt, itemIcon, wowheadItem } from '../format.ts';
+import { QUALITY_CLASS, bossName, fmt, itemIcon, wowheadItem } from '../format.ts';
 import { Hint } from './Hint.tsx';
 
-/** A boss as people say it: "Bandalar, Summit Guardian" -> "Bandalar", "Gharalis the Abyssal" -> "Gharalis". */
-export const bossName = (name: string) => name.replace(/^(High Warlord|Mother|Lady|Fathom-Lord|High Astromancer|Old) (?=\S)/, '').replace(/(, | the ).*$/, '');
 /** One word for a narrow column: "Ancient of Decay" -> "Decay", "Time-Lost Battalion" -> "Battalion". */
-const bossWord = (name: string) => bossName(name).split(' ').at(-1)!;
+export const bossWord = (name: string) => bossName(name).split(' ').at(-1)!;
 export const classIcon = (icon: string) => itemIcon(`classicon_${icon.split('-')[0].toLowerCase()}`);
 
 export function PlayerName({ p }: { p: { name: string; icon: string } }) {

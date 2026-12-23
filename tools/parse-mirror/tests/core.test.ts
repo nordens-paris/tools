@@ -74,6 +74,7 @@ test('log links', () => {
 test('routes survive a round trip', () => {
   const routes = [
     { view: 'guild', report: CODE },
+    { view: 'guild', report: CODE, tab: 'Recap' },
     { view: 'raid', report: CODE, source: 3 },
     { view: 'progress', report: CODE, source: 3 },
     { view: 'character', id: 113678157 },

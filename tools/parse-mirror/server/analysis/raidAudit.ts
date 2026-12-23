@@ -127,6 +127,19 @@ export function diedAt(events: WclEvent[], f: WclFight, source: number) {
 }
 
 /**
+ * Each player's first death on the kill, in order. The log has a hunter's Feign Death as a death too, marked `feign`;
+ * those are left out, and so are pets and adds.
+ */
+export function raidDeaths(events: WclEvent[], f: WclFight, players: WclActor[]): GuildSummary['bosses'][number]['deaths'] {
+  const first = new Map<number, number>();
+  for (const e of events) {
+    if (e.type !== 'death' || e.feign || e.targetID === undefined || e.timestamp < f.start_time || e.timestamp > f.end_time) continue;
+    if (players.some((p) => p.id === e.targetID)) first.set(e.targetID, Math.min(first.get(e.targetID) ?? Infinity, e.timestamp));
+  }
+  return [...first].map(([source, at]) => ({ source, atSec: (at - f.start_time) / 1000 })).sort((a, b) => a.atSec - b.atSec);
+}
+
+/**
  * Potions and runes each player used on the kill. A potion drunk before the pull has no cast here (Warcraft Logs
  * returns no events between fights), but its buff is in the player's combatant info at the pull, so `info` adds it
  * as pre-pull, unless the log has its cast in the first seconds (the same drink).

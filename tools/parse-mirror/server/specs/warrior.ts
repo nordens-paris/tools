@@ -30,6 +30,7 @@ export const WARRIOR_GCD_ABILITIES = [
   'Overpower',
   'Rend',
   'Spearing Strike',
+  'Reckless Swings',
   'Victory Rush',
   'Sunder Armor',
   'Battle Shout',

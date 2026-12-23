@@ -29,6 +29,7 @@ import { hunterAplFile, hunterBeastMastery, hunterPet, hunterPlaystyle, hunterSu
 import { simRatesByName } from '../server/sim/luck.ts';
 import { mageAplFile, mageArmor, mageArcane } from '../server/specs/mage.ts';
 import { addNames, addsOf } from '../server/analysis/adds.ts';
+import { priestShadow } from '../server/specs/priest-shadow.ts';
 import { rogueCombat } from '../server/specs/rogue.ts';
 import { buildRequest, encounterOf, rotationAdds } from '../server/sim/request.ts';
 import { parseArmoryPage, simRace } from '../server/armory/race.ts';
@@ -1376,6 +1377,9 @@ test('sim requests carry the adds as timed targets, except for tanks', () => {
     rotationAdds(spec, { ...player, aplFile, used: { used, ownAuras: [] } } as never);
   assert.equal(rotation(mageArcane, 'mage-frost.apl.json'), 'aoe');
   assert.equal(rotation(mageArcane, 'mage-arcane.apl.json'), 'none');
+  // Shadow Word: Pain on up to five targets. Its mana potion counts the targets too, but a potion is no AoE.
+  assert.equal(rotation(priestShadow, 'priest-shadow.apl.json'), 'dots');
+  assert.equal(rotation(warlockAffliction, 'warlock-sm-ruin.apl.json'), 'dots');
 });
 
 test('warlocks Hellfire the adds when they did in the log, and Affliction keeps its DoTs on the boss', () => {

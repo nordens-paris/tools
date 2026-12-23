@@ -1,22 +1,18 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import type { GuildFight, GuildSummary } from '../../../shared/types.ts';
 import { downloadCsv } from '../csv.ts';
-import { fmt, fmtDate, itemIcon, medianOf as median, wclReportUrl, wclUrl } from '../format.ts';
+import { bossName, fmt, fmtDate, itemIcon, medianOf as median, wclReportUrl, wclUrl } from '../format.ts';
+import { missingConsumes as missing } from '../recap.ts';
 import { Hint } from './Hint.tsx';
-import { DebuffsPanel, GearPanel, PlayerName, RaidBuffsPanel, bossName } from './RaidChecks.tsx';
+import { DebuffsPanel, GearPanel, PlayerName, RaidBuffsPanel } from './RaidChecks.tsx';
 import { pctClass } from './RaidOverview.tsx';
+import { RaidRecap } from './RaidRecap.tsx';
 import { HealerRaidPanel } from './healer/HealerRaid.tsx';
 import { TankRaidPanel } from './tank/TankRaid.tsx';
 
 type Player = GuildSummary['players'][number];
 type Used = NonNullable<GuildFight['consumes']>['used'][number];
-
-/** Missing pre-pull consumes on one kill, as short labels. */
-function missing(c: GuildFight | undefined): string[] {
-  if (!c?.consumes) return [];
-  return [c.consumes.flask === 'none' && 'flask or elixir', !c.consumes.food && 'food', c.consumes.weapon === false && 'weapon oil'].filter(Boolean) as string[];
-}
 
 // What the grid shows per kill.
 const VIEWS = {
@@ -53,8 +49,8 @@ function cellState(view: View, c: GuildFight, p: Player): 'bad' | 'half' | '' {
   return '';
 }
 
-/** Everyone in a raid on every boss kill: parse or consumes per kill, plus the officer checks. */
-export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary; onRaid: (source: number) => void; onFight: (fight: number, source: number) => void }) {
+/** Everyone in a raid on every boss kill: parse or consumes per kill, plus the officer checks. `recap`: the Recap tab instead. */
+export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildSummary; recap: boolean; onRaid: (source: number) => void; onFight: (fight: number, source: number) => void }) {
   const [showAll, setShowAll] = useState(false);
   const [view, setView] = useState<View>('parse');
   const shown = guild.players.filter((p) => showAll || p.dps);
@@ -104,27 +100,32 @@ export function GuildOverview({ guild, onRaid, onFight }: { guild: GuildSummary;
       .replaceAll('; ', ', ');
   };
 
+  const head = (actions?: ReactNode) => (
+    <section className="report-head">
+      <div className="report-title">
+        <div className="eyebrow">Whole raid</div>
+        <h1>{guild.title}</h1>
+        <div className="report-meta">
+          {guild.startTime ? <span className="pill">{fmtDate(guild.startTime)}</span> : null}
+          <span className="pill acc">{guild.bosses.length} boss kills</span>
+          <span className="pill">
+            {dps.length} DPS · {guild.players.length - dps.length} healers/tanks
+          </span>
+        </div>
+      </div>
+      <div className="head-actions">
+        {actions}
+        <a className="btn" href={wclReportUrl(guild.report)} target="_blank" rel="noreferrer">
+          Warcraft Logs ↗
+        </a>
+      </div>
+    </section>
+  );
+  if (recap) return <RaidRecap guild={guild} head={head} onRaid={onRaid} />;
+
   return (
     <>
-      <section className="report-head">
-        <div className="report-title">
-          <div className="eyebrow">Whole raid</div>
-          <h1>{guild.title}</h1>
-          <div className="report-meta">
-            {guild.startTime ? <span className="pill">{fmtDate(guild.startTime)}</span> : null}
-            <span className="pill acc">{guild.bosses.length} boss kills</span>
-            <span className="pill">
-              {dps.length} DPS · {guild.players.length - dps.length} healers/tanks
-            </span>
-          </div>
-        </div>
-        <div className="head-actions">
-          <button onClick={exportCsv}>Export CSV</button>
-          <a className="btn" href={wclReportUrl(guild.report)} target="_blank" rel="noreferrer">
-            Warcraft Logs ↗
-          </a>
-        </div>
-      </section>
+      {head(<button onClick={exportCsv}>Export CSV</button>)}
       {guild.parsesFailed && <p className="notes">{guild.parsesFailed}</p>}
 
       <section className="kpis four">

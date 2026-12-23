@@ -245,17 +245,21 @@ const atOrAfter = (sec: number) => ({ cmp: { op: 'OpGe', lhs: { currentTime: {} 
 
 /**
  * How a player's sim rotation fights adds, after the spec's edits: 'aoe' when something it can do counts the targets
- * (its AoE switch at three, a warlock's Hellfire), 'none' when nothing does, so it stays on the boss. Hidden actions
- * don't count; groups and variables count when a shown action uses them.
+ * (its AoE switch at three, a warlock's Hellfire), 'dots' when it only puts its DoTs on them (Shadow, SM/Ruin), 'none'
+ * when nothing does, so it stays on the boss. Hidden actions don't count, nor do items (Shadow drinks its mana potion
+ * earlier with more targets); groups and variables count when a shown action uses them.
  */
-export function rotationAdds(spec: SpecConfig, player: SimPlayerSetup): 'aoe' | 'none' {
+export function rotationAdds(spec: SpecConfig, player: SimPlayerSetup): 'aoe' | 'dots' | 'none' {
   const apl = loadRotation(spec, player) as unknown as AplRotation;
   const shown = apl.priorityList.filter((i) => !i.hide);
-  const parts = JSON.stringify(shown);
+  const withoutItems = (node: unknown) =>
+    JSON.stringify(node, (_, v) => ((v as { castSpell?: { spellId?: { itemId?: number } } } | null)?.castSpell?.spellId?.itemId ? undefined : v));
+  const parts = withoutItems(shown);
   const groups = (apl.groups ?? []).filter((g) => parts.includes(`"groupName":"${g.name}"`));
-  const used = parts + JSON.stringify(groups);
+  const used = parts + withoutItems(groups);
   const variables = (apl.valueVariables ?? []).filter((v) => used.includes(`"name":"${v.name}"`));
-  return (used + JSON.stringify(variables)).includes('"numberTargets"') ? 'aoe' : 'none';
+  if ((used + JSON.stringify(variables)).includes('"numberTargets"')) return 'aoe';
+  return /"(multidot|strictMultidot)"/.test(used) ? 'dots' : 'none';
 }
 
 /** The player's rotation: the APL file with the spec's switches and the player's timed cooldowns. Exported for tests. */
