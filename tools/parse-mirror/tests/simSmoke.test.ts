@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { gunzipSync } from 'node:zlib';
 
+import { simRatesByName } from '../server/sim/luck.ts';
+
 const g = globalThis as unknown as { Go: new () => { importObject: WebAssembly.Imports; run(i: WebAssembly.Instance): Promise<void> }; wasmready?: () => void; raidSimJson?: (req: string) => string | null };
 
 async function loadSim() {
@@ -77,4 +79,38 @@ test('timed adds (wowsims-patches/timed-adds.patch) come and go at their times a
   // Adds that never spawn inside the fight take nothing.
   const late = run({ ...request, encounter: { ...request.encounter, targets: [boss, add(500, 600)] } });
   assert.ok(Math.abs(late.dps.avg - alone.dps.avg) < 1, `${late.dps.avg} with an add after the fight vs ${alone.dps.avg}`);
+});
+
+test("the worker's upload stays small with many adds and keeps every ability's totals", async () => {
+  const sim = await loadSim();
+  const boss = request.encounter.targets[0];
+  const add = (i: number) => ({
+    id: 99990,
+    name: 'Add',
+    level: boss.level,
+    mobType: boss.mobType,
+    stats: boss.stats,
+    disabledAtStart: true,
+    targetInputs: [
+      { inputType: 'Number', label: 'Spawns at', numberValue: 5 + i },
+      { inputType: 'Number', label: 'Dies at', numberValue: 25 + i },
+    ],
+  });
+  // MAX_SIM_ADDS adds: a row per ability and add was 0.7 MB for Fury and 2.3 MB for Retribution, over the server's 1 MB.
+  const targets = [boss, ...Array.from({ length: 40 }, (_, i) => add(i))];
+  const out = JSON.parse(sim(JSON.stringify({ ...request, encounter: { ...request.encounter, targets }, simOptions: { ...request.simOptions, iterations: 50 } }))!);
+  assert.equal(out.error?.message, undefined);
+  const player = out.raidMetrics.parties[0].players[0];
+  const worker = vm.createContext({ self: {}, importScripts: () => {} }) as { slim: (p: unknown) => typeof player };
+  vm.runInContext(readFileSync('web/public/sim/worker.js', 'utf8'), worker);
+  const sent = JSON.parse(JSON.stringify(worker.slim(player)));
+  assert.ok(JSON.stringify(sent).length < 100_000, `${JSON.stringify(sent).length} bytes`);
+  const [full, slim] = [simRatesByName(player, true), simRatesByName(sent, true)];
+  assert.ok(full.size > 5, `${full.size} abilities`);
+  assert.deepEqual([...slim.keys()], [...full.keys()]);
+  for (const [name, rates] of full)
+    for (const [key, value] of Object.entries(rates)) {
+      const got = (slim.get(name) as unknown as Record<string, number>)[key];
+      assert.ok(Math.abs(got - value) <= 1e-9 * Math.max(1, Math.abs(value)), `${name} ${key}: ${got} vs ${value}`);
+    }
 });

@@ -9,6 +9,13 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.16 (23 December 2026) · Windows package
+
+- **Fixed "The sim failed: That request is too large" on fights with many adds:** the browser sent the server a row per ability for
+  every add, which passed the server's 1 MB limit at about 17 adds for a Retribution paladin. It now sends each ability's total,
+  about 0.07 MB however many adds there are. The results are the same.
+- Sims saved in your browser run once more after this update.
+
 ## v0.9.15 (23 December 2026) · Windows package
 
 - **Sims finish about a third sooner:** the players you're compared with are simmed with half the iterations. Your own sims and the
