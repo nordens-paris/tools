@@ -9,7 +9,7 @@ import { mayBeDps, specForIcon } from '../specs/index.ts';
 import type { WclClient } from '../wcl/client.ts';
 import { isPlayer, type WclActor, type WclEvent } from '../wcl/types.ts';
 import { raidPercentiles } from './characters.ts';
-import { NOT_DPS, consumesAt, fetchRaidLog, iconByTalents, gearIssues, killEvents, latestPull, potionsUsed, raidBuffCoverage, raidBuffRows, raidDeaths, raidDebuffs, shoutDetails } from './raidAudit.ts';
+import { NOT_DPS, consumesAt, fetchRaidLog, iconByTalents, gearIssues, killEvents, latestPull, potionsUsed, raidBuffCoverage, raidBuffRows, raidDeaths, raidDebuffs, shoutDetails, withKillSpecs } from './raidAudit.ts';
 import { flasksAtPulls } from './flasks.ts';
 import { buffEventsIn } from './longBuffs.ts';
 
@@ -33,7 +33,7 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
   ]);
   const perBoss = kills.map((f, i) => {
     const [damage, debuffs] = tables[i];
-    const inFight = players.filter((p) => p.fights.some((x) => x.id === f.id));
+    const inFight = withKillSpecs(players.filter((p) => p.fights.some((x) => x.id === f.id)), damage);
     return { fight: f, damage, debuffs, ...killEvents(log, f), buffCoverage: raidBuffCoverage(log, f, inFight), shouts: shoutDetails(log, f, inFight) };
   });
   // Flask events from the whole log, for the new flasks combatant info doesn't list (see flasksAtPulls).

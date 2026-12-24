@@ -191,7 +191,8 @@ need to change.
    - *Battle Shout* (`battleShout.ts`) is cast by hand and only reaches players near the warrior. Every shout gives each player it
      reaches an apply or refresh, the warrior included, so a living player without one was out of range (`outOfRange` on the
      row); `onCaster` is the uptime on the warrior. A player without events on a kill had it all fight, unless they died without a removal, or others got it or ran out
-     of it while this player was last seen without it (it lasts 6 minutes).
+     of it while this player was last seen without it (it lasts 6 minutes). Who a buff helps goes by the spec on
+     that kill (`withKillSpecs`): the player list has only the class for someone who changed spec during the raid.
    - *Potions and runes:* from the event request's casts, plus potions drunk before the pull: their buff is in the
      pull's combatant info, and `potionsUsed` counts it as "(pre-pull)" unless the cast is logged in the first 3 s.
    - *Debuffs:* uptime per kill from the debuff table, for the debuffs that raise the raid's damage plus Thunder

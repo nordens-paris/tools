@@ -21,6 +21,8 @@ Battle Shout: out of range, or not shouted?
 - **Fixed: Battle Shout read too high on some kills.** A player without any of its events counted as having it all fight. They no
   longer do when the rest of the log shows they didn't: they died without losing it, or others got it or ran out of it while
   they were last seen without it.
+- **Fixed: melee players and tanks who changed spec during the raid count for the raid buffs.** The log has no spec for them, so they
+  were left out. They now count by the spec they played on each kill.
 
 ## v0.9.18 (24 December 2026) · Windows package
 

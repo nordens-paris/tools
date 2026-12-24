@@ -15,7 +15,7 @@ import { dpsSpecFor } from './analyze.ts';
 import { isPending, optionalParses, parseOf, percentileOf } from './characters.ts';
 import { applyRoleRows, roleRowsOn } from './raidRoles.ts';
 import { isTanking } from './tank/data.ts';
-import { NOT_DPS, consumesAt, debuffsFor, diedAt, fetchRaidLog, gearIssues, iconByTalents, killEvents, playerRaidBuffs, potionsUsed, raidDebuffs, shoutsFor } from './raidAudit.ts';
+import { NOT_DPS, consumesAt, debuffsFor, diedAt, fetchRaidLog, gearIssues, iconByTalents, killEvents, playerRaidBuffs, potionsUsed, raidDebuffs, shoutsFor, withKillSpecs } from './raidAudit.ts';
 import { flasksAtPulls } from './flasks.ts';
 import { buffEventsIn, longBuffUptimes } from './longBuffs.ts';
 import { reportZones } from '../wcl/forever.ts';
@@ -105,7 +105,8 @@ export async function raidSummary(client: WclClient, report: string, source: num
     const raidDps = b.inFight.filter((p) => isDps(p.icon)).map((p) => ({ id: p.id, dps: dpsOf(p.id) })).sort((x, y) => y.dps - x.dps);
     const rank = raidDps.findIndex((x) => x.id === source) + 1;
     const own = parses.filter((p) => p.encounterID === f.boss && !isPending(p));
-    const shoutMs = shoutsFor(log, f, b.inFight).up.get(source);
+    const specced = withKillSpecs(b.inFight, b.damage);
+    const shoutMs = shoutsFor(log, f, specced).up.get(source);
     const earlier = own.filter((p) => p.startTime < pulledAt(f) - 120_000).sort((x, y) => y.startTime - x.startTime)[0];
     return {
       fight: f.id,
@@ -127,7 +128,7 @@ export async function raidSummary(client: WclClient, report: string, source: num
       ),
       potions: potionsUsed(b.events, source, b.infos.find((i) => i.sourceID === source), b.fight.start_time),
       ...diedAt(b.events, b.fight, source),
-      buffs: playerRaidBuffs(icon, b.ownBuffs, b.inFight, longBuffUptimes(longEvents, source, b.fight.start_time, b.fight.end_time), shoutMs !== undefined && durationSec ? shoutMs / durationSec / 10 : undefined),
+      buffs: playerRaidBuffs(icon, b.ownBuffs, specced, longBuffUptimes(longEvents, source, b.fight.start_time, b.fight.end_time), shoutMs !== undefined && durationSec ? shoutMs / durationSec / 10 : undefined),
       debuffs: allDebuffs.map((d) => ({ name: d.name, icon: d.icon, uptime: d.uptime[f.id] ?? 0, target: d.target })),
     };
   });

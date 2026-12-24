@@ -8,7 +8,7 @@ import { ENCHANT_SLOTS, enchantable, itemInfo, spellName } from '../data/db.ts';
 import { closestTalentPreset } from '../sim/request.ts';
 import { specForIcon, specNameFor } from '../specs/index.ts';
 import type { WclClient } from '../wcl/client.ts';
-import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclFightsResponse, WclTableAuras } from '../wcl/types.ts';
+import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclFightsResponse, WclTableAuras, WclTableEntries } from '../wcl/types.ts';
 import { auraBands } from './auraEvents.ts';
 import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength, tableUptime } from './auraSlots.ts';
 import { WCL_SLOTS, hitChance } from './collect.ts';
@@ -206,7 +206,18 @@ function buffBands(log: WclEvent[], id: number, f: WclFight): Map<number, [numbe
   return new Map([...byPlayer].map(([player, events]) => [player, auraBands(events, f.start_time, f.end_time)]));
 }
 
-/** Battle Shout on one kill, over the melee DPS and tanks there. */
+/**
+ * The players of one kill with the spec they played on it, from its damage table. The log's player list has only the
+ * class ("Druid") for someone who changed spec during the raid, which would leave them out of the buffs' coverage.
+ */
+export function withKillSpecs(players: WclActor[], damage: Pick<WclTableEntries, 'entries'>): WclActor[] {
+  return players.map((p) => {
+    const icon = p.icon.includes('-') ? undefined : damage.entries.find((e) => e.id === p.id)?.icon;
+    return icon?.startsWith(`${p.icon}-`) ? { ...p, icon } : p;
+  });
+}
+
+/** Battle Shout on one kill, over the melee DPS and tanks there (withKillSpecs). */
 export function shoutsFor(log: WclEvent[], f: WclFight, players: WclActor[]) {
   const [shout] = RAID_BUFFS;
   const brought = bringsBuff(shout.by, players.map((p) => p.icon)) || log.some((e) => e.ability && shout.ids.includes(e.ability.guid) && e.timestamp >= f.start_time && e.timestamp <= f.end_time);

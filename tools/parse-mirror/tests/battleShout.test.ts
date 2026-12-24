@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { battleShoutOn } from '../server/analysis/battleShout.ts';
-import { raidBuffCoverage, raidBuffRows, shoutDetails } from '../server/analysis/raidAudit.ts';
+import { raidBuffCoverage, raidBuffRows, shoutDetails, withKillSpecs } from '../server/analysis/raidAudit.ts';
 import type { WclActor, WclEvent, WclFight } from '../server/wcl/types.ts';
 
 const START = 1_000_000;
@@ -58,6 +58,19 @@ test('time after a death is not lost to range, nor is a dead player missed', () 
   // The druid was alive for 20 s after the shout at 10 s missed them.
   assert.deepEqual(r.range, { 3: 20 });
   assert.deepEqual(r.missed, [{ atSec: 10, reached: 3, of: 4 }]);
+});
+
+test('a player who changed spec during the raid counts by the spec of the kill', () => {
+  // The player list has only the class for them; the damage table has what they played.
+  const raid = [players[0], { id: 5, name: 'Bear', icon: 'Druid' }, { id: 6, name: 'Tree', icon: 'Druid' }, { id: 7, name: 'Holy', icon: 'Paladin' }, players[3]] as WclActor[];
+  const damage = { entries: [{ id: 5, icon: 'Druid-Guardian' }, { id: 7, icon: 'Paladin-Holy' }, { id: 4, icon: 'Paladin-Protection' }] } as never;
+  const there = withKillSpecs(raid, damage);
+  assert.deepEqual(there.map((p) => p.icon), ['Warrior-Protection', 'Druid-Guardian', 'Druid', 'Paladin-Holy', 'Paladin-Retribution']);
+  // Half the kill on the warrior and the paladin, none on the bear.
+  const log = [...on('applybuff', 100, 1, 4)];
+  assert.equal(raidBuffCoverage(log, kill, raid)['Battle Shout'], 50);
+  assert.equal(Math.round(raidBuffCoverage(log, kill, there)['Battle Shout']), 33);
+  assert.deepEqual(shoutDetails(log, kill, there).outOfRange?.shouts, [{ atSec: 100, reached: 2, of: 3 }]);
 });
 
 test('without events: had it, unless the log says otherwise', () => {

@@ -50,6 +50,8 @@ export interface WclTableEntry {
   guid: number;
   /** Actor id, in tables not split by ability (e.g. damage done by everyone). */
   id?: number;
+  /** Class and the spec played, in the same tables ("Druid-Feral"). */
+  icon?: string;
   name: string;
   abilityIcon?: string;
   total: number;
