@@ -1,9 +1,9 @@
 // The officer checks on the whole-raid page: gear problems, raid buffs, raid debuffs on the boss and potions.
 // Built from one request over the whole log (longBuffs.ts raidLogEvents: combatant info, potions, deaths and buffs),
 // plus the boss debuff table of each kill.
-import type { GearIssue, GuildFight, GuildSummary, RaidBoss, RaidUptimeRow } from '../../shared/types.ts';
+import type { GearIssue, GuildFight, GuildSummary, PotionUse, RaidBoss, RaidUptimeRow } from '../../shared/types.ts';
 import type { Flask } from './flasks.ts';
-import { FLASK_BUFF_IDS, POTIONS as POTION_INFO, consumableById, detectConsumes } from '../data/consumes.ts';
+import { FLASK_BUFF_IDS, POTIONS as POTION_INFO, PotionClass, consumableBySpell, detectConsumes } from '../data/consumes.ts';
 import { ENCHANT_SLOTS, enchantable, itemInfo, spellName } from '../data/db.ts';
 import { closestTalentPreset } from '../sim/request.ts';
 import { specForIcon, specNameFor } from '../specs/index.ts';
@@ -14,6 +14,7 @@ import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength, tableUptime } from './auraSlot
 import { WCL_SLOTS, hitChance } from './collect.ts';
 import { normalizeCombatantInfo } from '../wcl/forever.ts';
 import { LONG_BUFFS, assumedClassBuffs, buffEventsIn, longBuffPct, longBuffUptimes, raidLogEvents } from './longBuffs.ts';
+import { missingElixirs } from './elixirs.ts';
 import { assumedEventBuffs, bringsBuff } from './eventBuffs.ts';
 import { battleShoutOn } from './battleShout.ts';
 import type { AuraUptime } from '../../shared/types.ts';
@@ -65,8 +66,9 @@ export function iconByTalents(icon: string, info?: Info) {
 }
 
 /**
- * Flask/elixirs, food, weapon oil and scrolls at the pull. Missing when the player was out of range. `flask` is the
- * pull's flask from flasksAtPulls, for when the combatant info lists none: it doesn't list WoW Forever's new flasks.
+ * Flask, elixirs, food, weapon oil and scrolls at the pull. `playerIcon` has the spec played on the kill, if known.
+ * Undefined when the player was out of range. `flask` is the pull's flask from flasksAtPulls, for when the combatant
+ * info lists none: it doesn't list WoW Forever's new flasks.
  */
 export function consumesAt(info: Info | undefined, playerIcon: string, flask?: Flask): Consumes | undefined {
   if (!info) return undefined;
@@ -84,8 +86,8 @@ export function consumesAt(info: Info | undefined, playerIcon: string, flask?: F
   if (flask?.how === 'guess') for (const c of found) if (c.category === 'Flask') c.name = flask.name;
   const has = (...categories: string[]) => found.some((c) => categories.includes(c.category));
   return {
-    // WoW Forever: a flask and elixirs stack. Elixirs without a flask are half of it.
-    flask: has('Flask') ? 'full' : has('Elixir') ? 'half' : 'none',
+    flask: has('Flask'),
+    noElixirs: missingElixirs(playerIcon, found.flatMap((c) => (c.category === 'Elixir' && c.simId ? [c.simId] : []))),
     food: has('Food'),
     weapon: OIL_USERS.test(playerIcon) ? has('Weapon (MH)') : undefined,
     used: found.flatMap((c) => {
@@ -145,18 +147,24 @@ export function raidDeaths(events: WclEvent[], f: WclFight, players: WclActor[])
  * returns no events between fights), but its buff is in the player's combatant info at the pull, so `info` adds it
  * as pre-pull, unless the log has its cast in the first seconds (the same drink).
  */
-export function potionsUsed(events: WclEvent[], source: number, info?: Info, pullStart?: number) {
+export function potionsUsed(events: WclEvent[], source: number, info?: Info, pullStart?: number): PotionUse[] {
   const casts = events.filter((e) => e.type === 'cast' && e.sourceID === source && e.ability && (POTIONS.includes(e.ability.guid) || RUNES.includes(e.ability.guid)));
   const prepull = (info?.auras ?? [])
     .filter((a) => POTION_INFO[a.ability] && !casts.some((e) => e.ability!.guid === a.ability && e.timestamp <= (pullStart ?? 0) + 3000))
-    .map((a) => ({ name: `${potionName(a.ability, a.name ?? '')} (pre-pull)`, icon: potionIcon(a.ability, a.icon) }));
-  return [...prepull, ...casts.map((e) => ({ name: potionName(e.ability!.guid, e.ability!.name), icon: potionIcon(e.ability!.guid, e.ability!.abilityIcon) }))];
+    .map((a) => potionUse(a.ability, `${potionName(a.ability, a.name ?? '')} (pre-pull)`, a.icon));
+  return [...prepull, ...casts.map((e) => potionUse(e.ability!.guid, potionName(e.ability!.guid, e.ability!.name), e.ability!.abilityIcon))];
 }
-// The log's icon, else the item's: some potions come with the placeholder "temp".
-function potionIcon(id: number, icon?: string) {
-  const own = icon?.replace(/\.jpg$/, '');
-  const simId = POTION_INFO[id]?.simId;
-  return own && own !== 'temp' ? own : ((simId ? consumableById(simId)?.i : undefined) ?? own);
+// With the item's own icon: the log has the same one for both runes, and an ability's or "temp" for some potions.
+function potionUse(id: number, name: string, logIcon?: string): PotionUse {
+  const item = consumableBySpell(id);
+  const classes = item?.pc ?? [];
+  return {
+    name,
+    icon: item?.i ?? logIcon?.replace(/\.jpg$/, ''),
+    item: item?.id,
+    // A Mighty Rage Potion is both a resource and an offensive potion: it's drunk for the damage.
+    kind: RUNES.includes(id) ? 'rune' : classes.includes(PotionClass.Offensive) ? 'power' : classes.includes(PotionClass.Resource) ? 'mana' : 'defence',
+  };
 }
 // Potion casts are named after their effect ("Haste", "Restore Mana").
 const potionName = (id: number, name: string) => POTION_INFO[id]?.name ?? name;
@@ -389,7 +397,9 @@ export function gearIssues(icon: string, info: Info): GearIssue[] {
     const g = info.gear?.[Number(index)];
     if (!g?.id) continue;
     const data = itemInfo(g.id);
-    const item = { id: g.id, name: data?.n ?? `Item ${g.id}`, icon: data?.i ?? 'inv_misc_questionmark', quality: data?.q ?? g.quality ?? 0 };
+    // The sim's list has a question mark for some new items; the log has their icon.
+    const known = data?.i && data.i !== 'inv_misc_questionmark' ? data.i : undefined;
+    const item = { id: g.id, name: data?.n ?? `Item ${g.id}`, icon: known ?? g.icon?.replace(/\.jpg$/, '') ?? 'inv_misc_questionmark', quality: data?.q ?? g.quality ?? 0 };
     const wanted = enchantable(slot, g.id) || (slot === 'Ranged' && icon.startsWith('Hunter'));
     if (wanted && !g.permanentEnchant) issues.push({ kind: 'enchant', slot, item, text: `${slot}: no enchant` });
   }

@@ -1,0 +1,62 @@
+// Which elixirs each spec should have at the pull (server/analysis/elixirs.ts), and what consumesAt makes of a pull.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { missingElixirs } from '../server/analysis/elixirs.ts';
+import { consumesAt, potionsUsed } from '../server/analysis/raidAudit.ts';
+
+const MONGOOSE = 13452;
+const OWL = 250337;
+const GRIZZLY = 250351;
+const STRENGTH = 9206;
+const AGILITY = 9187;
+const FIREWATER = 12820;
+const ARCANE = 13454;
+const SHADOW = 9264;
+const FIRE = 6373;
+const NATURE = 250343;
+const FROST = 17708;
+const PHALANX = 250329;
+const CRIT = 'crit elixir (Mongoose, Owl or similar)';
+
+test('a full set per spec leaves nothing missing', () => {
+  const full: [string, number[]][] = [
+    ['Warrior-Fury', [MONGOOSE, STRENGTH, FIREWATER]],
+    ['Rogue-Combat', [GRIZZLY, AGILITY, FIREWATER]],
+    ['Warrior-Protection', [MONGOOSE, STRENGTH, FIREWATER, PHALANX]],
+    ['Paladin-Retribution', [MONGOOSE, STRENGTH, FIREWATER, ARCANE]],
+    ['Shaman-Enhancement', [GRIZZLY, AGILITY, FIREWATER, ARCANE, NATURE]],
+    ['Hunter-Marksmanship', [MONGOOSE, AGILITY]],
+    ['Mage-Fire', [OWL, ARCANE]],
+    ['Mage-Frost', [OWL, ARCANE, FROST]],
+    ['Priest-Shadow', [OWL, ARCANE, SHADOW]],
+    ['Warlock-Destruction', [OWL, ARCANE, FIRE]],
+    ['Priest-Holy', [MONGOOSE]],
+  ];
+  for (const [icon, had] of full) assert.deepEqual(missingElixirs(icon, had), [], icon);
+});
+
+test('names what is missing, and asks a class without its spec only for what all need', () => {
+  assert.deepEqual(missingElixirs('Druid-Guardian', [STRENGTH]), [CRIT, 'Winterfall Firewater', 'health elixir (Phalanx or Fortitude)']);
+  assert.deepEqual(missingElixirs('Priest-Shadow', [MONGOOSE, FIRE]), ['Greater Arcane Elixir', 'Elixir of Shadow Power']);
+  assert.deepEqual(missingElixirs('Druid', []), [CRIT]);
+  assert.deepEqual(missingElixirs('Rogue', [MONGOOSE]), ['Strength or Agility elixir', 'Winterfall Firewater']);
+});
+
+test('elixirs do not stand in for a flask, nor a flask for elixirs', () => {
+  const at = (...auras: number[]) => consumesAt({ sourceID: 1, gear: [], auras: auras.map((ability) => ({ ability, name: '' })) } as never, 'Rogue-Combat')!;
+  const elixirs = at(17538, 11405, 17038);
+  assert.deepEqual([elixirs.flask, elixirs.noElixirs], [false, []]);
+  const flask = at(17626);
+  assert.deepEqual([flask.flask, flask.noElixirs.length], [true, 3]);
+});
+
+test('potions by what they are for', () => {
+  const kind = (guid: number) => potionsUsed([{ timestamp: 0, type: 'cast', sourceID: 1, ability: { guid, name: '' } }], 1)[0].kind;
+  // Mighty Rage, Major Frenzy, Major Mana, Dark Rune, Major Healing, Greater Stoneshield.
+  const rune = (guid: number) => potionsUsed([{ timestamp: 0, type: 'cast', sourceID: 1, ability: { guid, name: '', abilityIcon: 'inv_misc_rune_04.jpg' } }], 1)[0];
+  // The log has one icon for both runes; their items' differ.
+  assert.notEqual(rune(27869).icon, rune(16666).icon);
+  assert.deepEqual([rune(27869).item, rune(16666).item], [20520, 12662]);
+  assert.deepEqual([17528, 1251940, 17531, 27869, 17534, 17540].map(kind), ['power', 'power', 'mana', 'rune', 'defence', 'defence']);
+});

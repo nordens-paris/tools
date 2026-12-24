@@ -1,9 +1,9 @@
 // The officers' raid recap: the few things worth saying after a raid, from the whole-raid page's data. The Recap tab
 // and its Discord text come from the same Recap, so they always say the same.
 //
-// Raid-wide gaps lead. Players are named only for plain facts (who died first, who lacked what), in alphabetical
-// order and with no totals per player, and a gap many share is a number instead of a list of names.
-import type { GuildFight, GuildSummary, RaidUptimeRow } from '../../shared/types.ts';
+// Raid-wide gaps lead. Players are named only for plain facts (who died first, who lacked what, potions drunk), and a
+// gap many share is a number instead of a list of names.
+import type { GearIssue, GuildFight, GuildSummary, PotionUse, RaidUptimeRow } from '../../shared/types.ts';
 import { bossName, fmt, fmtTime, wclReportUrl } from './format.ts';
 
 export type Boss = GuildSummary['bosses'][number];
@@ -26,8 +26,8 @@ export interface RecapKill {
   name: string;
   /** Everyone who died on the kill, by their first death. */
   died: { player: Player; atSec: number }[];
-  /** Who died first; more than one when they died in the same moment. */
-  first: Player[];
+  /** The same by moment: players who died within a second of each other are together. */
+  moments: { atSec: number; players: Player[] }[];
 }
 
 /** A raid buff or debuff that was low on at least one kill. */
@@ -41,10 +41,19 @@ export interface RecapGap {
 /** Something some players lacked. */
 export interface RecapShortage {
   label: string;
-  who: { player: Player; note: string }[];
-  /** `who` are more than are named in the text. */
-  many: boolean;
+  /** `item`: what isn't enchanted. */
+  who: { player: Player; note: string; item?: GearIssue['item'] }[];
   text: string;
+}
+
+/** What a player drank over their boss kills. */
+export interface RecapPotions {
+  player: Player;
+  kills: number;
+  /** Kills with at least one potion or rune. */
+  used: number;
+  /** What they drank, by kind, the most used first. A potion drunk just before the pull counts with the rest. */
+  drunk: Record<PotionUse['kind'], (PotionUse & { count: number })[]>;
 }
 
 export interface Recap {
@@ -54,11 +63,19 @@ export interface Recap {
   preparedPct?: number;
   /** DPS players' kills with a potion or rune, %. */
   potionPct?: number;
+  /** DPS players' potions and runes per kill. */
+  potionsPerKill?: number;
+  /** Everyone, DPS players first, those with a potion on the most of their kills at the top. */
+  potions: RecapPotions[];
   /** Undefined when the raid can bring none. */
   debuffs?: RecapGap[];
   buffs: RecapGap[];
   /** Undefined when the log shows nobody's consumes. */
   prep?: RecapShortage[];
+  /** Per elixir, who should have had it at the pull but didn't, the most first. */
+  elixirs: RecapShortage[];
+  /** The same in one line, for the Discord text. */
+  elixirsText: RecapShortage[];
   enchants: RecapShortage[];
   /** Players with an enchant missing. */
   unenchanted: number;
@@ -70,7 +87,7 @@ const MAX_DEBUFFS = 3;
 const MAX_BUFFS = 2;
 /** This far under target is a gap, as in "Debuff gaps" on the overview. */
 export const LOW_BY = 25;
-/** Deaths this close to the first are the same moment (one hit on several players). */
+/** Deaths this close are the same moment (one hit on several players). */
 const SAME_MOMENT_SEC = 1;
 /** Discord's limit for one message. */
 export const DISCORD_MAX = 2000;
@@ -83,9 +100,32 @@ function listed(xs: string[]) {
 const byName = (a: Player, b: Player) => a.name.localeCompare(b.name);
 
 /** Missing pre-pull consumes on one kill, as short labels. */
-export function missingConsumes(c: GuildFight | undefined): string[] {
+export function missingConsumes(c: Pick<GuildFight, 'consumes'> | undefined): string[] {
+  return c?.consumes ? [...missingBasics(c), ...c.consumes.noElixirs] : [];
+}
+
+/** The same without the elixirs. */
+export function missingBasics(c: Pick<GuildFight, 'consumes'> | undefined): string[] {
   if (!c?.consumes) return [];
-  return [c.consumes.flask === 'none' && 'flask or elixir', !c.consumes.food && 'food', c.consumes.weapon === false && 'weapon oil'].filter(Boolean) as string[];
+  return [!c.consumes.flask && 'flask', !c.consumes.food && 'food', c.consumes.weapon === false && 'weapon oil'].filter(Boolean) as string[];
+}
+
+function potionsOf(guild: GuildSummary): RecapPotions[] {
+  return guild.players
+    .map((player) => {
+      const kills = Object.values(player.fights);
+      const drunk: RecapPotions['drunk'] = { power: [], mana: [], rune: [], defence: [] };
+      for (const p of kills.flatMap((f) => f.potions)) {
+        const name = p.name.replace(' (pre-pull)', '');
+        const same = drunk[p.kind].find((x) => x.name === name);
+        if (same) same.count++;
+        else drunk[p.kind].push({ ...p, name, count: 1 });
+      }
+      for (const list of Object.values(drunk)) list.sort((a, b) => b.count - a.count);
+      return { player, kills: kills.length, used: kills.filter((f) => f.potions.length).length, drunk };
+    })
+    .filter((r) => r.kills)
+    .sort((a, b) => Number(b.player.dps) - Number(a.player.dps) || b.used / b.kills - a.used / a.kills || byName(a.player, b.player));
 }
 
 function killOf(guild: GuildSummary, boss: Boss): RecapKill {
@@ -93,13 +133,24 @@ function killOf(guild: GuildSummary, boss: Boss): RecapKill {
     const player = guild.players.find((p) => p.source === d.source);
     return player ? [{ player, atSec: d.atSec }] : [];
   });
-  const first = died.filter((d) => d.atSec - died[0].atSec <= SAME_MOMENT_SEC).map((d) => d.player).sort(byName);
-  return { boss, name: bossName(boss.name), died, first };
+  return { boss, name: bossName(boss.name), died, moments: together(died, SAME_MOMENT_SEC).map((ds) => ({ atSec: ds[0].atSec, players: ds.map((d) => d.player).sort(byName) })) };
 }
 
-function killText({ boss, died, first }: RecapKill): string {
+/** Deaths in order, split where one is more than `sec` after the first of its group. */
+export function together(died: RecapKill['died'], sec: number): RecapKill['died'][] {
+  const groups: RecapKill['died'][] = [];
+  for (const d of died) {
+    const last = groups.at(-1);
+    if (last && d.atSec - last[0].atSec <= sec) last.push(d);
+    else groups.push([d]);
+  }
+  return groups;
+}
+
+function killText({ boss, died, moments }: RecapKill): string {
   const time = fmtTime(boss.durationSec);
   if (!died.length) return `${time}, no deaths`;
+  const first = moments[0].players;
   const who = `${first.length > MAX_NAMES ? `${first.length} players` : listed(first.map((p) => p.name))} at ${fmtTime(died[0].atSec)}`;
   return `${time}, ${died.length} died${died.length === first.length ? ':' : ', first'} ${who}`;
 }
@@ -172,8 +223,7 @@ function casterText(guild: GuildSummary, row: RaidUptimeRow): string {
 
 function shortage(guild: GuildSummary, label: string, who: RecapShortage['who'], over = ''): RecapShortage[] {
   if (!who.length) return [];
-  const many = who.length > MAX_NAMES;
-  return [{ label, who, many, text: many ? `${who.length} of ${guild.players.length} players${over}` : who.map((w) => w.player.name + (w.note && ` (${w.note})`)).join(', ') }];
+  return [{ label, who, text: who.length > MAX_NAMES ? `${who.length} of ${guild.players.length} players${over}` : who.map((w) => w.player.name + (w.note && ` (${w.note})`)).join(', ') }];
 }
 
 /** Who lacked a consume at the pull, over the kills where the log shows what they had. */
@@ -188,11 +238,12 @@ function missingAtPull(guild: GuildSummary, label: string, lacks: (c: Consumes) 
   return shortage(guild, label, who, guild.bosses.length > 1 ? ' on at least one kill' : '');
 }
 
-const missingSlots = (p: Player) => [...new Set(p.gearIssues.flatMap((i) => (i.kind === 'enchant' && i.slot && !IGNORED_ENCHANTS.includes(i.slot) ? [i.slot] : [])))];
+/** The slots without an enchant, each with its item. */
+const missingSlots = (p: Player) => new Map(p.gearIssues.flatMap((i) => (i.kind === 'enchant' && i.slot && !IGNORED_ENCHANTS.includes(i.slot) ? [[i.slot, i.item] as const] : [])));
 
 function missingEnchants(guild: GuildSummary): RecapShortage[] {
   const slots = new Map<string, RecapShortage['who']>();
-  for (const player of [...guild.players].sort(byName)) for (const slot of missingSlots(player)) slots.set(slot, [...(slots.get(slot) ?? []), { player, note: '' }]);
+  for (const player of [...guild.players].sort(byName)) for (const [slot, item] of missingSlots(player)) slots.set(slot, [...(slots.get(slot) ?? []), { player, note: '', item }]);
   return [...slots].sort((a, b) => b[1].length - a[1].length).flatMap(([slot, who]) => shortage(guild, slot, who));
 }
 
@@ -208,18 +259,25 @@ export function buildRecap(guild: GuildSummary): Recap | undefined {
     deathless: kills.filter((k) => !k.died.length).length,
     preparedPct: pct(pulls.filter((f) => !missingConsumes(f).length).length, pulls.length),
     potionPct: pct(dpsKills.filter((f) => f.potions.length).length, dpsKills.length),
+    potionsPerKill: dpsKills.length ? dpsKills.reduce((n, f) => n + f.potions.length, 0) / dpsKills.length : undefined,
+    potions: potionsOf(guild),
     debuffs: guild.debuffs.length ? gapsOf(guild, guild.debuffs, MAX_DEBUFFS, true) : undefined,
     // Assumed buffs weren't measured, so they can't have a gap.
     buffs: gapsOf(guild, (guild.raidBuffs ?? []).filter((b) => !b.assumed), MAX_BUFFS, false),
     prep: pulls.length
       ? [
-          ...missingAtPull(guild, 'No flask or elixirs', (c) => c.flask === 'none'),
+          ...missingAtPull(guild, 'No flask', (c) => !c.flask),
           ...missingAtPull(guild, 'No food', (c) => !c.food),
           ...missingAtPull(guild, 'No weapon oil', (c) => c.weapon === false),
         ]
       : undefined,
+    elixirs: [...new Set(pulls.flatMap((f) => f.consumes!.noElixirs))]
+      .flatMap((name) => missingAtPull(guild, `No ${name}`, (c) => c.noElixirs.includes(name)))
+      .sort((a, b) => b.who.length - a.who.length),
+    // One line in the text, however many kinds are missing.
+    elixirsText: missingAtPull(guild, 'Not all elixirs', (c) => c.noElixirs.length > 0),
     enchants: missingEnchants(guild),
-    unenchanted: guild.players.filter((p) => missingSlots(p).length).length,
+    unenchanted: guild.players.filter((p) => missingSlots(p).size).length,
   };
 }
 
@@ -229,9 +287,20 @@ const plain = (s: string) => s.replace(/[\\*_~`|]/g, '\\$&').replace(/@/g, '@\u2
 /** What the page and the text say for a part of the recap with nothing to fix. */
 export const ALL_GOOD = {
   debuffs: 'None, the raid kept its debuffs up.',
-  prep: 'Everyone had a flask or elixirs, food, and oil if they use it.',
+  prep: 'Everyone had a flask, the elixirs for their spec, food, and oil if they use it.',
   enchants: 'None, shoulders aside.',
 };
+
+/** Potions in the Discord text: how much the DPS players drank, and who had none on most of their kills. */
+function potionLines(recap: Recap): { label: string; text: string }[] {
+  if (recap.potionPct === undefined) return [];
+  const few = recap.potions.filter((r) => r.player.dps && r.used < r.kills / 2).sort((a, b) => byName(a.player, b.player));
+  const names = few.length > MAX_NAMES ? `${few.length} DPS players` : few.map((r) => `${r.player.name} (${r.used} of ${r.kills})`).join(', ');
+  return [
+    { label: 'DPS players', text: `one on ${fmt(recap.potionPct)}% of kills, ${fmt(recap.potionsPerKill!, 1)} per kill` },
+    ...(few.length ? [{ label: 'Under half of their kills', text: names }] : []),
+  ];
+}
 
 /** The recap as a Discord message. */
 export function recapText(guild: GuildSummary): string {
@@ -247,14 +316,14 @@ export function recapText(guild: GuildSummary): string {
   const summary = [
     count > 1 && `${recap.deathless} of ${count} kills without a death`,
     recap.preparedPct !== undefined && `${fmt(recap.preparedPct)}% fully prepared`,
-    recap.potionPct !== undefined && `DPS potion on ${fmt(recap.potionPct)}% of kills`,
   ].filter(Boolean);
   return [
     [head, summary.join(' · ')].filter(Boolean).join('\n'),
     section('Boss kills', recap.kills.map((k) => ({ label: k.name, text: killText(k) }))),
     recap.debuffs && section('Biggest raid debuff gaps', gaps(recap.debuffs), ALL_GOOD.debuffs),
     recap.buffs.length > 0 && section('Raid buff gaps', gaps(recap.buffs)),
-    recap.prep && section('Flasks, food and weapon oil', recap.prep, ALL_GOOD.prep),
+    recap.prep && section('Consumables at the pull', [...recap.prep, ...recap.elixirsText], ALL_GOOD.prep),
+    recap.potionPct !== undefined && section('Potions and runes', potionLines(recap)),
     section('Missing enchants', recap.enchants, ALL_GOOD.enchants),
   ]
     .filter(Boolean)

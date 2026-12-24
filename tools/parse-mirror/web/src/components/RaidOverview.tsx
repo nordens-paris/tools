@@ -3,6 +3,7 @@ import { median } from '../../../server/analysis/stats.ts';
 import { specIcon } from '../brand.ts';
 import { downloadCsv } from '../csv.ts';
 import { fmt, fmtDate, fmtSigned, fmtTime, itemIcon, wclReportUrl, wclUrl } from '../format.ts';
+import { missingBasics, missingConsumes } from '../recap.ts';
 import { Hint } from './Hint.tsx';
 import { BossArrow, BossCell, BossRow, GearChips, PlayerName, classIcon, upClass } from './RaidChecks.tsx';
 import { HealerBossTable, HealerKeyNote, HealerRaidKpis } from './healer/HealerRaid.tsx';
@@ -19,12 +20,10 @@ export function pctClass(p: number) {
   return 'pct-grey';
 }
 
-/** What was missing at the pull on one kill (flask/elixirs, food, oil), or only half there. */
+/** What was missing on one kill (flask, food, oil, elixirs, potion). `half`: only elixirs. */
 function consumeState(b: RaidBoss, dps: boolean): { missing: string[]; half: boolean } {
-  const c = b.consumes;
-  const missing = c ? ([c.flask === 'none' && 'flask or elixir', !c.food && 'food', c.weapon === false && 'weapon oil'].filter(Boolean) as string[]) : [];
-  if (dps && !b.potions.length) missing.push('potion');
-  return { missing, half: c?.flask === 'half' };
+  const potion = dps && !b.potions.length ? ['potion'] : [];
+  return { missing: [...missingConsumes(b), ...potion], half: !missingBasics(b).length && !potion.length };
 }
 
 // Titles dropped in the narrow tables ("High Warlord Naj'entus" -> "Naj'entus").
@@ -143,7 +142,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
           <div className="kpi">
             <span className="eyebrow">
               Prepared
-              <Hint text="Kills with a flask or elixirs (elixirs without a flask show yellow in the table), food and, for casters and healers, a weapon oil at the pull. Potions count from just before the pull to the kill." />
+              <Hint text="Kills with a flask, the elixirs for the spec, food and, for casters and healers, a weapon oil at the pull. Potions count from just before the pull to the kill." />
             </span>
             <span className="kpi-value">
               {prepared}
@@ -244,12 +243,11 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
                           {delta !== undefined && Math.round(delta) !== 0 && <span className={`trend ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? '▲' : '▼'}{fmt(Math.abs(delta))}</span>}
                         </td>
                         <td
-                          className={`cons-cell ${state.missing.length ? 'cell-bad' : state.half ? 'cell-half' : ''}`}
+                          className={`cons-cell ${state.missing.length ? (state.half ? 'cell-half' : 'cell-bad') : ''}`}
                           title={[
                             b.consumes ? `At the pull: ${b.consumes.used.map((u) => u.name).join(', ') || 'nothing'}` : 'Out of range at the pull',
                             `Potions: ${b.potions.map((p) => p.name).join(', ') || 'none'}`,
                             state.missing.length ? `Missing: ${state.missing.join(', ')}` : '',
-                            state.half ? 'Elixirs, no flask' : '',
                           ]
                             .filter(Boolean)
                             .join('\n')}

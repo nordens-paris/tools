@@ -200,29 +200,31 @@ section.panel { background: var(--surface); border: 1px solid var(--line); borde
 :root:not([data-theme='light']) .recap .cls-Shaman { color: #3f97f6; }
 :root:not([data-theme='light']) .recap .cls-Warlock { color: #9a88e6; }
 .recap-kills, .recap-short { list-style: none; margin: 0; padding: 0; font-size: 13px; }
-.recap-kills li { display: grid; grid-template-columns: 180px 40px minmax(120px, 1fr) 90px minmax(0, 290px); gap: 4px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.recap-kills li { display: grid; grid-template-columns: 170px 40px minmax(120px, 1fr) 96px minmax(0, 1.35fr); gap: 4px 14px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
 .recap-boss { color: var(--fg); }
 .recap-time { text-align: right; }
 .recap-track { display: block; }
 .recap-bar { position: relative; display: block; height: 8px; border-radius: 4px; background: var(--range); }
-.recap-bar i { position: absolute; top: -6px; width: 10px; height: 20px; margin-left: -5px; }
-.recap-bar i::before, .recap-key { content: ''; background: var(--bad); border-radius: 2px; box-shadow: 0 0 0 1px var(--surface); }
-.recap-bar i::before { position: absolute; left: 3px; top: 4px; width: 3px; height: 12px; }
-.recap-bar i.first::before { top: 0; height: 20px; }
-.recap-key { display: inline-block; width: 3px; height: 12px; margin: 0 2px; vertical-align: -2px; }
+.recap-mark { display: inline-block; box-sizing: border-box; width: 10px; height: 10px; border-radius: 99px; background: var(--bad); box-shadow: 0 0 0 2px var(--surface); }
+.recap-mark.many { width: 18px; height: 18px; color: var(--surface); font: 700 11px/18px var(--sans); text-align: center; }
+.recap-bar .recap-mark { position: absolute; top: 50%; transform: translate(-50%, -50%); }
+.recap-mark.key { margin: 0 3px; vertical-align: -1px; }
+.recap-mark.key.many { width: 16px; height: 16px; line-height: 16px; vertical-align: -3px; }
 .recap-died { justify-self: start; }
-.recap-first { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; }
+.recap-deaths { display: flex; flex-wrap: wrap; gap: 4px 18px; min-width: 0; }
+.recap-moment { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
 .recap-gaps td:first-child { white-space: normal; min-width: 230px; }
 .recap-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
 .recap-short li { padding: 9px 0; border-top: 1px solid var(--line); }
-.recap-short-head { display: grid; grid-template-columns: 140px minmax(40px, 1fr) auto; gap: 12px; align-items: center; }
-.recap-short summary { cursor: pointer; }
-.recap-short summary::-webkit-details-marker { display: none; }
-.recap-short summary > .strong::after { content: ' ▸'; color: var(--muted); }
-.recap-short details[open] summary > .strong::after { content: ' ▾'; }
+.recap-short-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .recap-share { height: 6px; border-radius: 99px; background: var(--track); overflow: hidden; }
-.recap-share > span { display: block; height: 100%; border-radius: 99px; background: var(--warn); }
-.recap-names { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+.recap-share > span { display: block; height: 100%; border-radius: 99px; background: var(--ok); }
+.recap-potions-share { display: grid; grid-template-columns: minmax(40px, 1fr) 62px; gap: 10px; align-items: center; }
+.recap-potions-share .small { text-align: right; }
+.recap-item { display: inline-flex; }
+.recap-drunk { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; }
+.recap-drunk > span { display: inline-flex; align-items: center; gap: 4px; }
+.recap-names { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 6px; }
 .recap-good { margin: 0; font-size: 13px; }
 .recap-message > summary { cursor: pointer; font-size: 13px; }
 .recap-text { margin: 12px 0 0; padding: 12px; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -230,7 +232,7 @@ section.panel { background: var(--surface); border: 1px solid var(--line); borde
   .recap-pair { grid-template-columns: 1fr; }
   .recap-kills li { grid-template-columns: minmax(0, 1fr) auto auto; }
   .recap-track { grid-row: 2; grid-column: 1 / -1; margin: 6px 0; }
-  .recap-first { grid-column: 1 / -1; }
+  .recap-deaths { grid-column: 1 / -1; }
 }
 
 .range-tag { display: block; font: 500 10px/1.2 var(--sans); color: var(--muted); }

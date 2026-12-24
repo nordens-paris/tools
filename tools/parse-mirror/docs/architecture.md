@@ -202,8 +202,9 @@ need to change.
      damage in WoW Forever and aren't listed. Leader of the Pack and Moonkin Aura are one raid buff row the same way.
    - *Gear:* enchants on the slots everyone can enchant, and hit for the supported specs with
      the talents from the log (WoW Forever has no sockets or gems).
-   - *Flask:* "full" (a flask), "half" (elixirs but no flask) or "none". Forever lets a flask and elixirs stack, so
-     the sim takes all of them. The new Natural flasks aren't in the combatant info: `flasksAtPulls` (`flasks.ts`)
+   - *Flask and elixirs:* Forever lets a flask and elixirs stack, one elixir per exclusive group, so the sim takes all of
+     them and the raid pages ask for both. `missingElixirs` (`elixirs.ts`) lists the groups each spec should have, by the
+     spec of the kill; elixirs raiders don't drink aren't in it. The new Natural flasks aren't in the combatant info: `flasksAtPulls` (`flasks.ts`)
      finds them from a flask event elsewhere in the log or from the Stamina (against what the player would have
      without one, `stamina.ts`, and against their other pulls), with a guess by spec of which one when the log never
      names it (see docs/forever.md).
