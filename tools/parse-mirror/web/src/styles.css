@@ -233,6 +233,10 @@ section.panel { background: var(--surface); border: 1px solid var(--line); borde
   .recap-first { grid-column: 1 / -1; }
 }
 
+.range-tag { display: block; font: 500 10px/1.2 var(--sans); color: var(--muted); }
+
+.caster-row td:first-child { padding-left: 32px; font-size: 12px; color: var(--muted); }
+
 /* Report header */
 .back { align-self: flex-start; }
 .report-head { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }

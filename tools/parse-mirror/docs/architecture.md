@@ -188,6 +188,10 @@ need to change.
      buffs (Arcane Intellect, Fortitude, Mark of the Wild, Divine Spirit, Shadow Protection, the blessings) are
      lost by the log after deaths, so `assumedClassBuffs` (`longBuffs.ts`) takes them as up all fight when a class
      that brings them is in the kill, one blessing per paladin in `blessingOrder`; such rows are `assumed`.
+   - *Battle Shout* (`battleShout.ts`) is cast by hand and only reaches players near the warrior. Every shout gives each player it
+     reaches an apply or refresh, the warrior included, so a living player without one was out of range (`outOfRange` on the
+     row); `onCaster` is the uptime on the warrior. A player without events on a kill had it all fight, unless they died without a removal, or others got it or ran out
+     of it while this player was last seen without it (it lasts 6 minutes).
    - *Potions and runes:* from the event request's casts, plus potions drunk before the pull: their buff is in the
      pull's combatant info, and `potionsUsed` counts it as "(pre-pull)" unless the cast is logged in the first 3 s.
    - *Debuffs:* uptime per kill from the debuff table, for the debuffs that raise the raid's damage plus Thunder

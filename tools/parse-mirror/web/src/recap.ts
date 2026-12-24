@@ -10,6 +10,17 @@ export type Boss = GuildSummary['bosses'][number];
 export type Player = GuildSummary['players'][number];
 type Consumes = NonNullable<GuildFight['consumes']>;
 
+/**
+ * What Battle Shouts that didn't reach everyone cost on a kill, in words; nothing under 10 points. `mostly`: they cost
+ * at least half of what was lost.
+ */
+export function rangeNote(row: RaidUptimeRow, fight: number): { text: string; mostly: boolean } | undefined {
+  const r = row.outOfRange?.[fight];
+  if (!r || r.pct < 10) return undefined;
+  const shouts = r.shouts.map((s) => `the shout at ${fmtTime(s.atSec)} reached ${s.reached} of ${s.of} melee and tanks`);
+  return { text: `${fmt(r.pct)} points lost to range: ${listed(shouts)}`, mostly: r.pct >= (100 - (row.uptime[fight] ?? 0)) / 2 };
+}
+
 export interface RecapKill {
   boss: Boss;
   name: string;
@@ -66,7 +77,9 @@ export const DISCORD_MAX = 2000;
 /** Enchant slots left out of the recap for now: nearly everyone lacks a shoulder enchant. The gear check still has it. */
 const IGNORED_ENCHANTS = ['Shoulder'];
 
-const listed = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+function listed(xs: string[]) {
+  return xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
+}
 const byName = (a: Player, b: Player) => a.name.localeCompare(b.name);
 
 /** Missing pre-pull consumes on one kill, as short labels. */
@@ -127,7 +140,7 @@ function gapsOf(guild: GuildSummary, rows: RaidUptimeRow[], max: number, debuffs
     .filter((g) => g.lost > 0)
     .sort((a, b) => b.lost - a.lost)
     .slice(0, max)
-    .map(({ row, cells }) => ({ row, cells, text: gapText(cells, debuffs ? 'uptime' : 'coverage') }));
+    .map(({ row, cells }) => ({ row, cells, text: gapText(cells, debuffs ? 'uptime' : 'coverage') + rangeText(row, cells) + casterText(guild, row) }));
 }
 
 function gapText(cells: RecapGap['cells'], measure: string): string {
@@ -139,6 +152,22 @@ function gapText(cells: RecapGap['cells'], measure: string): string {
   const every = low.length === counted;
   if (low.every((c) => !c.up)) return `not used on ${every ? 'any' : low.length} of ${counted} kills`;
   return `low on ${every ? 'all' : `${low.length} of`} ${counted} kills, lowest ${fmt(worst.up)}% ${measure} on ${where}`;
+}
+
+/** On which low kills it was mostly players out of range, not a missing shout. */
+function rangeText(row: RaidUptimeRow, cells: RecapGap['cells']): string {
+  const low = cells.filter((c) => c.low);
+  const range = low.filter((c) => rangeNote(row, c.boss.fight)?.mostly).map((c) => bossName(c.boss.name));
+  if (!range.length) return '';
+  return `, mostly players out of range${low.length === 1 ? '' : ` on ${range.length > MAX_NAMES ? `${range.length} of them` : listed(range)}`}`;
+}
+
+/** How much of the boss fights the warrior had their own shout, so a low number isn't taken for missing shouts. */
+function casterText(guild: GuildSummary, row: RaidUptimeRow): string {
+  const kills = guild.bosses.filter((b) => row.onCaster?.[b.fight] !== undefined);
+  const total = kills.reduce((s, b) => s + b.durationSec, 0);
+  if (!total) return '';
+  return ` (on the warrior: ${fmt(kills.reduce((s, b) => s + row.onCaster![b.fight] * b.durationSec, 0) / total)}%${guild.bosses.length > 1 ? ' over all kills' : ''})`;
 }
 
 function shortage(guild: GuildSummary, label: string, who: RecapShortage['who'], over = ''): RecapShortage[] {

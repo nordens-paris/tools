@@ -27,7 +27,7 @@ export function auraBands(events: WclEvent[], start: number, end: number): [numb
 }
 
 /** Overlapping bands as one, in order. */
-function merged(bands: [number, number][]) {
+export function merged(bands: [number, number][]) {
   const out: [number, number][] = [];
   for (const [from, to] of [...bands].sort((a, b) => a[0] - b[0])) {
     const last = out.at(-1);

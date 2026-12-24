@@ -14,7 +14,8 @@ import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength, tableUptime } from './auraSlot
 import { WCL_SLOTS, hitChance } from './collect.ts';
 import { normalizeCombatantInfo } from '../wcl/forever.ts';
 import { LONG_BUFFS, assumedClassBuffs, buffEventsIn, longBuffPct, longBuffUptimes, raidLogEvents } from './longBuffs.ts';
-import { assumedEventBuffs } from './eventBuffs.ts';
+import { assumedEventBuffs, bringsBuff } from './eventBuffs.ts';
+import { battleShoutOn } from './battleShout.ts';
 import type { AuraUptime } from '../../shared/types.ts';
 
 type Info = WclCombatantInfo & { sourceID: number };
@@ -205,6 +206,28 @@ function buffBands(log: WclEvent[], id: number, f: WclFight): Map<number, [numbe
   return new Map([...byPlayer].map(([player, events]) => [player, auraBands(events, f.start_time, f.end_time)]));
 }
 
+/** Battle Shout on one kill, over the melee DPS and tanks there. */
+export function shoutsFor(log: WclEvent[], f: WclFight, players: WclActor[]) {
+  const [shout] = RAID_BUFFS;
+  const brought = bringsBuff(shout.by, players.map((p) => p.icon)) || log.some((e) => e.ability && shout.ids.includes(e.ability.guid) && e.timestamp >= f.start_time && e.timestamp <= f.end_time);
+  return battleShoutOn(log, f, players.filter((p) => helps(shout, p.icon)), brought);
+}
+
+/**
+ * Battle Shout on one kill beyond its coverage: the uptime on the warrior (RaidUptimeRow.onCaster), and what shouts that
+ * didn't reach everyone cost (outOfRange; nothing under a point).
+ */
+export function shoutDetails(log: WclEvent[], f: WclFight, players: WclActor[]) {
+  const { up, outOfRange, missed } = shoutsFor(log, f, players);
+  const duration = f.end_time - f.start_time;
+  const warriors = players.filter((p) => p.icon.startsWith('Warrior')).map((p) => up.get(p.id) ?? 0);
+  const pct = up.size ? ([...outOfRange.values()].reduce((s, ms) => s + ms, 0) / (up.size * duration)) * 100 : 0;
+  return {
+    ...(warriors.length && duration > 0 ? { onCaster: (Math.max(...warriors) / duration) * 100 } : {}),
+    ...(pct >= 1 ? { outOfRange: { pct, shouts: missed } } : {}),
+  };
+}
+
 /**
  * Raid buff coverage on one kill: per buff, the share of the players it helps that had it, times the share of the
  * fight (100 = all of them, all fight). All of it from the raid log's events (fetchRaidLog); the long class buffs with
@@ -225,10 +248,15 @@ export function raidBuffCoverage(log: WclEvent[], f: WclFight, players: WclActor
       out[b.name] = Math.min(100, helped.reduce((s, p) => s + best(p.id), 0) / helped.length);
       continue;
     }
+    if (b.name === 'Battle Shout') {
+      const { up } = shoutsFor(log, f, players);
+      out[b.name] = Math.min(100, ([...up.values()].reduce((s, ms) => s + ms, 0) / (helped.length * duration)) * 100);
+      continue;
+    }
     // Ranks of one buff, and the buffs of one slot, don't stack: each player counts by the time any of them was up.
     const ranks = b.ids.map((id) => ({ id, bands: buffBands(buffEvents, id, f) })).filter((r) => r.bands.size);
     const seen = ranks.map((r) => r.id);
-    // Battle Shout and the crit auras log only their changes: a player with none of a brought one's events had it.
+    // The crit auras log only their changes: a player with none of a brought one's events had it.
     const total = helped.reduce((s, p) => {
       const own = ranks.filter((r) => r.bands.has(p.id));
       const assumed = assumedEventBuffs(icons, p.icon, own.map((r) => r.id), seen).some((a) => b.ids.includes(a.id));
@@ -240,7 +268,7 @@ export function raidBuffCoverage(log: WclEvent[], f: WclFight, players: WclActor
 }
 
 /** The raid's buff rows over its kills: only buffs someone in the raid can bring, or that were seen. */
-export function raidBuffRows(kills: WclFight[], coverage: Map<number, Record<string, number>>, actors: WclActor[]): RaidUptimeRow[] {
+export function raidBuffRows(kills: WclFight[], coverage: Map<number, Record<string, number>>, actors: WclActor[], shouts: Map<number, ReturnType<typeof shoutDetails>> = new Map()): RaidUptimeRow[] {
   const rows: RaidUptimeRow[] = [];
   for (const b of RAID_BUFFS) {
     const uptime: Record<number, number> = {};
@@ -252,16 +280,29 @@ export function raidBuffRows(kills: WclFight[], coverage: Map<number, Record<str
     if (!bringers.length && !Object.values(uptime).some((u) => u > 0)) continue;
     // Long class buffs are taken as up when someone brings them (the log loses them; see longBuffs.ts).
     const assumed = bringers.length > 0 && LONG_BUFFS.some((l) => l.name === b.name);
-    rows.push({ name: b.name, icon: b.icon, by: (bringers.length ? bringers : b.by).map((x) => x.replace('-', ' ')).join(' or '), uptime, target: RAID_BUFF_TARGET, ...(assumed ? { assumed } : {}) });
+    const perKill = b.name === 'Battle Shout' ? [...shouts] : [];
+    const onCaster = Object.fromEntries(perKill.flatMap(([id, s]) => (s.onCaster === undefined ? [] : [[id, s.onCaster]])));
+    const outOfRange = Object.fromEntries(perKill.flatMap(([id, s]) => (s.outOfRange ? [[id, s.outOfRange]] : [])));
+    rows.push({
+      name: b.name,
+      icon: b.icon,
+      by: (bringers.length ? bringers : b.by).map((x) => x.replace('-', ' ')).join(' or '),
+      uptime,
+      target: RAID_BUFF_TARGET,
+      ...(assumed ? { assumed } : {}),
+      ...(Object.keys(onCaster).length ? { onCaster } : {}),
+      ...(Object.keys(outOfRange).length ? { outOfRange } : {}),
+    });
   }
   return rows;
 }
 
 /**
  * One player's raid buffs on a kill, from their own buff table: the ones that raise their damage (healers get none),
- * and only those someone in the raid can bring or that they had.
+ * and only those someone in the raid can bring or that they had. `shoutPct`: their Battle Shout uptime from the raid log
+ * (shoutsFor), which knows more than their own table.
  */
-export function playerRaidBuffs(icon: string, table: WclTableAuras, actors: WclActor[], long: AuraUptime[] = []): RaidBoss['debuffs'] {
+export function playerRaidBuffs(icon: string, table: WclTableAuras, actors: WclActor[], long: AuraUptime[] = [], shoutPct?: number): RaidBoss['debuffs'] {
   if (NOT_DPS.has(icon)) return [];
   const out: RaidBoss['debuffs'] = [];
   for (const b of RAID_BUFFS) {
@@ -271,10 +312,11 @@ export function playerRaidBuffs(icon: string, table: WclTableAuras, actors: WclA
     // Long class buffs: the best of the table, the whole log's events and the assumed ones (see longBuffs.ts).
     const assumed = longBuffPct(assumedClassBuffs(actors.map((a) => a.icon), icon, PHYSICAL_OR_TANK.test(icon)), b.name) ?? 0;
     // Battle Shout and the crit auras: up all fight without any of their events, when someone brings them (eventBuffs.ts).
+    const known = b.name === 'Battle Shout' ? shoutPct : undefined;
     const eventAssumed = assumedEventBuffs(actors.map((a) => a.icon), icon, table.auras.map((a) => a.guid)).some((a) => b.ids.includes(a.id)) ? 100 : 0;
-    const uptime = Math.max(table.totalTime ? Math.min(100, (best / table.totalTime) * 100) : 0, longBuffPct(long, b.name) ?? 0, assumed, eventAssumed);
+    const uptime = known ?? Math.max(table.totalTime ? Math.min(100, (best / table.totalTime) * 100) : 0, longBuffPct(long, b.name) ?? 0, assumed, eventAssumed);
     if (!uptime && !canBring(b.by, actors).length) continue;
-    out.push({ name: b.name, icon: b.icon, uptime, target: RAID_BUFF_TARGET, ...(assumed || eventAssumed ? { assumed: true } : {}) });
+    out.push({ name: b.name, icon: b.icon, uptime, target: RAID_BUFF_TARGET, ...(known === undefined && (assumed || eventAssumed) ? { assumed: true } : {}) });
   }
   return out;
 }

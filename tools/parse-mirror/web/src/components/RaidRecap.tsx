@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { GuildSummary } from '../../../shared/types.ts';
 import { fmt, fmtTime, itemIcon, wclUrl } from '../format.ts';
-import { ALL_GOOD, DISCORD_MAX, LOW_BY, MAX_NAMES, buildRecap, recapText, type Player, type Recap, type RecapGap, type RecapShortage } from '../recap.ts';
+import { ALL_GOOD, DISCORD_MAX, LOW_BY, MAX_NAMES, buildRecap, rangeNote, recapText, type Player, type Recap, type RecapGap, type RecapShortage } from '../recap.ts';
 import { Hint } from './Hint.tsx';
-import { PlayerName, bossWord, upClass } from './RaidChecks.tsx';
+import { CasterRow, PlayerName, RangeTag, bossWord, rangeTitle, upClass } from './RaidChecks.tsx';
 
 type OnRaid = (source: number) => void;
 
@@ -180,26 +180,30 @@ function Gaps({ recap }: { recap: Recap }) {
   if (!recap.debuffs && !recap.buffs.length) return null;
   const debuffs = recap.debuffs ?? [];
   const row = (g: RecapGap) => (
-    <tr key={g.row.name}>
-      <td>
-        <span className="who strong">
-          <img className="ic" src={itemIcon(g.row.icon)} alt="" />
-          {g.row.name}
-        </span>
-        <div className="muted small">{g.text}</div>
-      </td>
-      {g.cells.map((c) =>
-        c.target === undefined ? (
-          <td key={c.boss.fight} className="num mono muted" title={`${c.boss.name}: doesn't count, nobody there was free to bring it`}>
-            –
-          </td>
-        ) : (
-          <td key={c.boss.fight} className={`num mono ${upClass(c.up, c.target)}`} title={`${g.row.name} on ${c.boss.name}: ${fmt(c.up)}%`}>
-            {fmt(c.up)}
-          </td>
-        ),
-      )}
-    </tr>
+    <Fragment key={g.row.name}>
+      <tr>
+        <td>
+          <span className="who strong">
+            <img className="ic" src={itemIcon(g.row.icon)} alt="" />
+            {g.row.name}
+          </span>
+          <div className="muted small">{g.text}</div>
+        </td>
+        {g.cells.map((c) =>
+          c.target === undefined ? (
+            <td key={c.boss.fight} className="num mono muted" title={`${c.boss.name}: doesn't count, nobody there was free to bring it`}>
+              –
+            </td>
+          ) : (
+            <td key={c.boss.fight} className={`num mono ${upClass(c.up, c.target)}`} title={`${g.row.name} on ${c.boss.name}: ${fmt(c.up)}%${rangeTitle(g.row, c.boss.fight)}`}>
+              {fmt(c.up)}
+              <RangeTag row={g.row} fight={c.boss.fight} />
+            </td>
+          ),
+        )}
+      </tr>
+      <CasterRow row={g.row} bosses={recap.kills.map((k) => k.boss)} />
+    </Fragment>
   );
   const table = (
     <div className="table-scroll">
@@ -236,7 +240,10 @@ function Gaps({ recap }: { recap: Recap }) {
               text={`Up to three debuffs on the boss and two raid buffs that were more than ${LOW_BY} points under target on a kill, the most lost first. A kill counts only when someone there could bring it. Debuffs are measured against the one that was up longest on the kill, as some bosses can't be attacked all the time; a paladin is expected to keep up one judgement and a warlock one curse. Buffs the log doesn't show are left out.`}
             />
           </h2>
-          <p className="sub">Uptime % per kill, red where it was low. These cost the whole raid, so they come before anyone's own.</p>
+          <p className="sub">
+            Uptime % per kill, red where it was low. These cost the whole raid, so they come before anyone's own.
+            {recap.buffs.some((g) => recap.kills.some((k) => rangeNote(g.row, k.boss.fight))) && ' “range”: a shout was cast, but players were too far away to get it. Hover it for which one.'}
+          </p>
         </div>
       </div>
       {recap.debuffs && !debuffs.length && <Good text={`Debuffs: ${ALL_GOOD.debuffs}`} />}

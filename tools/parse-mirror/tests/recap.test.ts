@@ -10,7 +10,7 @@ import { WclClient } from '../server/wcl/client.ts';
 import { SHIPPED_DIR } from '../server/wcl/shippedLogs.ts';
 import type { WclActor, WclEvent, WclFight } from '../server/wcl/types.ts';
 import { bossName, fmtTime } from '../web/src/format.ts';
-import { DISCORD_MAX, buildRecap, recapText } from '../web/src/recap.ts';
+import { DISCORD_MAX, buildRecap, rangeNote, recapText } from '../web/src/recap.ts';
 
 type Player = GuildSummary['players'][number];
 type Consumes = NonNullable<Player['fights'][number]['consumes']>;
@@ -122,6 +122,22 @@ test('raid buff gaps: only measured ones, and only when there are any', () => {
   assert.deepEqual(lines(shout(46), 'Raid buff gaps'), ['Battle Shout: 46% coverage on Gharalis']);
   assert.equal(lines(shout(46, true), 'Raid buff gaps'), undefined);
   assert.equal(lines(shout(80), 'Raid buff gaps'), undefined);
+});
+
+test('Battle Shout gaps say on which kills it was mostly range', () => {
+  const players = [player(1, 'Tank', 'Warrior-Protection', { 1: READY, 2: READY, 3: READY })];
+  const range = (pct: number) => ({ pct, shouts: [{ atSec: 20, reached: 1, of: 7 }] });
+  const row = { ...debuff('Battle Shout', 'Warrior', { 1: 46, 2: 50, 3: 95 }), outOfRange: { 1: range(45), 2: range(12) } };
+  const bosses = [boss(1, 'One'), boss(2, 'Two'), boss(3, 'Three')];
+  assert.deepEqual(lines(raid({ bosses, players, raidBuffs: [row] }), 'Raid buff gaps'), ['Battle Shout: low on 2 of 3 kills, lowest 46% coverage on One, mostly players out of range on One']);
+  assert.deepEqual(lines(raid({ players, raidBuffs: [row] }), 'Raid buff gaps'), ['Battle Shout: 46% coverage on Gharalis, mostly players out of range']);
+  // The warrior's own uptime, weighted by the length of the fights.
+  const long = [boss(1, 'One', [], 300), boss(2, 'Two', [], 100), boss(3, 'Three', [], 100)];
+  const kept = { ...row, outOfRange: undefined, onCaster: { 1: 100, 2: 50 } };
+  assert.deepEqual(lines(raid({ bosses: long, players, raidBuffs: [kept] }), 'Raid buff gaps'), ['Battle Shout: low on 2 of 3 kills, lowest 46% coverage on One (on the warrior: 88% over all kills)']);
+  assert.deepEqual(rangeNote(row, 1), { text: '45 points lost to range: the shout at 0:20 reached 1 of 7 melee and tanks', mostly: true });
+  assert.equal(rangeNote(row, 2)?.mostly, false);
+  assert.equal(rangeNote(row, 3), undefined);
 });
 
 test('debuff gaps: the three with the most lost, the worst kill named', () => {

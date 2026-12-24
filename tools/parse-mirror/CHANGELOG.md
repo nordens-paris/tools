@@ -9,6 +9,19 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.19 (24 December 2026) · Windows package
+
+Battle Shout: out of range, or not shouted?
+
+- **The raid pages tell a shout that missed players from one that never came.** A Battle Shout number marked "range" lost 10 points or
+  more to players who were too far from the warrior; hover it for the shout and how many it reached ("the shout at 0:20 reached
+  1 of 7 melee and tanks"). The recap and its Discord text say on which low kills it was mostly range.
+- **"On the warrior"** under Battle Shout is how much of each kill the warrior had their own shout: how well it was kept up, next to how
+  much of the raid it reached. The Discord text has it over all kills.
+- **Fixed: Battle Shout read too high on some kills.** A player without any of its events counted as having it all fight. They no
+  longer do when the rest of the log shows they didn't: they died without losing it, or others got it or ran out of it while
+  they were last seen without it.
+
 ## v0.9.18 (24 December 2026) · Windows package
 
 A raid recap for officers, ready to post on Discord.
