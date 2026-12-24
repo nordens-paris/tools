@@ -9,6 +9,25 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.20 (24 December 2026) · Windows package
+
+Flask and elixirs checked separately, an overview of potions, and a clearer recap.
+
+- **Elixirs no longer stand in for a flask.** They stack in WoW Forever, so everyone should have a flask at the pull and the elixirs
+  for the spec they played on that kill: a crit elixir (Mongoose, Owl or similar) for everyone, Strength or Agility, Winterfall
+  Firewater, Greater Arcane, Shadow, Nature or Frost Power for the specs they help, and a health elixir for tanks. "Fully prepared"
+  counts them too, so it reads lower than before.
+- **The recap lists each elixir and who lacked it.** Its Discord text has them in one line. On Overview and a player's own raid a
+  yellow mark means only an elixir was missing.
+- **New on the recap: Potions and runes.** For every player, on how many kills they had one, and which potions and runes they drank, how
+  many of each. The Discord text has the DPS players' numbers.
+- **Easier to read recap:** every death is written out with its time next to the fight, and marks that would overlap are one mark with
+  a number. Missing consumables and enchants show how many players and all their names, without a bar that grew as more was missing. A missing
+  enchant shows the item; hover it for its tooltip.
+- **Fixed:** some new items had a question mark for an icon in the gear check, and Dark and Demonic Runes had the same one.
+- **Fixed:** a healer or tank who changed spec during the raid counted as a DPS player. They now do only if they were one on at least
+  half of their kills.
+
 ## v0.9.19 (24 December 2026) · Windows package
 
 Battle Shout: out of range, or not shouted?

@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { GuildSummary } from '../../../shared/types.ts';
-import { fmt, fmtTime, itemIcon, wclUrl } from '../format.ts';
-import { ALL_GOOD, DISCORD_MAX, LOW_BY, MAX_NAMES, buildRecap, rangeNote, recapText, type Player, type Recap, type RecapGap, type RecapShortage } from '../recap.ts';
+import { QUALITY_CLASS, fmt, fmtTime, itemIcon, wclUrl, wowheadItem } from '../format.ts';
+import { ALL_GOOD, DISCORD_MAX, LOW_BY, MAX_NAMES, buildRecap, rangeNote, recapText, together, type Player, type Recap, type RecapGap, type RecapPotions, type RecapShortage } from '../recap.ts';
 import { Hint } from './Hint.tsx';
 import { CasterRow, PlayerName, RangeTag, bossWord, rangeTitle, upClass } from './RaidChecks.tsx';
 
@@ -51,24 +51,23 @@ export function RaidRecap({ guild, head, onRaid }: { guild: GuildSummary; head: 
       <Gaps recap={recap} />
       <div className="recap-pair">
         <Shortages
-          title="Flasks, food and weapon oil"
-          hint="What each player had at the pull of the boss kills. Elixirs without a flask count as having one. Weapon oil is checked for casters and healers only."
-          sub="What was missing at the pull."
-          list={recap.prep ?? []}
+          title="Consumables at the pull"
+          hint="What each player had at the pull of the boss kills. A flask and elixirs stack in WoW Forever, so everyone should have a flask and the elixirs for the spec they played on the kill: a crit elixir for all; Strength or Agility for melee, tanks and hunters; Winterfall Firewater for melee and tanks; Greater Arcane for casters, Enhancement, Retribution and Protection paladins; Shadow, Nature or Frost Power for the specs that use it; and a health elixir for tanks. Weapon oil is checked for casters and healers only."
+          sub="Who lacked a flask, the elixirs for their spec, food or weapon oil."
+          list={[...(recap.prep ?? []), ...recap.elixirs]}
           good={recap.prep ? ALL_GOOD.prep : "The log doesn't show what anyone had at the pull."}
-          total={guild.players.length}
           onRaid={onRaid}
         />
         <Shortages
           title="Missing enchants"
           hint="From each player's gear on their latest kill, by slot."
-          sub="By slot. Shoulders are left out; the gear check on Overview has them."
+          sub="Who lacks one, by slot, and on which item. Shoulders are left out; the gear check on Overview has them."
           list={recap.enchants}
           good={ALL_GOOD.enchants}
-          total={guild.players.length}
           onRaid={onRaid}
         />
       </div>
+      <Potions recap={recap} onRaid={onRaid} />
       <section className="panel">
         {copied === 'failed' && <p className="notes">The browser wouldn't copy it. Select the text below and copy it yourself.</p>}
         {text.length > DISCORD_MAX && (
@@ -106,7 +105,7 @@ function Numbers({ guild, recap }: { guild: GuildSummary; recap: Recap }) {
       <div className="kpi">
         <span className="eyebrow">
           Fully prepared
-          <Hint text="Share of the pulls where the player had a flask or elixirs and a food buff, plus a weapon oil for casters and healers." />
+          <Hint text="Share of the pulls where the player had a flask, the elixirs for their spec and a food buff, plus a weapon oil for casters and healers." />
         </span>
         <span className="kpi-value">
           {recap.preparedPct === undefined ? '–' : fmt(recap.preparedPct)}
@@ -126,19 +125,21 @@ function Numbers({ guild, recap }: { guild: GuildSummary; recap: Recap }) {
   );
 }
 
-/** Each kill as a bar as long as the fight, with a mark for everyone who died. */
+/** Marks closer than this share of the fight would overlap on the bar, so they become one with a number. */
+const MARK_GAP = 0.05;
+
+/** Each kill as a bar from pull to kill, with a mark where players died and their names next to it. */
 function Kills({ guild, recap, onRaid }: { guild: GuildSummary; recap: Recap; onRaid: OnRaid }) {
-  const longest = Math.max(...guild.bosses.map((b) => b.durationSec));
   return (
     <section className="panel">
       <div className="panel-head">
         <div>
           <h2>
             Boss kills
-            <Hint text="The bar is as long as the fight, and each mark is a player's first death on it; the taller mark is the raid's first. A hunter's Feign Death doesn't count. Players who died within a second of the first are listed together." />
+            <Hint text="The bar runs from the pull to the kill. Each player's first death on a kill counts, and a hunter's Feign Death doesn't. Players who died within a second of each other share a time." />
           </h2>
           <p className="sub">
-            How long each fight took, and when players died (<span className="recap-key" /> one death). Hover a mark for who it was.
+            How long each fight took, when players died (<span className="recap-mark key" /> one, <span className="recap-mark key many">3</span> several close together) and who, in order.
           </p>
         </div>
       </div>
@@ -150,24 +151,34 @@ function Kills({ guild, recap, onRaid }: { guild: GuildSummary; recap: Recap; on
             </a>
             <span className="mono recap-time">{fmtTime(k.boss.durationSec)}</span>
             <span className="recap-track">
-              <span className="recap-bar" style={{ width: `${(k.boss.durationSec / longest) * 100}%` }}>
-                {k.died.map((d, i) => (
-                  <i key={d.player.source} className={i === 0 ? 'first' : undefined} style={{ left: `${Math.min(100, (d.atSec / k.boss.durationSec) * 100)}%` }} title={`${d.player.name} died at ${fmtTime(d.atSec)}`} />
-                ))}
+              <span className="recap-bar">
+                {together(k.died, k.boss.durationSec * MARK_GAP).map((ds) => {
+                  const at = (ds[0].atSec + ds.at(-1)!.atSec) / 2;
+                  return (
+                    <i
+                      key={ds[0].player.source}
+                      className={`recap-mark ${ds.length > 1 ? 'many' : ''}`}
+                      style={{ left: `${Math.min(100, (at / k.boss.durationSec) * 100)}%` }}
+                      title={ds.map((d) => `${fmtTime(d.atSec)} ${d.player.name}`).join('\n')}
+                    >
+                      {ds.length > 1 && ds.length}
+                    </i>
+                  );
+                })}
               </span>
             </span>
-            {k.died.length ? (
-              <>
-                <span className="pill recap-died">{k.died.length} died</span>
-                <span className="recap-first">
-                  <span className="muted small">
-                    {k.died.length > k.first.length ? 'First' : 'At'} <span className="mono">{fmtTime(k.died[0].atSec)}</span>
+            {k.died.length ? <span className="pill bad recap-died">{k.died.length} died</span> : <span className="pill ok recap-died">✓ No deaths</span>}
+            {k.died.length > 0 && (
+              <span className="recap-deaths">
+                {k.moments.map((m) => (
+                  <span key={m.atSec} className="recap-moment">
+                    <span className="mono small muted">{fmtTime(m.atSec)}</span>
+                    {m.players.map((p) => (
+                      <Name key={p.source} player={p} onRaid={onRaid} />
+                    ))}
                   </span>
-                  {k.first.length > MAX_NAMES ? <span title={k.first.map((p) => p.name).join(', ')}>{k.first.length} players</span> : k.first.map((p) => <Name key={p.source} player={p} onRaid={onRaid} />)}
-                </span>
-              </>
-            ) : (
-              <span className="pill ok recap-died">✓ No deaths</span>
+                ))}
+              </span>
             )}
           </li>
         ))}
@@ -252,14 +263,14 @@ function Gaps({ recap }: { recap: Recap }) {
   );
 }
 
-function Shortages({ title, hint, sub, list, good, total, onRaid }: { title: string; hint: string; sub: string; list: RecapShortage[]; good: string; total: number; onRaid: OnRaid }) {
+function Shortages({ title, hint, sub, list, good, onRaid }: { title: string; hint: string; sub: string; list: RecapShortage[]; good: string; onRaid: OnRaid }) {
   return (
     <section className="panel">
       <div className="panel-head">
         <div>
           <h2>
             {title}
-            <Hint text={`${hint} More than ${MAX_NAMES} players are a number in the Discord text; open the row for their names.`} />
+            <Hint text={`${hint} More than ${MAX_NAMES} players are a number instead of names in the Discord text.`} />
           </h2>
           <p className="sub">{sub}</p>
         </div>
@@ -267,47 +278,124 @@ function Shortages({ title, hint, sub, list, good, total, onRaid }: { title: str
       {!list.length && <Good text={good} />}
       {list.length > 0 && (
         <ul className="recap-short">
-          {list.map((s) => {
-            const names = (
+          {list.map((s) => (
+            <li key={s.label}>
+              <div className="recap-short-head">
+                <span className="strong">{s.label}</span>
+                <span className="pill warn">
+                  {s.who.length} {s.who.length === 1 ? 'player' : 'players'}
+                </span>
+              </div>
               <span className="recap-names">
                 {s.who.map((w) => (
                   <span key={w.player.source} className="who">
                     <Name player={w.player} onRaid={onRaid} />
+                    {w.item && <ItemIcon id={w.item.id} name={w.item.name} icon={w.item.icon} quality={w.item.quality} />}
                     {w.note && <span className="muted small">{w.note}</span>}
                   </span>
                 ))}
               </span>
-            );
-            const label = (
-              <>
-                <span className="strong">{s.label}</span>
-                <span className="recap-share" aria-hidden>
-                  <span style={{ width: `${(s.who.length / total) * 100}%` }} />
-                </span>
-                <span className="mono small muted">
-                  {s.who.length} of {total}
-                </span>
-              </>
-            );
-            return (
-              <li key={s.label}>
-                {s.many ? (
-                  <details>
-                    <summary className="recap-short-head">{label}</summary>
-                    {names}
-                  </details>
-                ) : (
-                  <>
-                    <div className="recap-short-head">{label}</div>
-                    {names}
-                  </>
-                )}
-              </li>
-            );
-          })}
+            </li>
+          ))}
         </ul>
       )}
     </section>
+  );
+}
+
+const POTION_KINDS = [
+  { kind: 'power', label: 'Damage', title: 'Frenzy, Spellblasting, Mighty Rage and Mender\'s potions' },
+  { kind: 'mana', label: 'Mana', title: 'Mana potions' },
+  { kind: 'rune', label: 'Runes', title: 'Dark and Demonic Runes' },
+  { kind: 'defence', label: 'Defensive', title: 'Healing, protection and Stoneshield potions' },
+] as const;
+
+/** What everyone drank over the boss kills: DPS players, then healers and tanks. */
+function Potions({ recap, onRaid }: { recap: Recap; onRaid: OnRaid }) {
+  const groups = [
+    { name: 'DPS', rows: recap.potions.filter((r) => r.player.dps) },
+    { name: 'Healers and tanks', rows: recap.potions.filter((r) => !r.player.dps) },
+  ].filter((g) => g.rows.length);
+  const row = (r: RecapPotions) => (
+    <tr key={r.player.source}>
+      <td>
+        <Name player={r.player} onRaid={onRaid} />
+      </td>
+      <td>
+        <div className="recap-potions-share">
+          <span className="recap-share" aria-hidden>
+            <span style={{ width: `${(r.used / r.kills) * 100}%` }} />
+          </span>
+          <span className="mono small">
+            {r.used} of {r.kills}
+          </span>
+        </div>
+      </td>
+      {POTION_KINDS.map(({ kind }) => (
+        <td key={kind} className="num">
+          {r.drunk[kind].length ? (
+            <span className="recap-drunk">
+              {r.drunk[kind].map((p) => (
+                <span key={p.name} title={p.item ? undefined : `${p.count}× ${p.name}`}>
+                  <span className="mono">{p.count}</span>
+                  <ItemIcon id={p.item} name={p.name} icon={p.icon} />
+                </span>
+              ))}
+            </span>
+          ) : (
+            <span className="muted">–</span>
+          )}
+        </td>
+      ))}
+    </tr>
+  );
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <h2>
+            Potions and runes
+            <Hint text="Drunk during the boss kills, or just before the pull while the buff was still up at it. Potions share a 2-minute cooldown and runes have their own, so long fights have room for more than one. For each kill, see “Potions & runes” in the table on Overview." />
+          </h2>
+          <p className="sub">
+            Kills with at least one, and what they drank. Hover an icon for what it is.
+            {recap.potionPct !== undefined && ` DPS players had one on ${fmt(recap.potionPct)}% of their kills, ${fmt(recap.potionsPerKill!, 1)} per kill.`}
+          </p>
+        </div>
+      </div>
+      <div className="recap-pair">
+        {groups.map((g) => (
+          <div key={g.name} className="table-scroll">
+            <table className="t compact recap-potions">
+              <thead>
+                <tr>
+                  <th>{g.name}</th>
+                  <th>Kills with one</th>
+                  {POTION_KINDS.map((k) => (
+                    <th key={k.kind} className="num" title={k.title}>
+                      {k.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>{g.rows.map(row)}</tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** An item's icon with its Wowhead tooltip. */
+function ItemIcon({ id, name, icon, quality }: { id?: number; name: string; icon?: string; quality?: number }) {
+  const img = <img className={`ic ${quality === undefined ? '' : `item-icon ${QUALITY_CLASS[quality]}`}`} src={itemIcon(icon ?? 'inv_misc_questionmark')} alt={name} />;
+  return id ? (
+    <a className="recap-item" href={wowheadItem(id)} target="_blank" rel="noreferrer">
+      {img}
+    </a>
+  ) : (
+    img
   );
 }
 

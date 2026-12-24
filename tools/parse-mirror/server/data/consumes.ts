@@ -165,6 +165,9 @@ function poisonsFromDamage(damage: string[], has: { mh: boolean; oh: boolean }) 
   return [...(has.mh ? [] : [['Poison (MH)', mh] as const]), ...(has.oh ? [] : [['Poison (OH)', oh] as const])];
 }
 
+/** The WoWSims consumable a cast or buff belongs to. */
+export const consumableBySpell = (spell: number) => BY_SPELL.get(spell);
+
 /** The WoWSims consumable for an item ID (types, potion classes, groups). */
 export const consumableById = (id: number) => BY_ID.get(id);
 

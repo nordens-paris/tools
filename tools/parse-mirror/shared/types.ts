@@ -527,15 +527,25 @@ export interface GuildFight {
   percentile?: number;
   /** Pre-pull buffs; missing when the player was out of logging range at the pull. */
   consumes?: {
-    /** A flask: 'full'. Elixirs without a flask (they stack with one in WoW Forever): 'half'. */
-    flask: 'full' | 'half' | 'none';
+    flask: boolean;
+    /** The elixirs their spec should have on top of the flask but didn't, by name (elixirs.ts). */
+    noElixirs: string[];
     food: boolean;
     weapon?: boolean;
     /** Flask, elixirs, food, weapon oils/stones and scrolls found at the pull. */
     used: { name: string; icon?: string; category: 'Flask' | 'Elixir' | 'Food' | 'Weapon' | 'Scroll' }[];
   };
   /** Potions, runes and similar used from just before the pull to the kill. */
-  potions: { name: string; icon?: string }[];
+  potions: PotionUse[];
+}
+
+/** `kind`: what it's for. 'power': damage (or healing done). 'defence': healing, protection and armor potions. */
+export interface PotionUse {
+  name: string;
+  icon?: string;
+  /** Item ID, for its tooltip. */
+  item?: number;
+  kind: 'power' | 'mana' | 'rune' | 'defence';
 }
 
 export interface GearIssue {

@@ -34,7 +34,7 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
   const perBoss = kills.map((f, i) => {
     const [damage, debuffs] = tables[i];
     const inFight = withKillSpecs(players.filter((p) => p.fights.some((x) => x.id === f.id)), damage);
-    return { fight: f, damage, debuffs, ...killEvents(log, f), buffCoverage: raidBuffCoverage(log, f, inFight), shouts: shoutDetails(log, f, inFight) };
+    return { fight: f, damage, debuffs, inFight, ...killEvents(log, f), buffCoverage: raidBuffCoverage(log, f, inFight), shouts: shoutDetails(log, f, inFight) };
   });
   // Flask events from the whole log, for the new flasks combatant info doesn't list (see flasksAtPulls).
   const flaskEvents = buffEventsIn(log);
@@ -50,6 +50,12 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
     return new Map(theirs.map((b, i) => [b.fight.id, flasks[i]]));
   };
   const flasks = new Map(players.map((p) => [p.id, flasksOf(p.id, p.icon)]));
+  // Someone who changed spec during the raid has only a class in the log ("Druid"): a DPS player only if they were one
+  // on at least half of their kills.
+  const mostlyDps = (p: WclActor) => {
+    const specs = perBoss.flatMap((b) => b.inFight.filter((x) => x.id === p.id).map((x) => (b.damage.entries.some((e) => e.id === p.id) ? x.icon : undefined)));
+    return specs.filter((icon) => icon && !NOT_DPS.has(icon)).length >= specs.length / 2;
+  };
 
   return {
     report,
@@ -66,20 +72,22 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
         server: p.server,
         icon: p.icon,
         supported: !!specForIcon(p.icon) || mayBeDps(p.icon) || mayHeal(p.icon) || mayTank(p.icon),
-        dps: isDps(p, log),
+        dps: isDps(p, log) && (p.icon.includes('-') || mostlyDps(p)),
         fights: Object.fromEntries(
           perBoss
             .filter((b) => p.fights.some((f) => f.id === b.fight.id))
             .map((b) => {
               const durationSec = (b.fight.end_time - b.fight.start_time) / 1000;
+              const info = b.infos.find((i) => i.sourceID === p.id);
+              const icon = iconByTalents(b.inFight.find((x) => x.id === p.id)?.icon ?? p.icon, info);
               const total = b.damage.entries.find((e) => e.id === p.id)?.total ?? 0;
               return [
                 b.fight.id,
                 {
                   dps: durationSec ? total / durationSec : 0,
                   percentile: parses.of(p, b.fight),
-                  consumes: consumesAt(b.infos.find((i) => i.sourceID === p.id), p.icon, flasks.get(p.id)?.get(b.fight.id)),
-                  potions: potionsUsed(b.events, p.id, b.infos.find((i) => i.sourceID === p.id), b.fight.start_time),
+                  consumes: consumesAt(info, icon, flasks.get(p.id)?.get(b.fight.id)),
+                  potions: potionsUsed(b.events, p.id, info, b.fight.start_time),
                 },
               ];
             }),

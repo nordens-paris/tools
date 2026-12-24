@@ -10,11 +10,11 @@ import { WclClient } from '../server/wcl/client.ts';
 import { SHIPPED_DIR } from '../server/wcl/shippedLogs.ts';
 import type { WclActor, WclEvent, WclFight } from '../server/wcl/types.ts';
 import { bossName, fmtTime } from '../web/src/format.ts';
-import { DISCORD_MAX, buildRecap, rangeNote, recapText } from '../web/src/recap.ts';
+import { DISCORD_MAX, buildRecap, rangeNote, recapText, together } from '../web/src/recap.ts';
 
 type Player = GuildSummary['players'][number];
 type Consumes = NonNullable<Player['fights'][number]['consumes']>;
-const READY: Consumes = { flask: 'full', food: true, used: [] };
+const READY: Consumes = { flask: true, noElixirs: [], food: true, used: [] };
 
 /** A player on the given kills, with what they had at each pull (undefined: out of range). */
 const player = (source: number, name: string, icon: string, pulls: Record<number, Consumes | undefined>, noEnchant: string[] = []): Player => ({
@@ -44,7 +44,7 @@ const lines = (g: GuildSummary, title: string) =>
     .find((s) => s.startsWith(`**${title}**`))
     ?.split('\n- ')
     .slice(1);
-const PREP = 'Flasks, food and weapon oil';
+const PREP = 'Consumables at the pull';
 const DEBUFFS = 'Biggest raid debuff gaps';
 
 test('a clean raid says so, and a kill without deaths too', () => {
@@ -52,7 +52,7 @@ test('a clean raid says so, and a kill without deaths too', () => {
   assert.equal(
     recapText(g),
     `**Test raid** · Wed, 16 Dec 2026 · 1 boss kill · <https://forever.warcraftlogs.com/reports/aaaaaaaaaaaaaaaa>
-100% fully prepared · DPS potion on 0% of kills
+100% fully prepared
 
 **Boss kills**
 - Gharalis: 3:20, no deaths
@@ -60,8 +60,12 @@ test('a clean raid says so, and a kill without deaths too', () => {
 **Biggest raid debuff gaps**
 - None, the raid kept its debuffs up.
 
-**Flasks, food and weapon oil**
-- Everyone had a flask or elixirs, food, and oil if they use it.
+**Consumables at the pull**
+- Everyone had a flask, the elixirs for their spec, food, and oil if they use it.
+
+**Potions and runes**
+- DPS players: one on 0% of kills, 0.0 per kill
+- Under half of their kills: Testmage (0 of 1)
 
 **Missing enchants**
 - None, shoulders aside.`,
@@ -78,6 +82,10 @@ test('the first death names everyone who died in the same moment, unless they ar
   assert.deepEqual(at([1, 61.3], [2, 61.4], [3, 80]), ['Boss: 3:20, 3 died, first Bo and Zara at 1:01']);
   assert.deepEqual(at([1, 10], [2, 10], [3, 10], [4, 10], [5, 10.5]), ['Boss: 3:20, 5 died: 5 players at 0:10']);
   assert.deepEqual(at([4, 100]), ['Boss: 3:20, 1 died: Dee at 1:40']);
+  // The page lists everyone, by moment.
+  const [kill] = buildRecap(raid({ players, bosses: [boss(1, 'Boss', [[1, 61.3], [2, 61.4], [3, 62.5], [4, 80]].map(([source, atSec]) => ({ source, atSec })))] }))!.kills;
+  assert.deepEqual(kill.moments.map((m) => [m.atSec, m.players.map((p) => p.name)]), [[61.3, ['Bo', 'Zara']], [62.5, ['Cai']], [80, ['Dee']]]);
+  assert.deepEqual(together(kill.died, 10).map((ds) => ds.length), [3, 1]);
 });
 
 test('deaths: the first per player, in order, without Feign Death, adds and other fights', () => {
@@ -90,19 +98,45 @@ test('deaths: the first per player, in order, without Feign Death, adds and othe
   ]);
 });
 
-test('missing consumes: named with how often, in alphabetical order, elixirs count, out of range does not', () => {
-  const none: Consumes = { flask: 'none', food: false, used: [] };
-  const half: Consumes = { flask: 'half', food: true, used: [] };
+test('missing consumes: named with how often, in alphabetical order, a missing elixir too, out of range does not', () => {
+  const none: Consumes = { flask: false, noElixirs: [], food: false, used: [] };
+  const elixir: Consumes = { ...READY, noElixirs: ['Greater Arcane Elixir'] };
   const g = raid({
     bosses: [boss(1, 'One'), boss(2, 'Two'), boss(3, 'Three')],
-    players: [player(1, 'Zara', 'Mage-Fire', { 1: none, 2: none, 3: none }), player(2, 'Bo', 'Mage-Fire', { 1: { ...READY, food: false }, 2: READY, 3: undefined }), player(3, 'Cai', 'Mage-Fire', { 1: half })],
+    players: [player(1, 'Zara', 'Mage-Fire', { 1: none, 2: none, 3: none }), player(2, 'Bo', 'Mage-Fire', { 1: { ...READY, food: false }, 2: READY, 3: undefined }), player(3, 'Cai', 'Mage-Fire', { 1: elixir, 2: READY })],
   });
-  assert.deepEqual(lines(g, PREP), ['No flask or elixirs: Zara (all 3 kills)', 'No food: Bo (1 of 2 kills), Zara (all 3 kills)']);
+  assert.deepEqual(lines(g, PREP), ['No flask: Zara (all 3 kills)', 'No food: Bo (1 of 2 kills), Zara (all 3 kills)', 'Not all elixirs: Cai (1 of 2 kills)']);
+  // The page says which elixir.
+  assert.deepEqual(buildRecap(g)!.elixirs.map((e) => [e.label, e.text]), [['No Greater Arcane Elixir', 'Cai (1 of 2 kills)']]);
   const oil = raid({ players: [player(1, 'Zara', 'Mage-Fire', { 1: { ...READY, weapon: false } }), player(2, 'Bo', 'Mage-Fire', { 1: { ...READY, weapon: true } })] });
   assert.deepEqual(lines(oil, PREP), ['No weapon oil: Zara']);
   assert.equal(buildRecap(oil)!.preparedPct, 50);
   const many = raid({ players: ['A', 'B', 'C', 'D', 'E', 'F'].map((n, i) => player(i, n, 'Mage-Fire', { 1: i ? none : READY })) });
-  assert.deepEqual(lines(many, PREP), ['No flask or elixirs: 5 of 6 players', 'No food: 5 of 6 players']);
+  assert.deepEqual(lines(many, PREP), ['No flask: 5 of 6 players', 'No food: 5 of 6 players']);
+});
+
+test('potions: how many of each kind, DPS players first, and who had none on most kills', () => {
+  const drank = (p: Player, dps: boolean, ...kills: Player['fights'][number]['potions'][number]['kind'][][]): Player => ({
+    ...p,
+    dps,
+    fights: Object.fromEntries(kills.map((kinds, i) => [i + 1, { dps: 1, potions: kinds.map((kind) => ({ name: kind, kind })) }])),
+  });
+  const g = raid({
+    bosses: [boss(1, 'One'), boss(2, 'Two'), boss(3, 'Three')],
+    players: [
+      drank(player(1, 'Zara', 'Mage-Fire', {}), true, ['power', 'rune'], ['power'], ['mana', 'mana']),
+      drank(player(2, 'Bo', 'Rogue-Combat', {}), true, ['defence'], [], []),
+      drank(player(3, 'Holy', 'Priest-Holy', {}), false, [], [], []),
+    ],
+  });
+  const recap = buildRecap(g)!;
+  assert.deepEqual(recap.potions.map((r) => [r.player.name, r.used, r.kills, Object.fromEntries(Object.entries(r.drunk).map(([kind, xs]) => [kind, xs.reduce((n, x) => n + x.count, 0)]))]), [
+    ['Zara', 3, 3, { power: 2, mana: 2, rune: 1, defence: 0 }],
+    ['Bo', 1, 3, { power: 0, mana: 0, rune: 0, defence: 1 }],
+    ['Holy', 0, 3, { power: 0, mana: 0, rune: 0, defence: 0 }],
+  ]);
+  // Healers and tanks don't count towards the DPS numbers, nor are they named.
+  assert.deepEqual(lines(g, 'Potions and runes'), ['DPS players: one on 67% of kills, 1.0 per kill', 'Under half of their kills: Bo (1 of 3)']);
 });
 
 test('missing enchants by slot, the raid-wide ones first and counted, shoulders left out', () => {

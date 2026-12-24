@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import type { GuildFight, GuildSummary } from '../../../shared/types.ts';
 import { downloadCsv } from '../csv.ts';
 import { bossName, fmt, fmtDate, itemIcon, medianOf as median, wclReportUrl, wclUrl } from '../format.ts';
-import { missingConsumes as missing } from '../recap.ts';
+import { missingBasics, missingConsumes as missing } from '../recap.ts';
 import { Hint } from './Hint.tsx';
 import { DebuffsPanel, GearPanel, PlayerName, RaidBuffsPanel } from './RaidChecks.tsx';
 import { pctClass } from './RaidOverview.tsx';
@@ -41,11 +41,12 @@ function iconsFor(view: View, c: GuildFight): { name: string; icon?: string }[] 
 /** Whether an empty or partial cell is a problem worth colouring for this player. */
 function cellState(view: View, c: GuildFight, p: Player): 'bad' | 'half' | '' {
   if (!c.consumes && view !== 'potions') return '';
-  if (view === 'flask') return c.consumes!.flask === 'none' ? 'bad' : c.consumes!.flask === 'half' ? 'half' : '';
+  const noElixir = c.consumes?.noElixirs.length;
+  if (view === 'flask') return !c.consumes!.flask ? 'bad' : noElixir ? 'half' : '';
   if (view === 'food') return c.consumes!.food ? '' : 'bad';
   if (view === 'weapon') return c.consumes!.weapon === false ? 'bad' : '';
   if (view === 'potions') return p.dps && !c.potions.length ? 'bad' : '';
-  if (view === 'all') return missing(c).length ? 'bad' : c.consumes!.flask === 'half' ? 'half' : '';
+  if (view === 'all') return missingBasics(c).length ? 'bad' : noElixir ? 'half' : '';
   return '';
 }
 
@@ -93,7 +94,6 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
       c.consumes ? `Buffs: ${names(c.consumes.used) || 'none'}` : 'Out of range at the pull',
       `Potions: ${names(c.potions) || 'none'}`,
       miss.length ? `Missing: ${miss.join(', ')}` : '',
-      c.consumes?.flask === 'half' ? 'Elixirs, no flask' : '',
     ]
       .filter(Boolean)
       .join('\n')
@@ -137,7 +137,7 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
         <div className="kpi">
           <span className="eyebrow">
             Fully prepared
-            <Hint text="Kills where the player had a flask and a food buff at the pull, plus a weapon oil for casters and healers (elixirs without a flask count half). Melee stones aren't checked: a Windfury Totem enchant comes and goes, so the log can't tell them apart." />
+            <Hint text="Kills where the player had a flask, the elixirs for their spec and a food buff at the pull, plus a weapon oil for casters and healers. Melee stones aren't checked: a Windfury Totem enchant comes and goes, so the log can't tell them apart." />
           </span>
           <span className="kpi-value">
             {cells.length ? fmt((fullyConsumed / cells.length) * 100) : '–'}
@@ -173,11 +173,11 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
             <p className="sub">
               {view === 'parse' ? (
                 <>
-                  Parse per kill. <span className="miss-dot inline" /> missing flask/elixirs, food or oil; <span className="miss-dot inline half" /> elixirs but no flask.
+                  Parse per kill. <span className="miss-dot inline" /> missing flask, food or oil; <span className="miss-dot inline half" /> only an elixir for their spec.
                 </>
               ) : (
                 <>
-                  What each player had at the pull (potions: drunk during the kill, or just before it while the buff was up at the pull). <span className="cell-bad-swatch" /> missing; <span className="cell-half-swatch" /> elixirs but no flask.
+                  What each player had at the pull (potions: drunk during the kill, or just before it while the buff was up at the pull). <span className="cell-bad-swatch" /> missing; <span className="cell-half-swatch" /> only an elixir for their spec missing.
                 </>
               )}{' '}
               Hover a cell for details; click a name for their raid{view === 'parse' ? ', a cell for the full comparison' : ''}.
@@ -257,11 +257,7 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
                               {label}
                             </a>
                           )}
-                          {miss.length > 0 ? (
-                            <span className="miss-dot" aria-label={`no ${miss.join(', ')}`} />
-                          ) : (
-                            c.consumes?.flask === 'half' && <span className="miss-dot half" aria-label="elixirs but no flask" />
-                          )}
+                          {miss.length > 0 && <span className={`miss-dot ${missingBasics(c).length ? '' : 'half'}`} aria-label={`no ${miss.join(', ')}`} />}
                         </td>
                       );
                     })}

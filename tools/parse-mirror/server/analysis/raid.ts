@@ -123,7 +123,7 @@ export async function raidSummary(client: WclClient, report: string, source: num
       peerDps: Object.fromEntries(peers.filter((p) => p.fights.some((x) => x.id === f.id)).map((p) => [p.id, dpsOf(p.id)])),
       consumes: consumesAt(
         b.infos.find((i) => i.sourceID === source),
-        actor.icon,
+        iconByTalents(specced.find((p) => p.id === source)?.icon ?? actor.icon, b.infos.find((i) => i.sourceID === source)),
         flasks[i],
       ),
       potions: potionsUsed(b.events, source, b.infos.find((i) => i.sourceID === source), b.fight.start_time),

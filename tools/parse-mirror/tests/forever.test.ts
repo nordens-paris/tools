@@ -931,7 +931,7 @@ test('a potion drunk before the pull counts from its buff in the combatant info,
   // Warcraft Logs has no events before the pull; Greater Stoneshield (17540) is in Dark Fade's auras at it.
   const info = { sourceID: 17, auras: [{ ability: 17540, name: 'Greater Stoneshield', icon: 'inv_potion_69.jpg' }, { ability: 17626, name: 'Flask of the Titans' }] } as unknown as Parameters<typeof potionsUsed>[2];
   const cast = (id: number, at: number, icon = 'inv_potion_69.jpg') => ({ type: 'cast', sourceID: 17, timestamp: at, ability: { guid: id, name: 'Greater Stoneshield Potion', abilityIcon: icon } }) as unknown as WclEvent;
-  assert.deepEqual(potionsUsed([], 17, info, 1000), [{ name: 'Greater Stoneshield Potion (pre-pull)', icon: 'inv_potion_69' }]);
+  assert.deepEqual(potionsUsed([], 17, info, 1000), [{ name: 'Greater Stoneshield Potion (pre-pull)', icon: 'inv_potion_69', item: 13455, kind: 'defence' }]);
   // A second one in the fight: both.
   assert.equal(potionsUsed([cast(17540, 120_000)], 17, info, 1000).length, 2);
   // Its cast logged at the pull is the same drink.

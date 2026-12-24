@@ -1,0 +1,35 @@
+// Which elixirs a spec should have at the pull. In WoW Forever a flask and elixirs stack, and so do the elixirs, one of
+// each exclusive group (a consumable's `g`: one for crit, one for strength, one for spell power...).
+import { consumableById } from '../data/consumes.ts';
+
+const MELEE_OR_TANK = /^(Warrior|Rogue|Shaman-Enhancement|Druid-(Feral|Guardian)|Paladin-(Retribution|Protection))/;
+const TANK = /^(Warrior-Protection|Druid-Guardian|Paladin-Protection)$/;
+const SPELL_POWER = /^(Mage|Warlock|Priest-Shadow|Druid-Balance|Shaman-(Elemental|Enhancement)|Paladin-(Retribution|Protection))/;
+
+/**
+ * Per kind: the groups of which any elixir will do, and who it's for. Only what raiders drink: in about 30,000 pulls
+ * of cached logs (December 2026) nobody had Greater Cleric's, Greater Mageblood or Elixir of Holy Power, so healers
+ * are only asked for the crit one. Elixir of Fire Power is left out too: 10 fire damage. Strength and Agility stack, but
+ * hardly anyone drinks both, so either is enough.
+ */
+const KINDS: { name: string; groups: string[]; for: (icon: string) => boolean }[] = [
+  { name: 'crit elixir (Mongoose, Owl or similar)', groups: ['290/0'], for: () => true },
+  { name: 'Strength or Agility elixir', groups: ['29/0', '29/1'], for: (icon) => MELEE_OR_TANK.test(icon) || icon.startsWith('Hunter') },
+  { name: 'Winterfall Firewater', groups: ['99/0'], for: (icon) => MELEE_OR_TANK.test(icon) },
+  { name: 'Greater Arcane Elixir', groups: ['13/126'], for: (icon) => SPELL_POWER.test(icon) },
+  // A Destruction warlock may cast mostly fire.
+  { name: 'Elixir of Shadow Power', groups: ['13/32', '13/4'], for: (icon) => icon.startsWith('Warlock') },
+  { name: 'Elixir of Shadow Power', groups: ['13/32'], for: (icon) => icon === 'Priest-Shadow' },
+  { name: 'Elixir of Nature Power', groups: ['13/8'], for: (icon) => /^Shaman-(Elemental|Enhancement)$/.test(icon) },
+  { name: 'Elixir of Frost Power', groups: ['13/16'], for: (icon) => icon === 'Mage-Frost' },
+  { name: 'health elixir (Phalanx or Fortitude)', groups: ['34/0'], for: (icon) => TANK.test(icon) },
+];
+
+/**
+ * The kinds of elixir a player of this spec should have but didn't, given the item IDs of those they had. A class icon
+ * without its spec ("Druid") is only asked for what every spec of the class needs.
+ */
+export function missingElixirs(icon: string, had: number[]): string[] {
+  const groups = new Set(had.map((id) => consumableById(id)?.g));
+  return KINDS.filter((k) => k.for(icon) && !k.groups.some((g) => groups.has(g))).map((k) => k.name);
+}

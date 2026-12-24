@@ -226,10 +226,10 @@ their healing parses.
 
 **Everyone in this raid** (or a plain report link) is an officer report for the whole raid:
 
-- **Everyone, every boss:** parse per kill. A red dot means missing flask/elixirs, food or
-  oil; a yellow dot that the player had elixirs but no flask. The menu switches to consumables as icons:
+- **Everyone, every boss:** parse per kill. A red dot means missing flask, food or
+  oil; a yellow dot that only an elixir for their spec was missing. The menu switches to consumables as icons:
   everything at once, or only flask & elixirs, food, weapon oil/stone, scrolls or potions & runes.
-  A red cell is something that was missing (for potions: a DPS player without), yellow elixirs without a flask.
+  A red cell is something that was missing (for potions: a DPS player without), yellow only an elixir.
 - **Raid buffs** and debuffs that were on target on every kill are folded into one line; click it to see them.
 - **Debuffs on the boss:** uptime per kill for the debuffs the raid can bring: those that raise everyone's damage
   (Sunder/Expose Armor, Faerie Fire or Curse of Recklessness, Curse of the Elements, the Judgements, Hunter's Mark),
@@ -263,11 +263,14 @@ The **Recap** tab at the top is the short version, for officers after the raid:
 
 - **Key numbers:** boss kills, kills without a death, the share of pulls where players were fully prepared, and players
   with an enchant missing.
-- **Boss kills:** a bar as long as the fight with a mark for each player's first death, and who died first. A hunter's Feign
-  Death isn't a death.
+- **Boss kills:** how long each fight took, a bar from pull to kill with a mark where players died (a number
+  when several died close together), and everyone's first death with its time. A hunter's Feign Death isn't a death.
 - **Biggest raid gaps:** up to three boss debuffs and two raid buffs that were low, with every kill. A kill only counts when
   someone there could bring it (one paladin isn't expected to keep up two judgements).
-- **Flasks, food, weapon oil and enchants:** who lacked what. Click a name for their raid. Shoulder enchants are left out.
+- **Consumables at the pull:** who lacked a flask, food, weapon oil or an elixir for the spec they played on the kill. A flask and
+  elixirs stack in WoW Forever, so one doesn't stand in for the other. Elixirs hardly anyone drinks aren't asked for.
+- **Potions and runes:** on how many kills each player had one, and how many of each kind.
+- **Enchants:** who lacked what. Click a name for their raid. Shoulder enchants are left out.
 
 **Copy for Discord** copies the same content as text. Something more than four players lacked is a number there instead of a
 list of names.
