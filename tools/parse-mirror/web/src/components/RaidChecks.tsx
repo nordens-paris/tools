@@ -1,9 +1,10 @@
 // The officer checks on the whole-raid page: raid buffs, raid debuffs on the boss and gear problems.
 // The data comes from server/analysis/raidAudit.ts.
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
 import type { GearIssue, GuildSummary, RaidUptimeRow } from '../../../shared/types.ts';
 import { QUALITY_CLASS, bossName, fmt, itemIcon, wowheadItem } from '../format.ts';
+import { rangeNote } from '../recap.ts';
 import { Hint } from './Hint.tsx';
 
 /** One word for a narrow column: "Ancient of Decay" -> "Decay", "Time-Lost Battalion" -> "Battalion". */
@@ -69,6 +70,35 @@ export const BossArrow = ({ why }: { why?: string }) => (
 
 export const upClass = (u: number, target: number) => (u >= target ? 'up-ok' : u >= target - 25 ? 'up-warn' : 'up-bad');
 
+/** Under a kill's number: players were out of range of the shout. */
+export const RangeTag = ({ row, fight }: { row: RaidUptimeRow; fight: number }) => (rangeNote(row, fight) ? <span className="range-tag">range</span> : null);
+/** A second row under Battle Shout: its uptime on the warrior, whoever else it reached. */
+export function CasterRow({ row, bosses }: { row: RaidUptimeRow; bosses: GuildSummary['bosses'] }) {
+  if (!row.onCaster) return null;
+  return (
+    <tr className="caster-row">
+      <td title="How well the shout was kept up, whoever it reached. With more than one warrior: the one who had it longest.">On the warrior</td>
+      {bosses.map((b) => {
+        const u = row.onCaster![b.fight];
+        return u === undefined ? (
+          <td key={b.fight} className="num mono muted" title={`${b.name}: no warrior there`}>
+            –
+          </td>
+        ) : (
+          <td key={b.fight} className={`num mono ${upClass(u, row.target)}`} title={`${row.name} on the warrior, ${b.name}: ${fmt(u)}%`}>
+            {fmt(u)}
+          </td>
+        );
+      })}
+    </tr>
+  );
+}
+/** The range tag in words, for the cell's title. */
+export const rangeTitle = (row: RaidUptimeRow, fight: number) => {
+  const note = rangeNote(row, fight);
+  return note ? `\n${note.text}` : '';
+};
+
 /** Raid debuffs on the boss: uptime per kill. */
 export function DebuffsPanel({ guild }: { guild: GuildSummary }) {
   return (
@@ -90,7 +120,7 @@ export function RaidBuffsPanel({ guild }: { guild: GuildSummary }) {
       guild={guild}
       rows={guild.raidBuffs ?? []}
       title="Raid buffs"
-      hint="In WoW Forever buffs and totems reach the whole raid. Each number is the share of the players a buff helps that had it, times the share of the kill: Battle Shout and Blessing of Might count over melee DPS and tanks (they give only melee attack power, so not hunters), Arcane Intellect and Blessing of Wisdom over mana users, the rest over everyone. Leader of the Pack and Moonkin Aura give the same crit to the whole raid, so they're one row: the time either was up. Gaps are a missing class, a late rebuff, a caster's death or players out of an aura's range. Battle Shout, Leader of the Pack and Moonkin Aura show in the log only when they change, so a player with none of their events counts as covered when a warrior, feral or moonkin was there; an expiry, a death or a late rebuff still counts as a gap. Trueshot Aura gives only ranged attack power, so it's on each hunter's own analysis instead. Arcane Intellect, Fortitude, Mark of the Wild and the blessings are marked assumed: WoW Forever's log loses them after a death, so they count as up all fight when a mage, priest, druid or paladin was there (one blessing per paladin: Kings, then Might for physical players or Wisdom for casters; hunters get Kings, Wisdom, then Might, and Enhancement, Retribution and Feral Kings, Might, then Wisdom). Shaman totems aren't in the log, so they aren't here. Green is 90% or more."
+      hint="In WoW Forever buffs and totems reach the whole raid. Each number is the share of the players a buff helps that had it, times the share of the kill: Battle Shout and Blessing of Might count over melee DPS and tanks (they give only melee attack power, so not hunters), Arcane Intellect and Blessing of Wisdom over mana users, the rest over everyone. Leader of the Pack and Moonkin Aura give the same crit to the whole raid, so they're one row: the time either was up. Gaps are a missing class, a late rebuff, a caster's death or players out of range. Battle Shout, Leader of the Pack and Moonkin Aura show in the log only when they change, so a player with none of their events counts as covered when a warrior, feral or moonkin was there, unless the rest of the log shows they didn't have Battle Shout; an expiry, a death or a late rebuff still counts as a gap. “range” under a Battle Shout number: a shout didn't reach everyone, which cost 10 points or more; hover it for which one. “On the warrior” is how much of the kill the warrior had their own shout: how well it was kept up. Trueshot Aura gives only ranged attack power, so it's on each hunter's own analysis instead. Arcane Intellect, Fortitude, Mark of the Wild and the blessings are marked assumed: WoW Forever's log loses them after a death, so they count as up all fight when a mage, priest, druid or paladin was there (one blessing per paladin: Kings, then Might for physical players or Wisdom for casters; hunters get Kings, Wisdom, then Might, and Enhancement, Retribution and Feral Kings, Might, then Wisdom). Shaman totems aren't in the log, so they aren't here. Green is 90% or more."
       sub="Coverage % per kill: who it helps, how much of the kill."
       on="coverage"
     />
@@ -150,27 +180,31 @@ function UptimeTable({ guild, rows, label, on }: { guild: GuildSummary; rows: Ra
         </thead>
         <tbody>
           {rows.map((d) => (
-            <tr key={d.name}>
-              <td title={d.assumed ? `${d.name}, from ${d.by}: taken as up all fight, as the log loses it` : `${d.name}, from ${d.by}`}>
-                <span className="who">
-                  <img className="ic" src={itemIcon(d.icon)} alt="" />
-                  <span className="debuff-name">{d.name}</span>
-                  {d.assumed && <em className="muted"> assumed</em>}
-                </span>
-              </td>
-              {guild.bosses.map((b) => {
-                const u = d.uptime[b.fight];
-                return u === undefined ? (
-                  <td key={b.fight} className="num mono muted" title={`${d.name} on ${b.name}: nobody it helps was there`}>
-                    –
-                  </td>
-                ) : (
-                  <td key={b.fight} className={`num mono ${upClass(u, d.target)}`} title={`${d.name} ${on}, ${b.name}: ${fmt(u)}% (target ${d.target}%)`}>
-                    {fmt(u)}
-                  </td>
-                );
-              })}
-            </tr>
+            <Fragment key={d.name}>
+              <tr>
+                <td title={d.assumed ? `${d.name}, from ${d.by}: taken as up all fight, as the log loses it` : `${d.name}, from ${d.by}`}>
+                  <span className="who">
+                    <img className="ic" src={itemIcon(d.icon)} alt="" />
+                    <span className="debuff-name">{d.name}</span>
+                    {d.assumed && <em className="muted"> assumed</em>}
+                  </span>
+                </td>
+                {guild.bosses.map((b) => {
+                  const u = d.uptime[b.fight];
+                  return u === undefined ? (
+                    <td key={b.fight} className="num mono muted" title={`${d.name} on ${b.name}: nobody it helps was there`}>
+                      –
+                    </td>
+                  ) : (
+                    <td key={b.fight} className={`num mono ${upClass(u, d.target)}`} title={`${d.name} ${on}, ${b.name}: ${fmt(u)}% (target ${d.target}%)${rangeTitle(d, b.fight)}`}>
+                      {fmt(u)}
+                      <RangeTag row={d} fight={b.fight} />
+                    </td>
+                  );
+                })}
+              </tr>
+              <CasterRow row={d} bosses={guild.bosses} />
+            </Fragment>
           ))}
         </tbody>
       </table>

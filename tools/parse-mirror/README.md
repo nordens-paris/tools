@@ -245,7 +245,9 @@ their healing parses.
   the Pack and Moonkin Aura give the whole raid the same crit, so they're one row: the time either was up. Battle
   Shout and the crit auras show in the log only when they change (a buff someone had at the pull and kept has no
   event), so a player with none of their events counts as covered when a warrior, feral or moonkin was in the kill;
-  an expiry, a death or a late rebuff still shows as a gap. Trueshot Aura gives only ranged attack power, so it's on
+  an expiry, a death or a late rebuff still shows as a gap. For Battle Shout the rest of the log can show that such a
+  player didn't have it, and **range** under a number means a shout was cast but didn't reach everyone; hover it for which
+  one. **On the warrior** is how much of the kill the warrior had their own shout. Trueshot Aura gives only ranged attack power, so it's on
   each hunter's own analysis, under the same rule. WoW Forever's log loses the long class buffs, so Arcane
   Intellect, Fortitude, Mark of the Wild and the blessings are marked **assumed**: up all fight when a mage, priest,
   druid or paladin was in the kill, one blessing per paladin (Kings, then Might or Wisdom by role). Shaman totems

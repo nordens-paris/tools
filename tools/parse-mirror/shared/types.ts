@@ -508,6 +508,16 @@ export interface RaidUptimeRow {
   uptime: Record<number, number>;
   /** Uptime % that counts as good. */
   target: number;
+  /**
+   * Battle Shout, by fight id: uptime % on the warrior (with more than one, the one who had it longest): how well it was
+   * kept up, whoever it reached. Only kills with a warrior.
+   */
+  onCaster?: Record<number, number>;
+  /**
+   * Battle Shout, by fight id: the coverage points lost by players a shout didn't reach, and those shouts (`reached` of
+   * the living players it helps). Only kills where that cost anything.
+   */
+  outOfRange?: Record<number, { pct: number; shouts: { atSec: number; reached: number; of: number }[] }>;
   /** Not in the log (shaman totems): assumed up all fight when someone who brings it was there. */
   assumed?: boolean;
 }
