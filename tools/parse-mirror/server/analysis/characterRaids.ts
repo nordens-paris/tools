@@ -6,7 +6,7 @@ import { raidOf } from '../game.ts';
 import type { WclV2 } from '../wcl/v2.ts';
 
 /** The same kill in two people's logs is pulled within this of each other (as parseOf in characters.ts). */
-const SAME_KILL_MS = 120_000;
+export const SAME_KILL_MS = 120_000;
 
 export async function characterRaids(v2: Pick<WclV2, 'characterReports' | 'reportKills'>, id: number, guildId: number): Promise<CharacterRaids> {
   const character = await v2.characterReports(id);

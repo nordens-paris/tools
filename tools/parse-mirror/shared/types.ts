@@ -537,6 +537,8 @@ export interface GuildFight {
   };
   /** Potions, runes and similar used from just before the pull to the kill. */
   potions: PotionUse[];
+  /** Thistle Tea, healthstones, mana gems, tubers and explosives used during the kill. They don't count as a potion. */
+  others: Omit<PotionUse, 'kind'>[];
 }
 
 /** `kind`: what it's for. 'power': damage (or healing done). 'defence': healing, protection and armor potions. */
@@ -1234,6 +1236,17 @@ export interface CharacterRaids extends CharacterRef {
   raids: CharacterRaid[];
   /** Logs Warcraft Logs wouldn't give just now. */
   failed: number;
+}
+
+/** One of the guild's raids on the front page. */
+export interface GuildRaid {
+  report: string;
+  title: string;
+  /** The first boss kill. */
+  startTime: number;
+  /** The raids the kills are from ("Hyjal Summit"). */
+  zones: string[];
+  kills: number;
 }
 
 /** One tank on one kill, for the raid pages (no peers). */

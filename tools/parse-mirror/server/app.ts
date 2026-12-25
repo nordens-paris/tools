@@ -8,6 +8,7 @@ import express from 'express';
 import { analyze, MAX_REFERENCE_REPORTS, REQUESTED_MODES, type RequestedMode } from './analysis/analyze.ts';
 import { characterRaids } from './analysis/characterRaids.ts';
 import { guildSummary } from './analysis/guild.ts';
+import { guildRaids } from './analysis/guildRaids.ts';
 import { analyzeHealer } from './analysis/healer/compare.ts';
 import { healerHistory, healerKillScores } from './analysis/healer/history.ts';
 import { healerRaidSummary } from './analysis/healer/raid.ts';
@@ -39,7 +40,7 @@ export interface AppOptions {
   /** A client on a visitor's own key (tests pass a fake). */
   clientForKey?: (key: string) => WclClient;
   /** Rankings and parses from the v2 API on the server's credentials (tests pass a fake). */
-  v2?: () => Pick<WclV2, 'rankings' | 'raidRankings' | 'parses' | 'guildCharacters' | 'guildsOn' | 'characterReports' | 'reportKills'>;
+  v2?: () => Pick<WclV2, 'rankings' | 'raidRankings' | 'parses' | 'guildCharacters' | 'guildsOn' | 'characterReports' | 'reportKills' | 'guildReportsById'>;
   simMode: 'browser' | 'cli';
   cliPath?: string;
   /** Iterations per sim. */
@@ -71,6 +72,8 @@ const TANK_UPLOADS_PER_HOUR = 30;
 const RANKING_LOOKUPS_PER_HOUR = 600;
 /** A character's raids can ask for 20 logs. */
 const CHARACTER_WEIGHT = 5;
+/** The guild's raids linked on the front page. */
+const FRONT_PAGE_RAIDS = 3;
 /** A tank analysis a browser sends for sims. */
 const TANK_UPLOAD_LIMIT = '5mb';
 /** Everything else: browser sims' results are a few hundred kB at most. */
@@ -249,6 +252,14 @@ export function createApp(options: AppOptions): express.Express {
       const guild = req.query.guild === undefined ? GUILD_ID : intParam(req.query.guild, 'a guild id', 2_147_483_647);
       wclLookup(req, 2);
       return v2().guildCharacters(guild);
+    }),
+  );
+
+  app.get(
+    '/api/guild-raids',
+    route('Guild raids', (req) => {
+      wclLookup(req);
+      return guildRaids(v2(), GUILD_ID, FRONT_PAGE_RAIDS);
     }),
   );
 

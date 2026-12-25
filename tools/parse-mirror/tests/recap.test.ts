@@ -23,7 +23,7 @@ const player = (source: number, name: string, icon: string, pulls: Record<number
   icon,
   supported: true,
   dps: true,
-  fights: Object.fromEntries(Object.entries(pulls).map(([f, consumes]) => [f, { dps: 1, consumes, potions: [] }])),
+  fights: Object.fromEntries(Object.entries(pulls).map(([f, consumes]) => [f, { dps: 1, consumes, potions: [], others: [] }])),
   gearIssues: noEnchant.map((slot) => ({ kind: 'enchant' as const, slot, text: `${slot}: no enchant` })),
 });
 const boss = (fight: number, name: string, deaths: GuildSummary['bosses'][number]['deaths'] = [], durationSec = 200) => ({ fight, encounterId: fight, name, durationSec, deaths });
@@ -119,7 +119,7 @@ test('potions: how many of each kind, DPS players first, and who had none on mos
   const drank = (p: Player, dps: boolean, ...kills: Player['fights'][number]['potions'][number]['kind'][][]): Player => ({
     ...p,
     dps,
-    fights: Object.fromEntries(kills.map((kinds, i) => [i + 1, { dps: 1, potions: kinds.map((kind) => ({ name: kind, kind })) }])),
+    fights: Object.fromEntries(kills.map((kinds, i) => [i + 1, { dps: 1, potions: kinds.map((kind) => ({ name: kind, kind })), others: [] }])),
   });
   const g = raid({
     bosses: [boss(1, 'One'), boss(2, 'Two'), boss(3, 'Three')],
@@ -129,7 +129,10 @@ test('potions: how many of each kind, DPS players first, and who had none on mos
       drank(player(3, 'Holy', 'Priest-Holy', {}), false, [], [], []),
     ],
   });
+  // A healthstone or dynamite isn't a potion: listed, but not a kill with one.
+  g.players[1].fights[2].others = ['Dense Dynamite', 'Major Healthstone', 'Dense Dynamite'].map((name) => ({ name }));
   const recap = buildRecap(g)!;
+  assert.deepEqual(recap.potions[1].others.map((o) => [o.name, o.count]), [['Dense Dynamite', 2], ['Major Healthstone', 1]]);
   assert.deepEqual(recap.potions.map((r) => [r.player.name, r.used, r.kills, Object.fromEntries(Object.entries(r.drunk).map(([kind, xs]) => [kind, xs.reduce((n, x) => n + x.count, 0)]))]), [
     ['Zara', 3, 3, { power: 2, mana: 2, rune: 1, defence: 0 }],
     ['Bo', 1, 3, { power: 0, mana: 0, rune: 0, defence: 1 }],

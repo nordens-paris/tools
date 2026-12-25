@@ -102,6 +102,9 @@ need to change.
   server's own character list is alphabetical, but Warcraft Logs stops it at 5,000 names. A pick reads the character's 20 latest logs (5 minutes) and each log's
   kills and players (about 3 points a log, kept for good once it's finished, and shared by everyone in it). The IDs are
   v1's, so a pick opens without another lookup. Bosses are placed by encounter ID (`RAID_ZONES`): v2 names the wrong zone for some.
+- **The guild's newest raids** (`/api/guild-raids`, `server/analysis/guildRaids.ts`), linked on the front page: the guild's 10 latest logs
+  (5 minutes) and each log's kills, as for a character's raids. A raid logged twice is listed once, from the log with most kills.
+  Without v2 credentials, or an answer, they come from the shipped logs.
 - **Cache.** The same folder, gzip, concurrency limit and 429/5xx handling as v1. Rankings and
   parses are cached for 6 hours, but empty answers and "rankings aren't open yet" (`Invalid raid zone
   specified`, or an encounter that doesn't exist) only for 15 minutes, so the page notices quickly when
@@ -195,6 +198,8 @@ need to change.
      that kill (`withKillSpecs`): the player list has only the class for someone who changed spec during the raid.
    - *Potions and runes:* from the event request's casts, plus potions drunk before the pull: their buff is in the
      pull's combatant info, and `potionsUsed` counts it as "(pre-pull)" unless the cast is logged in the first 3 s.
+     `othersUsed` lists Thistle Tea, healthstones, mana gems, tubers and explosives apart from them. A few potions the sim
+     doesn't have are in `NOT_SIMMED` (consumes.ts). A longer list changes the request, so every raid log is fetched again once.
    - *Debuffs:* uptime per kill from the debuff table, for the debuffs that raise the raid's damage plus Thunder
      Clap and Demoralizing Shout. Sunder and Expose Armor are one row, and so is each slot of `auraSlots.ts`
      (Faerie Fire or Curse of Recklessness, Demoralizing Shout or Roar): the time any of them was up, from the

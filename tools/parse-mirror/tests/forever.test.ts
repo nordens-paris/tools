@@ -1372,6 +1372,10 @@ test('sim requests carry the adds as timed targets, except for tanks', () => {
     ],
   );
   assert.equal(targets('warlock-aff-wrack.apl.json')?.length, 3);
+  // Elder Minderel's Huntresses ride: Spearing Strike hits them for double.
+  const riders = encounterOf({ encounterId: 3342, encounterName: 'Elder Minderel', adds: [{ name: 'Huntress Aelandra', spawnSec: 5 }, { name: 'Druid of the Talon', spawnSec: 5 }] } as never);
+  const mounted = buildRequest({ spec: mageArcane, player: player as never, env: env as never, durationSec: 200, encounter: riders, iterations: 10 }).encounter!.targets!;
+  assert.deepEqual(mounted.map((x) => x.mounted), [undefined, true, undefined]);
   assert.equal(targets('mage-frost.apl.json', { swingSpeed: 2, dualWield: false, minBaseDamage: 1000 })?.length, 1);
   const rotation = (spec: SpecConfig, aplFile: string, used: string[] = []) =>
     rotationAdds(spec, { ...player, aplFile, used: { used, ownAuras: [] } } as never);

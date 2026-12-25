@@ -88,6 +88,11 @@ export const encounterOf = (raw: PlayerFightRaw) => ({
 
 /** The preset target id of wowsims-patches/timed-adds.patch: an add that spawns and dies at its inputs' times. */
 const TIMED_ADD_ID = 99990;
+/**
+ * Adds that fight on a mount, by their name in the log: Spearing Strike hits them for double, and keeps doing so
+ * (WoWSims' EV-0335). All three are on The Restoration of Ala'ro, Elder Minderel's fight.
+ */
+const MOUNTED_ADDS = new Set(['Huntress Aelandra', 'Huntress Sylandris', 'Blackthorne Huntress']);
 
 export function setupFromRaw(raw: PlayerFightRaw, spec: SpecConfig): SimPlayerSetup {
   return {
@@ -478,6 +483,7 @@ export function buildRequest(opts: {
           mobType: boss.mobType as never,
           stats,
           disabledAtStart: true,
+          ...(MOUNTED_ADDS.has(add.name) ? { mounted: true } : {}),
           targetInputs: [
             { inputType: 'Number' as never, label: 'Spawns at', numberValue: add.spawnSec },
             { inputType: 'Number' as never, label: 'Dies at', numberValue: add.diesSec ?? opts.durationSec + 1 },

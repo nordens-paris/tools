@@ -45,7 +45,7 @@ export const HEALERS = [
 ];
 
 /** Example fights on the landing page, from the guild's own Hyjal Summit raid (10 December 2026): raid kills (fight and
- * source in the URL), and the whole log. */
+ * source in the URL). Whole logs are the guild's newest raids (/api/guild-raids). */
 export const EXAMPLES: { label: string; url: string; icon: string }[] = [
   {
     label: 'Prime Prime · Fury · Bandalar, Summit Guardian',
@@ -66,10 +66,5 @@ export const EXAMPLES: { label: string; url: string; icon: string }[] = [
     label: 'Smed Forever · Marksmanship · Old Gloomlurker',
     url: 'https://forever.warcraftlogs.com/reports/3HBhDn19wpJMdrc6?fight=30&type=damage-done&source=18',
     icon: specIcon('Hunter', 'Marksmanship'),
-  },
-  {
-    label: 'Nordens Paris · Hyjal Summit · whole log',
-    url: 'https://forever.warcraftlogs.com/reports/3HBhDn19wpJMdrc6',
-    icon: specIcon('Warrior', 'Fury'),
   },
 ];

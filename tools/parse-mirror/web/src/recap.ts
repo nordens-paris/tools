@@ -46,14 +46,18 @@ export interface RecapShortage {
   text: string;
 }
 
-/** What a player drank over their boss kills. */
+type Used = Omit<PotionUse, 'kind'>;
+
+/** What a player drank and used over their boss kills. */
 export interface RecapPotions {
   player: Player;
   kills: number;
   /** Kills with at least one potion or rune. */
   used: number;
   /** What they drank, by kind, the most used first. A potion drunk just before the pull counts with the rest. */
-  drunk: Record<PotionUse['kind'], (PotionUse & { count: number })[]>;
+  drunk: Record<PotionUse['kind'], (Used & { count: number })[]>;
+  /** Thistle Tea, healthstones, mana gems, tubers and explosives. Not part of `used`. */
+  others: (Used & { count: number })[];
 }
 
 export interface Recap {
@@ -110,19 +114,26 @@ export function missingBasics(c: Pick<GuildFight, 'consumes'> | undefined): stri
   return [!c.consumes.flask && 'flask', !c.consumes.food && 'food', c.consumes.weapon === false && 'weapon oil'].filter(Boolean) as string[];
 }
 
+/** The same items counted, the most used first. */
+function counted(uses: Used[]): (Used & { count: number })[] {
+  const list: (Used & { count: number })[] = [];
+  for (const { name: logged, icon, item } of uses) {
+    const name = logged.replace(' (pre-pull)', '');
+    const same = list.find((x) => x.name === name);
+    if (same) same.count++;
+    else list.push({ name, icon, item, count: 1 });
+  }
+  return list.sort((a, b) => b.count - a.count);
+}
+
 function potionsOf(guild: GuildSummary): RecapPotions[] {
   return guild.players
     .map((player) => {
       const kills = Object.values(player.fights);
-      const drunk: RecapPotions['drunk'] = { power: [], mana: [], rune: [], defence: [] };
-      for (const p of kills.flatMap((f) => f.potions)) {
-        const name = p.name.replace(' (pre-pull)', '');
-        const same = drunk[p.kind].find((x) => x.name === name);
-        if (same) same.count++;
-        else drunk[p.kind].push({ ...p, name, count: 1 });
-      }
-      for (const list of Object.values(drunk)) list.sort((a, b) => b.count - a.count);
-      return { player, kills: kills.length, used: kills.filter((f) => f.potions.length).length, drunk };
+      const potions = kills.flatMap((f) => f.potions);
+      const of = (kind: PotionUse['kind']) => counted(potions.filter((p) => p.kind === kind));
+      const drunk = { power: of('power'), mana: of('mana'), rune: of('rune'), defence: of('defence') };
+      return { player, kills: kills.length, used: kills.filter((f) => f.potions.length).length, drunk, others: counted(kills.flatMap((f) => f.others)) };
     })
     .filter((r) => r.kills)
     .sort((a, b) => Number(b.player.dps) - Number(a.player.dps) || b.used / b.kills - a.used / a.kills || byName(a.player, b.player));

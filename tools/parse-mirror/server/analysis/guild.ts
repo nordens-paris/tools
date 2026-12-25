@@ -9,7 +9,7 @@ import { mayBeDps, specForIcon } from '../specs/index.ts';
 import type { WclClient } from '../wcl/client.ts';
 import { isPlayer, type WclActor, type WclEvent } from '../wcl/types.ts';
 import { raidPercentiles } from './characters.ts';
-import { NOT_DPS, consumesAt, fetchRaidLog, iconByTalents, gearIssues, killEvents, latestPull, potionsUsed, raidBuffCoverage, raidBuffRows, raidDeaths, raidDebuffs, shoutDetails, withKillSpecs } from './raidAudit.ts';
+import { NOT_DPS, consumesAt, fetchRaidLog, iconByTalents, gearIssues, killEvents, latestPull, othersUsed, potionsUsed, raidBuffCoverage, raidBuffRows, raidDeaths, raidDebuffs, shoutDetails, withKillSpecs } from './raidAudit.ts';
 import { flasksAtPulls } from './flasks.ts';
 import { buffEventsIn } from './longBuffs.ts';
 
@@ -88,6 +88,7 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
                   percentile: parses.of(p, b.fight),
                   consumes: consumesAt(info, icon, flasks.get(p.id)?.get(b.fight.id)),
                   potions: potionsUsed(b.events, p.id, info, b.fight.start_time),
+                  others: othersUsed(b.events, p.id),
                 },
               ];
             }),

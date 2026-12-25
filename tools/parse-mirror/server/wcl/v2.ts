@@ -21,7 +21,7 @@ const GUILD_REPORTS_TTL_MS = 60 * 60 * 1000;
 const SERVER_GUILDS_TTL_MS = 24 * 60 * 60 * 1000;
 /** Pages of 100 Warcraft Logs gives of a list; it refuses later ones. */
 const MAX_LIST_PAGES = 50;
-/** A character's list of logs: short, so tonight's raid shows up soon after it's uploaded. */
+/** A character's or guild's list of logs: short, so tonight's raid shows up soon after it's uploaded. */
 const RECENT_REPORTS_TTL_MS = 5 * 60 * 1000;
 /** A log that ended less than this before it was read may still be growing (as in client.ts). */
 const LIVE_REPORT_MS = 12 * 60 * 60 * 1000;
@@ -716,14 +716,16 @@ export class WclV2 {
     return found ?? undefined;
   }
 
-  /** A guild's report codes by the guild's ID, newest first, with their end (epoch ms). */
+  /** A guild's report codes by the guild's ID, newest first, with their end (epoch ms). Cached for 5 minutes. */
   async guildReportsById(guildId: number, limit: number): Promise<{ code: string; end: number }[]> {
     if (!this.configured()) return this.missing([] as { code: string; end: number }[]);
-    const data = await this.query<{ reportData: { reports: { data: { code: string; startTime: number; endTime: number }[] } | null } }>(
-      'query ($id: Int!, $limit: Int) { reportData { reports(guildID: $id, limit: $limit) { data { code startTime endTime } } } }',
-      { id: guildId, limit },
-    );
-    return [...(data.reportData.reports?.data ?? [])].sort((a, b) => b.startTime - a.startTime).map((r) => ({ code: r.code, end: r.endTime }));
+    return this.cached(`guild-reports-by-id/${guildId}/${limit}`, () => RECENT_REPORTS_TTL_MS, async () => {
+      const data = await this.query<{ reportData: { reports: { data: { code: string; startTime: number; endTime: number }[] } | null } }>(
+        'query ($id: Int!, $limit: Int) { reportData { reports(guildID: $id, limit: $limit) { data { code startTime endTime } } } }',
+        { id: guildId, limit },
+      );
+      return [...(data.reportData.reports?.data ?? [])].sort((a, b) => b.startTime - a.startTime).map((r) => ({ code: r.code, end: r.endTime }));
+    });
   }
 
   /** A guild's reports (newest first), optionally in one zone. Cached for an hour. */

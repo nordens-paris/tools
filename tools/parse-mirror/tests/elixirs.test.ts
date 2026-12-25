@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { missingElixirs } from '../server/analysis/elixirs.ts';
-import { consumesAt, potionsUsed } from '../server/analysis/raidAudit.ts';
+import { consumesAt, othersUsed, potionsUsed } from '../server/analysis/raidAudit.ts';
 
 const MONGOOSE = 13452;
 const OWL = 250337;
@@ -59,4 +59,13 @@ test('potions by what they are for', () => {
   assert.notEqual(rune(27869).icon, rune(16666).icon);
   assert.deepEqual([rune(27869).item, rune(16666).item], [20520, 12662]);
   assert.deepEqual([17528, 1251940, 17531, 27869, 17534, 17540].map(kind), ['power', 'power', 'mana', 'rune', 'defence', 'defence']);
+  // Not in the sim's database: Major Discolored Healing, Free Action and Limited Invulnerability.
+  assert.deepEqual([1231578, 6615, 3169].map(kind), ['defence', 'defence', 'defence']);
+});
+
+test('Thistle Tea, healthstones, mana gems and explosives are used, but no potion', () => {
+  const cast = (guid: number, sourceID = 1) => ({ timestamp: 0, type: 'cast', sourceID, ability: { guid, name: '' } });
+  const events = [9512, 11732, 10058, 5405, 13241, 23063].map((id) => cast(id));
+  assert.deepEqual(othersUsed([...events, cast(9512, 2), cast(17531), cast(27869), cast(133)], 1).map((o) => o.name), ['Thistle Tea', 'Major Healthstone', 'Mana Ruby', 'Mana Agate', 'Goblin Sapper Charge', 'Dense Dynamite']);
+  assert.deepEqual(potionsUsed(events, 1), []);
 });
