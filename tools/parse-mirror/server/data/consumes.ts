@@ -54,10 +54,40 @@ const BY_ID = new Map(consumables.map((c) => [c.id, c]));
 const BY_TEMP_ENCHANT = new Map<number, Consumable>();
 for (const c of consumables) if (c.temp && !BY_TEMP_ENCHANT.has(c.temp)) BY_TEMP_ENCHANT.set(c.temp, c);
 
+// Consumables the sim's database doesn't have, by the spell their use casts (IDs from its tooltip data). Only the raid
+// pages count them; the sim never gets them.
+const defensive = (id: number, name: string, spell: number, i: string): Consumable => ({ id, type: T.Potion, name, buffs: [spell], pc: [PotionClass.Defensive], i });
+const NOT_SIMMED = new Map(
+  [
+    defensive(4596, 'Minor Discolored Healing Potion', 1244863, 'inv_potion_35'),
+    defensive(247239, 'Lesser Discolored Healing Potion', 1244864, 'inv_potion_36'),
+    defensive(247240, 'Discolored Healing Potion', 1244865, 'inv_potion_37'),
+    defensive(247241, 'Greater Discolored Healing Potion', 1244866, 'inv_potion_38'),
+    defensive(247242, 'Superior Discolored Healing Potion', 1244867, 'inv_potion_39'),
+    defensive(241650, 'Major Discolored Healing Potion', 1231578, 'inv_potion_40'),
+    defensive(5634, 'Free Action Potion', 6615, 'inv_potion_04'),
+    defensive(20008, 'Living Action Potion', 24364, 'inv_potion_07'),
+    defensive(3387, 'Limited Invulnerability Potion', 3169, 'inv_potion_62'),
+    { id: 5514, type: T.Conjured, name: 'Mana Agate', buffs: [5405], i: 'inv_misc_gem_emerald_01' },
+  ].map((c) => [c.buffs![0], c] as const),
+);
+
+/** The consumable a cast or buff belongs to. */
+export const consumableBySpell = (spell: number) => BY_SPELL.get(spell) ?? NOT_SIMMED.get(spell);
+
 /** Potion cast spell IDs -> name and WoWSims item (raid checks count potions by cast). */
 export const POTIONS: Record<number, { name?: string; simId?: number }> = Object.fromEntries(
-  [...BY_SPELL].filter(([, c]) => c.type === T.Potion).map(([id, c]) => [id, { name: c.name, simId: c.id }]),
+  [
+    ...[...BY_SPELL].filter(([, c]) => c.type === T.Potion).map(([id, c]) => [id, { name: c.name, simId: c.id }]),
+    ...[...NOT_SIMMED].filter(([, c]) => c.type === T.Potion).map(([id, c]) => [id, { name: c.name }]),
+  ],
 );
+
+/** Dark and Demonic Rune casts. */
+export const RUNES = [27869, 16666];
+
+/** Casts of what's used in a fight besides potions and runes: Thistle Tea, healthstones, mana gems, tubers and explosives. */
+export const OTHER_CASTS = [...BY_SPELL, ...NOT_SIMMED].filter(([id, c]) => (c.type === T.Conjured || c.type === T.Explosive) && !RUNES.includes(id)).map(([id]) => id);
 
 // Temporary enchants a shaman's Windfury Totem puts on the weapon, not a consumable (every rank).
 const WINDFURY_TOTEM_ENCHANTS = new Set([563, 564, 1783, 2638, 2639]);
@@ -164,9 +194,6 @@ function poisonsFromDamage(damage: string[], has: { mh: boolean; oh: boolean }) 
   const [mh, oh = mh] = found;
   return [...(has.mh ? [] : [['Poison (MH)', mh] as const]), ...(has.oh ? [] : [['Poison (OH)', oh] as const])];
 }
-
-/** The WoWSims consumable a cast or buff belongs to. */
-export const consumableBySpell = (spell: number) => BY_SPELL.get(spell);
 
 /** The WoWSims consumable for an item ID (types, potion classes, groups). */
 export const consumableById = (id: number) => BY_ID.get(id);

@@ -3,7 +3,7 @@
 // plus the boss debuff table of each kill.
 import type { GearIssue, GuildFight, GuildSummary, PotionUse, RaidBoss, RaidUptimeRow } from '../../shared/types.ts';
 import type { Flask } from './flasks.ts';
-import { FLASK_BUFF_IDS, POTIONS as POTION_INFO, PotionClass, consumableBySpell, detectConsumes } from '../data/consumes.ts';
+import { FLASK_BUFF_IDS, OTHER_CASTS, POTIONS as POTION_INFO, PotionClass, RUNES, consumableBySpell, detectConsumes } from '../data/consumes.ts';
 import { ENCHANT_SLOTS, enchantable, itemInfo, spellName } from '../data/db.ts';
 import { closestTalentPreset } from '../sim/request.ts';
 import { specForIcon, specNameFor } from '../specs/index.ts';
@@ -97,13 +97,12 @@ export function consumesAt(info: Info | undefined, playerIcon: string, flask?: F
   };
 }
 
-// Potions (cast spell IDs) and the runes that share their purpose.
+// Potions, by cast spell ID.
 const POTIONS = Object.keys(POTION_INFO).map(Number);
-const RUNES = [27869, 16666];
 
 /** The whole log's events for the raid pages, both the same request, so they share it through the cache. */
 export const fetchRaidLog = (client: Pick<WclClient, 'events'>, report: string, fights: WclFightsResponse) =>
-  raidLogEvents(client, report, fights, [...POTIONS, ...RUNES]);
+  raidLogEvents(client, report, fights, [...POTIONS, ...RUNES, ...OTHER_CASTS]);
 
 /** One kill's part of the raid log: everyone's combatant info at the pull, and the deaths, potions and runes. */
 export function killEvents(log: WclEvent[], f: WclFight) {
@@ -154,6 +153,12 @@ export function potionsUsed(events: WclEvent[], source: number, info?: Info, pul
     .map((a) => potionUse(a.ability, `${potionName(a.ability, a.name ?? '')} (pre-pull)`, a.icon));
   return [...prepull, ...casts.map((e) => potionUse(e.ability!.guid, potionName(e.ability!.guid, e.ability!.name), e.ability!.abilityIcon))];
 }
+/** What else a player used on the kill: Thistle Tea, healthstones, mana gems, tubers and explosives. */
+export const othersUsed = (events: WclEvent[], source: number): GuildFight['others'] =>
+  events.flatMap((e) => {
+    const item = e.type === 'cast' && e.sourceID === source && e.ability && OTHER_CASTS.includes(e.ability.guid) ? consumableBySpell(e.ability.guid) : undefined;
+    return item ? [{ name: item.name, icon: item.i, item: item.id }] : [];
+  });
 // With the item's own icon: the log has the same one for both runes, and an ability's or "temp" for some potions.
 function potionUse(id: number, name: string, logIcon?: string): PotionUse {
   const item = consumableBySpell(id);

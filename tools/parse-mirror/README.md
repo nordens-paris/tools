@@ -40,7 +40,8 @@ press **Analyze**. What you get depends on the link:
 | only the report | Every player on every boss ([section 8](#8-the-whole-raid)) |
 
 The first analysis of a kill takes 10–30 seconds to fetch. Sims then run in your own browser
-and take 10–40 seconds depending on the computer (the first time the sim is downloaded, 7 MB). The buttons under the field open examples from the guild.
+and take 10–40 seconds depending on the computer (the first time the sim is downloaded, 7 MB). Under the field are the guild's three newest raids and
+example kills to try.
 
 ### 2. Overview: what should I fix first?
 
@@ -269,7 +270,8 @@ The **Recap** tab at the top is the short version, for officers after the raid:
   someone there could bring it (one paladin isn't expected to keep up two judgements).
 - **Consumables at the pull:** who lacked a flask, food, weapon oil or an elixir for the spec they played on the kill. A flask and
   elixirs stack in WoW Forever, so one doesn't stand in for the other. Elixirs hardly anyone drinks aren't asked for.
-- **Potions and runes:** on how many kills each player had one, and how many of each kind.
+- **Potions and runes:** on how many kills each player had one, and which ones they used. Thistle Tea, healthstones, mana gems,
+  tubers and explosives are listed too, but don't count as a potion.
 - **Enchants:** who lacked what. Click a name for their raid. Shoulder enchants are left out.
 
 **Copy for Discord** copies the same content as text. Something more than four players lacked is a number there instead of a

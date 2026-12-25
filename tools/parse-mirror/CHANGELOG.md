@@ -9,6 +9,31 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.21 (25 December 2026) · Windows package
+
+The newest WoWSims, the guild's latest raids on the front page, and more consumables on the recap.
+
+- **The guild's three newest raids are linked on the front page,** with the date and number of kills. A raid that several people
+  logged is listed once. They replace the whole-log example from 10 December.
+- **Potions that weren't counted:** the discolored healing potions, Free Action, Living Action and Limited Invulnerability now count as
+  defensive potions on the raid pages. A tank's own analysis shows the two strongest discolored potions too.
+- **New column on the recap: Other,** with each player's Thistle Tea, healthstones, mana gems, tubers and explosives. They don't count
+  as a potion.
+- The raid pages ask Warcraft Logs for more, so a raid you've opened before is fetched once more.
+- The guild's logs up to 23 December come with the tool.
+
+### WoWSims Forever 1.0.145 (from 1.0.134)
+
+- **Arms:** Spearing Strike does double damage to mounted enemies. The sim now knows that the three Huntresses in Elder Minderel's
+  fight are mounted.
+- **Hunter and warlock pets** get their owner's power against a creature type, from gear and consumables.
+- **Casts restart the swing timer only when the game's data says so:** healing potions, Oil of Immolation and Barkskin do, bombs
+  and sapper charges don't. Fury isn't affected.
+- **Procs:** Right Tusk of Umbrinoth (against demons) and Quel'Shalla are simmed, and Teebu's Blazing Longsword procs slightly
+  more often.
+- **Fixed:** a Fire mage with a Goblin Sapper Charge could crash the sim.
+- Sims saved in your browser run once more after this update.
+
 ## v0.9.20 (24 December 2026) · Windows package
 
 Flask and elixirs checked separately, an overview of potions, and a clearer recap.

@@ -1,4 +1,4 @@
-import type { AnalysisResult, CharacterRaids, CharacterRef, GuildRef, GuildSummary, HealerAnalysis, HealerHistory, HealerKillScores, HealerRaidSummary, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankRaidSummary } from '../../shared/types.ts';
+import type { AnalysisResult, CharacterRaids, CharacterRef, GuildRaid, GuildRef, GuildSummary, HealerAnalysis, HealerHistory, HealerKillScores, HealerRaidSummary, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankRaidSummary } from '../../shared/types.ts';
 import { getApiKey } from './apiKey.ts';
 import type { CompareMode } from './route.ts';
 
@@ -48,6 +48,8 @@ export const getReport = (code: string) => request<ReportInfo>(`/api/report/${co
 export const getCharacters = (guild?: number) => request<CharacterRef[]>(`/api/characters${guild ? `?guild=${guild}` : ''}`);
 /** Every guild on the region's servers. */
 export const getGuilds = () => request<GuildRef[]>('/api/guilds');
+/** The guild's newest raids, for the front page. */
+export const getGuildRaids = () => request<GuildRaid[]>('/api/guild-raids');
 export const getCharacterRaids = (id: number) => request<CharacterRaids>(`/api/character/${id}/raids`);
 export const getQuota = () => request<Quota>('/api/quota');
 /** browserRoles: leave the healer and tank rows to this browser (roles.ts). */

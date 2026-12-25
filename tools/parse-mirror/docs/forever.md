@@ -426,6 +426,10 @@ death: up to the last hit plus a second, or to the end when that hit came in the
 player's damage on adds makes no add fight; at most 40 adds go in, the most hit first. Each sim (yours, each top
 player's, the what-ifs) gets its own player's adds.
 
+Elder Minderel's Huntresses (Aelandra, Sylandris and the Blackthorne Huntress) fight on mounts, and since WoWSims 1.0.145
+a mounted target takes double from an Arms warrior's Spearing Strike: `MOUNTED_ADDS` in `server/sim/request.ts` marks
+them by name.
+
 The WoWSims APLs that count targets (Frost mage, warriors, hunters, Elemental and Enhancement, Balance, Destruction
 and Demonology) switch to their AoE group at three targets, the boss included; on Bandalar Kimjong's sim casts about
 eight Blizzards and puts 40% of its damage on the Treants, and his execution reads 95% instead of 116%. The rest

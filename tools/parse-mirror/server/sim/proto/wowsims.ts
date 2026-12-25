@@ -876,6 +876,9 @@ export interface BulkBuildBundle {
   settings?: BulkSettingsRef;
   checked?: boolean;
   name?: string;
+  character?: BulkSettingsRef;
+  consumables?: BulkSettingsRef;
+  buffs?: BulkSettingsRef;
 }
 export interface BulkBuildBundles {
   bundles?: BulkBuildBundle[];
@@ -2269,6 +2272,7 @@ export interface RoundState {
 }
 export interface SavedEncounter {
   encounter?: Encounter;
+  healingModel?: HealingModel;
 }
 export interface SavedEPWeights {
   epWeights?: UnitStats;
@@ -2784,6 +2788,7 @@ export interface Target {
   suppressDodge?: boolean;
   canCrush?: boolean;
   bleedImmune?: boolean;
+  mounted?: boolean;
   spellSchool?: SpellSchool;
   unitClass?: Class;
   tankIndex?: number;

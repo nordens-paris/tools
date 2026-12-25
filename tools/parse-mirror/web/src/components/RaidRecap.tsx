@@ -303,11 +303,12 @@ function Shortages({ title, hint, sub, list, good, onRaid }: { title: string; hi
   );
 }
 
-const POTION_KINDS = [
+const USED_COLUMNS = [
   { kind: 'power', label: 'Damage', title: 'Frenzy, Spellblasting, Mighty Rage and Mender\'s potions' },
   { kind: 'mana', label: 'Mana', title: 'Mana potions' },
   { kind: 'rune', label: 'Runes', title: 'Dark and Demonic Runes' },
-  { kind: 'defence', label: 'Defensive', title: 'Healing, protection and Stoneshield potions' },
+  { kind: 'defence', label: 'Defensive', title: 'Healing, protection, Stoneshield and Free Action potions' },
+  { kind: 'other', label: 'Other', title: 'Thistle Tea, healthstones, mana gems, tubers and explosives. They don\'t count as a potion.' },
 ] as const;
 
 /** What everyone drank over the boss kills: DPS players, then healers and tanks. */
@@ -331,11 +332,11 @@ function Potions({ recap, onRaid }: { recap: Recap; onRaid: OnRaid }) {
           </span>
         </div>
       </td>
-      {POTION_KINDS.map(({ kind }) => (
+      {USED_COLUMNS.map(({ kind }) => ({ kind, list: kind === 'other' ? r.others : r.drunk[kind] })).map(({ kind, list }) => (
         <td key={kind} className="num">
-          {r.drunk[kind].length ? (
+          {list.length ? (
             <span className="recap-drunk">
-              {r.drunk[kind].map((p) => (
+              {list.map((p) => (
                 <span key={p.name} title={p.item ? undefined : `${p.count}× ${p.name}`}>
                   <span className="mono">{p.count}</span>
                   <ItemIcon id={p.item} name={p.name} icon={p.icon} />
@@ -355,10 +356,10 @@ function Potions({ recap, onRaid }: { recap: Recap; onRaid: OnRaid }) {
         <div>
           <h2>
             Potions and runes
-            <Hint text="Drunk during the boss kills, or just before the pull while the buff was still up at it. Potions share a 2-minute cooldown and runes have their own, so long fights have room for more than one. For each kill, see “Potions & runes” in the table on Overview." />
+            <Hint text="Drunk during the boss kills, or just before the pull while the buff was still up at it. Potions share a 2-minute cooldown and runes have their own, so long fights have room for more than one. Other is Thistle Tea, healthstones, mana gems, tubers and explosives; those don't count as a potion. For each kill, see “Potions & runes” in the table on Overview." />
           </h2>
           <p className="sub">
-            Kills with at least one, and what they drank. Hover an icon for what it is.
+            Kills with at least one potion or rune, and what they used. Hover an icon for what it is.
             {recap.potionPct !== undefined && ` DPS players had one on ${fmt(recap.potionPct)}% of their kills, ${fmt(recap.potionsPerKill!, 1)} per kill.`}
           </p>
         </div>
@@ -371,7 +372,7 @@ function Potions({ recap, onRaid }: { recap: Recap; onRaid: OnRaid }) {
                 <tr>
                   <th>{g.name}</th>
                   <th>Kills with one</th>
-                  {POTION_KINDS.map((k) => (
+                  {USED_COLUMNS.map((k) => (
                     <th key={k.kind} className="num" title={k.title}>
                       {k.label}
                     </th>

@@ -84,6 +84,9 @@ export async function readAnswer(place: Place): Promise<{ data: unknown; savedAt
   }
 }
 
+/** The codes of the logs in the folder. */
+export const shippedReports = () => (fs.existsSync(SHIPPED_DIR) ? fs.readdirSync(SHIPPED_DIR) : []).filter((f) => f.endsWith('.pack')).map((f) => f.replace('.pack', ''));
+
 let shipped: Map<string, Place> | undefined;
 /** An answer from the shipped logs, by its name in the disk cache. */
 export async function shippedAnswer(name: string) {

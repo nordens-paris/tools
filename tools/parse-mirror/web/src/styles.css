@@ -125,7 +125,13 @@ main { padding-block: 24px 80px; display: flex; flex-direction: column; gap: 20p
 .search button { height: 40px; padding: 0 18px; font-size: 14px; }
 .examples { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
 .examples-label { font-size: 12px; color: var(--muted); }
-.example-groups { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.guild-raids { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 8px; }
+.guild-raid-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.guild-raid {
+  display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--r);
+  background: var(--raised); color: var(--fg); box-shadow: var(--shadow); text-decoration: none;
+}
+.guild-raid:hover { background: var(--sunk); text-decoration: none; }
 .example { display: flex; gap: 8px; align-items: center; height: 34px; padding: 0 12px 0 4px; border-radius: 99px; font-size: 13px; }
 .example img { width: 26px; height: 26px; border-radius: 50%; }
 .example.name { padding: 0 14px; }
@@ -219,7 +225,8 @@ section.panel { background: var(--surface); border: 1px solid var(--line); borde
 .recap-short-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .recap-share { height: 6px; border-radius: 99px; background: var(--track); overflow: hidden; }
 .recap-share > span { display: block; height: 100%; border-radius: 99px; background: var(--ok); }
-.recap-potions-share { display: grid; grid-template-columns: minmax(40px, 1fr) 62px; gap: 10px; align-items: center; }
+.t.recap-potions th, .t.recap-potions td { padding-left: 6px; padding-right: 6px; }
+.recap-potions-share { display: grid; grid-template-columns: minmax(28px, 1fr) 62px; gap: 8px; align-items: center; }
 .recap-potions-share .small { text-align: right; }
 .recap-item { display: inline-flex; }
 .recap-drunk { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; }

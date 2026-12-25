@@ -74,6 +74,8 @@ const CONSUMABLE_COOLDOWNS: Record<string, string> = {
   'Restored Healing Potion': 'Restored Healing Potion',
   'Super Healing Potion': 'Super Healing Potion',
   'Major Healing Potion': 'Major Healing Potion',
+  'Superior Discolored Healing Potion': 'Superior Discolored Healing Potion',
+  'Major Discolored Healing Potion': 'Major Discolored Healing Potion',
   Ironshield: 'Ironshield Potion',
   'Ironshield Potion': 'Ironshield Potion',
   'Heroic Potion': 'Heroic Potion',
