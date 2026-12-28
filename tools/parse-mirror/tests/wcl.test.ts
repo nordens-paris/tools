@@ -6,6 +6,7 @@ import { iconByTalents } from '../server/analysis/raidAudit.ts';
 import { detectConsumes, isRum } from '../server/data/consumes.ts';
 import { enchantable } from '../server/data/db.ts';
 import { WclClient, pruneCache } from '../server/wcl/client.ts';
+import { serverWclClient } from '../server/wcl/serverKeys.ts';
 import type { WclEvent, WclFightsResponse } from '../server/wcl/types.ts';
 import { csvText } from '../web/src/csv.ts';
 
@@ -42,6 +43,37 @@ test('a long rate limit fails at once, with the wait', async () => {
   globalThis.fetch = (async () => new Response('', { status: 429, headers: { 'retry-after': '900' } })) as typeof fetch;
   const client = new WclClient('i'.repeat(32), 'example.test');
   await assert.rejects(client.fights(code()), /rate limiting report\/fights requests for another 15 min/);
+});
+
+test('the second key is asked only while the first is rate limited, and leaves points for rankings', async () => {
+  const [first, second] = ['a', 'b'].map((c) => c.repeat(32));
+  let asked: string[] = [];
+  let left = 3000;
+  let answer = (key: string) => (key === first ? new Response('', { status: 429, headers: { 'retry-after': '900' } }) : respond(200, { fights: [], friendlies: [], lang: 'en', start: 0, end: 1 }));
+  globalThis.fetch = (async (url: string) => {
+    const key = new URL(url).searchParams.get('api_key')!;
+    asked.push(key === first ? 'first' : 'second');
+    return answer(key);
+  }) as typeof fetch;
+  const make = (env: Record<string, string>) => serverWclClient('example.test', env, { configured: () => true, pointsLeft: async () => left })!;
+  const both = make({ WCL_API_KEY: first, WCL_API_KEY_2: second });
+  await both.fights(code());
+  // The first is known to be blocked now, so it isn't asked again.
+  await both.fights(code());
+  assert.deepEqual(asked, ['first', 'second', 'second']);
+  assert.equal(both.quota().requestsLastHour, 3);
+  // Few points left on the account of the rankings, or both keys refused: the first key's wait is the answer.
+  left = 500;
+  await assert.rejects(both.fights(code()), /rate limiting report\/fights requests for another 15 min/);
+  left = 3000;
+  answer = () => respond(403, { error: 'Invalid key.' });
+  await assert.rejects(both.fights(code()), /rate limiting report\/fights/);
+  // A private report is refused by the first key, and that is the end of it.
+  asked = [];
+  const fresh = make({ WCL_API_KEY: 'c'.repeat(32), WCL_API_KEY_2: second });
+  await assert.rejects(fresh.fights(code()), /Invalid key/);
+  assert.equal(asked.length, 1);
+  assert.equal(serverWclClient('example.test', {}), undefined);
 });
 
 test('pruneCache runs without a cache folder or with one under the limit', async () => {

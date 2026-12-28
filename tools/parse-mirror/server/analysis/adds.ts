@@ -14,6 +14,8 @@ import { enemiesHit, enemyNumber } from './enemies.ts';
  */
 export interface SimAdd {
   name: string;
+  /** Its NPC ID: the name is in the language of the log. */
+  npc?: number;
   spawnSec: number;
   /** Left out: the add lived to the fight's end. */
   diesSec?: number;
@@ -91,8 +93,10 @@ export function addsOf(opts: {
   // Without the boss in the log's enemies, every hit would look like one on an add.
   if (!bosses.size) return { adds: [] };
   const names = new Map(enemies.map((e) => [e.id, e.name]));
+  const npcs = new Map(enemies.map((e) => [e.id, e.guid]));
+  const kinds = new Map<number, { npc: number; name: string; damage: number; count: number }>();
   const enemyOf = enemiesHit(damageEvents, deaths);
-  const instances = new Map<string, { name: string; damage: number; hits: number[] }>();
+  const instances = new Map<string, { name: string; npc?: number; damage: number; hits: number[] }>();
   const byAbility = new Map<string, number>();
   const onAdds: Record<string, AbilityOnAdds> = {};
   let addDamage = 0;
@@ -100,11 +104,18 @@ export function addsOf(opts: {
     if (e.type !== 'damage' || e.targetID === undefined || bosses.has(e.targetID) || e.targetIsFriendly) continue;
     const amount = Number(e.amount ?? 0) + Number(e.absorbed ?? 0);
     const k = enemyOf.get(e)!;
-    const row = instances.get(k) ?? { name: names.get(e.targetID) ?? 'Add', damage: 0, hits: [] };
+    const row = instances.get(k) ?? { name: names.get(e.targetID) ?? 'Add', npc: npcs.get(e.targetID), damage: 0, hits: [] };
     instances.set(k, row);
     row.hits.push(e.timestamp);
     row.damage += amount;
     addDamage += amount;
+    const npc = npcs.get(e.targetID);
+    if (npc) {
+      const kind = kinds.get(npc) ?? { npc, name: row.name, damage: 0, count: 0 };
+      kind.damage += amount;
+      if (row.hits.length === 1) kind.count++;
+      kinds.set(npc, kind);
+    }
     const base = plainName(e);
     const ability = e.sourceID === source ? base : (totems?.get(e.sourceID!) ?? 'Pet');
     if (ability) byAbility.set(ability, (byAbility.get(ability) ?? 0) + amount);
@@ -131,6 +142,7 @@ export function addsOf(opts: {
       .map(([name, dmg]) => ({ name, damage: dmg }))
       .sort((a, b) => b.damage - a.damage)
       .slice(0, 8),
+    ...(kinds.size ? { kinds: [...kinds.values()].sort((a, b) => b.damage - a.damage).slice(0, 8) } : {}),
   };
   if (damagePct < MIN_ADD_SHARE * 100) return { adds: [], damage };
 
@@ -148,7 +160,7 @@ export function addsOf(opts: {
         const gone = Math.min(end, last + AFTER_LAST_HIT_MS);
         const died = deaths.find((d) => d >= last);
         const until = died !== undefined && (final || died <= gone) ? Math.max(first, Math.min(died, gone)) : final && last >= end - AT_END_MS ? undefined : gone;
-        return { name: i.name, spawnSec: sec(Math.max(0, first - start)), ...(until !== undefined && until < end ? { diesSec: sec(until - start) } : {}) };
+        return { name: i.name, ...(i.npc ? { npc: i.npc } : {}), spawnSec: sec(Math.max(0, first - start)), ...(until !== undefined && until < end ? { diesSec: sec(until - start) } : {}) };
       });
     })
     .sort((a, b) => a.spawnSec - b.spawnSec);

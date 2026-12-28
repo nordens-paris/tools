@@ -74,6 +74,8 @@ export interface ConsumeUse {
   icon?: string;
   /** Taken as used without being seen on this fight (scrolls on a pet, see collect.ts). */
   assumed?: boolean;
+  /** A potion against the boss's type drunk before the pull (server/analysis/slayerPotion.ts): how long before, and whether they drank it again. */
+  prepull?: { sec: number; again?: true };
 }
 
 // WoW Forever: a flask and any number of elixirs (one per stat group) stack; jujus and Zanza potions on top.
@@ -171,6 +173,8 @@ export interface AddDamage {
   names: string[];
   /** The player's abilities by damage on adds, most first; "Pet" is all their pets' together. */
   abilities: { name: string; damage: number }[];
+  /** Damage by kind of add, most first, and how many of it they hit. Older stored analyses have none. */
+  kinds?: { npc: number; name: string; damage: number; count: number }[];
 }
 
 /** One ability's damage in a kill, from the player's damage events (server/analysis/abilityDamage.ts). */
@@ -189,6 +193,8 @@ export interface AbilityDamage {
   ticks?: number;
   /** Channelled: fewer ticks a cast means it was cut short. */
   channel?: true;
+  /** Damage on raid members a boss had charmed: Warcraft Logs counts it, the sims have nobody to hit. */
+  onRaid?: true;
 }
 
 export interface PlayerFight {
@@ -263,6 +269,8 @@ export interface PlayerFight {
   bossDebuffs: AuraUptime[];
   /** When the boss took more damage or none, on the bosses that have such phases (BOSS_PHASES in server/game.ts). */
   bossWindows?: DamageWindow[];
+  /** When the boss kept the whole raid from acting: this player's idle time that most of the others had too. Their sims sit it out. */
+  held?: { from: number; to: number }[];
   /** Seconds the player hit more than one boss at once, when the sims have the second one too (server/analysis/adds.ts). */
   severalBossesSec?: number;
   /** Debuffs this player kept on the boss (curses, DoTs), for specs that track them. */
@@ -282,8 +290,9 @@ export interface Finding {
   area: 'Rotation' | 'Cooldowns' | 'Consumes' | 'Gear' | 'Talents' | 'Fight' | 'Buffs';
   title: string;
   detail: string;
-  /** Short wording for a Fix first card: what to do, and the numbers behind it. `dps`: what it's worth, when that's measured from logs. `abilities`: the ones it is about, so no other card repeats them. */
-  fix?: { title: string; text: string; dps?: number; abilities?: string[] };
+  /** Short wording for a Fix first card: what to do, and the numbers behind it. `dps`: what it's worth, when that's measured from logs. `abilities`: the ones it is about, so no other card repeats them.
+   * `reason`: 'idle' is time not casting, the same loss as casting the main spell less often; 'missedAdd' names an add you never hit. */
+  fix?: { title: string; text: string; dps?: number; abilities?: string[]; reason?: 'idle' | 'missedAdd' };
   /**
    * Findings of the same kind (every missing enchant) show as one. `item` is this finding's part of the merged line,
    * listed under `note` with the others that share it ("10 of 10 enchant these: back, wrist").
@@ -422,10 +431,12 @@ export interface SimPlayerResult {
   /** Gear WoWSims doesn't have yet, left out of this player's sim (item names). */
   unsimmed?: string[];
   /**
-   * So much gear left out (a weapon, or two items or more) that this player's sim can't be compared
+   * So much gear left out (a weapon, or two items or more), or no weapon in the log, that this player's sim can't be compared
    * with anyone's: kept out of the group's medians, sim scale, gap tiles and Play by ability.
    */
   partialSim?: true;
+  /** The log has gear for this player but no weapon: disarmed, or changing weapons, at the pull. */
+  noWeapon?: true;
   actualDps: number;
   simDps: number;
   /** The sim of this player's setup on your kill (its length and adds), without hits taken. */

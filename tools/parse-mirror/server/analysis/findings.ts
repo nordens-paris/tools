@@ -5,7 +5,7 @@ import { noDpsTalents, talentPoints } from '../data/talents.ts';
 import { castLabel, type SpecConfig } from '../specs/types.ts';
 import { RACIALS } from './collect.ts';
 import { abilityLabel } from '../../shared/abilityCompare.ts';
-import { aliveSec } from '../../shared/death.ts';
+import { aliveSec, missedExecute } from '../../shared/death.ts';
 import { INFERNO, infernalFindings, type InfernoUse } from './infernal.ts';
 import { fmtClock, median, mostCommon as mostCommonBy } from './stats.ts';
 import { addNames } from './adds.ts';
@@ -62,6 +62,11 @@ const TRINKET_COOLDOWNS: Record<string, { item: string; ids: number[] }> = Objec
     ] as const
   ).map(([name, id]) => [name, { item: name, ids: [id] }]),
 );
+
+// Buffs that come by themselves, from hits and crits. Less of one is fewer crits or less time on the boss, which have findings of their own.
+const PROCS = ['Quick Shots', 'Flurry', 'Elemental Devastation', 'Clearcasting', "Nature's Grace", 'Shadow Trance', 'Blood Craze', 'Vengeance', 'Conviction'];
+/** Buffs named after what a button gives you: the button to press. */
+const BUTTON_FOR: Record<string, string> = { 'Frigid Power': 'Ice Barrier' };
 
 // Rage generators whose timing is about rage, not burst windows.
 const RAGE_TOOLS = ['Bloodrage', 'Berserker Rage'];
@@ -185,7 +190,7 @@ export function buildFindings(
             `${fmt(idleShare.avoidableSec, 0)}s of your idle time was more than most of the ${G} had at that point, vs a median of ${fmt(groupAvoidable, 0)}s for them` +
             `${excessDps !== undefined ? `: about ${fmt(excessDps, 0)} DPS` : ''}.` +
             `${mine ? ` Longest: ${mine}.` : ''}${sharedLine}`,
-          fix: { title: 'Close the gaps between casts', text: `${fmt(idleShare.avoidableSec, 0)} s idle where most ${G} weren't. Their own median is ${fmt(groupAvoidable, 0)} s.` },
+          fix: { title: 'Close the gaps between casts', text: `${fmt(idleShare.avoidableSec, 0)} s idle where most ${G} weren't. Their own median is ${fmt(groupAvoidable, 0)} s.`, ...(excessDps !== undefined ? { dps: excessDps } : {}), reason: 'idle' },
         });
       } else if (you.gaps.length) {
         findings.push({
@@ -223,8 +228,7 @@ export function buildFindings(
     });
   }
   // These are for the execute phase (the boss's last 20%), and you can't be blamed for one you weren't alive for.
-  const missedExecute = you.diedAtSec !== undefined && you.backAtSec === undefined && you.diedAtSec < you.durationSec * 0.85;
-  for (const name of missedExecute ? [] : spec.expectedAbilities) {
+  for (const name of missedExecute(you) ? [] : spec.expectedAbilities) {
     const m = metrics.casts.find((c) => c.key === `cpm:${name}`);
     if (!m) continue;
     const users = m.top.filter((v) => (v ?? 0) > 0).length;
@@ -263,14 +267,16 @@ export function buildFindings(
     if (m.median >= 20 && m.you < m.median - 12) {
       // Buffs that come from other players (and longer kills dilute) are context, not a mistake.
       const external = RAID_PROVIDED.includes(m.label);
+      const proc = PROCS.includes(m.label);
+      const button = BUTTON_FOR[m.label];
       // Never up, where most of them had it for most of the kill: a button they press and you don't.
       const never = m.you < 1 && m.median >= 60;
       findings.push({
-        severity: external ? 'info' : never ? 'high' : 'medium',
+        severity: external || proc ? 'info' : never ? 'high' : 'medium',
         area: 'Buffs',
         title: never && !external ? `No ${m.label}` : `Lower ${m.label} uptime`,
-        detail: `${fmt(m.you, 0)}% vs a median of ${fmt(m.median, 0)}% for the ${G}.${external ? ' This comes from your group, and a longer kill lowers the uptime share.' : ''}`,
-        ...(external ? {} : { fix: { title: `Keep up ${m.label.replace(/ \(on boss\)$/, '')}`, text: `Up ${fmt(m.you, 0)}% of the fight, ${fmt(m.median, 0)}% for the ${G}.` } }),
+        detail: `${fmt(m.you, 0)}% vs a median of ${fmt(m.median, 0)}% for the ${G}.${external ? ' This comes from your group, and a longer kill lowers the uptime share.' : proc ? ' It procs by itself: crit, haste and time on the boss give more of it.' : button ? ` It comes from ${button}.` : ''}`,
+        ...(external || proc ? {} : { fix: { title: button ? `Keep ${button} up` : `Keep up ${m.label.replace(/ \(on boss\)$/, '')}`, text: `Up ${fmt(m.you, 0)}% of the fight, ${fmt(m.median, 0)}% for the ${G}.` } }),
       });
     }
   }
@@ -603,6 +609,9 @@ function totemFindings(you: PlayerFight, top: PlayerFight[], spec: SpecConfig, G
   });
 }
 
+/** "the Foglurkers" for a kind of add that came several times, its name alone for one. */
+const addKind = (name: string, count: number) => ({ name: count >= 2 ? `the ${addNames({ names: [name], count })}` : name, many: count >= 2 });
+
 /**
  * Damage on adds: Warcraft Logs counts it, so less of it than the group is a lower parse. Names the abilities the
  * group's damage on adds came from (with their casts, AoE spells mostly) against yours.
@@ -613,7 +622,9 @@ function addFindings(you: PlayerFight, top: PlayerFight[], metrics: AnalysisResu
   if (!addDps || !addShare || !you.dps) return [];
   // Dragonbreath Chili's damage before its hotfix isn't theirs to copy (chili.ts).
   const oldChili = Math.max(0, median(top.map((p) => p.oldChiliDps ?? 0)) - (you.oldChiliDps ?? 0));
-  const lostDps = addDps.median - addDps.you - oldChili;
+  // Per second alive: dead players hit no adds, and the time they were dead has a card of its own.
+  const alive = aliveSec(you) / you.durationSec;
+  const lostDps = (addDps.median - oldChili) * alive - addDps.you;
   // Under 3% of your DPS is noise: who stood where when a pack came.
   if (lostDps < you.dps * 0.03) return [];
   const casts = (p: PlayerFight, name: string) => p.casts.find((c) => c.name === name || c.name === abilityLabel(name))?.casts;
@@ -640,18 +651,34 @@ function addFindings(you: PlayerFight, top: PlayerFight[], metrics: AnalysisResu
   const yourText = yours.length
     ? `; yours from ${castsList(yours.map((a) => [a.name, casts(you, a.name)]), '')}.`
     : `; you cast ${list(theirs.map((n) => `${abilityLabel(n)} ${casts(you, n) ?? 0} times`))}.`;
+  // An add most of them fought and you never touched says more than which spell they used on it. Not for someone dead for
+  // good long before the kill: that add may have come after.
+  const kindDps = (p: PlayerFight, npc: number) => (p.adds?.kinds?.find((k) => k.npc === npc)?.damage ?? 0) / aliveSec(p);
+  const kinds = missedExecute(you) || (you.adds && !you.adds.kinds) ? [] : top.flatMap((p) => p.adds?.kinds ?? []);
+  const [skipped] = [...new Set(kinds.map((k) => k.npc))]
+    .map((npc) => {
+      const same = kinds.filter((k) => k.npc === npc);
+      // Names are in the language of each log.
+      const name = mostCommonBy(same.map((k) => k.name), (n) => n)!;
+      return { ...addKind(name, median(same.map((k) => k.count))), theirs: median(top.map((p) => kindDps(p, npc))), yours: kindDps(you, npc) };
+    })
+    .filter((k) => k.theirs >= lostDps * 0.4 && k.yours < k.theirs * 0.1)
+    .sort((a, b) => b.theirs - a.theirs);
   const missed = theirs.filter((n) => !casts(you, n) && avgCasts(n) >= 2).map(abilityLabel);
   return [
     {
       severity: lostDps >= you.dps * 0.1 ? 'high' : 'medium',
       area: 'Rotation',
-      title: missed.length ? `${missed.join(' and ')} on the adds` : `Less damage on adds than the ${G}`,
+      title: skipped ? `${skipped.yours ? 'Hardly any' : 'No'} damage on ${skipped.name}` : missed.length ? `${missed.join(' and ')} on the adds` : `Less damage on adds than the ${G}`,
       detail:
         `${Gc} did a median of ${fmt(addDps.median, 0)} DPS on adds (${fmt(addShare.median, 0)}% of their damage); you did ${fmt(addDps.you, 0)} (${fmt(addShare.you, 0)}%). ` +
         `Warcraft Logs counts damage on adds, so that's about ${fmt(lostDps, 0)} DPS of your parse${oldChili >= 5 ? ` (${fmt(oldChili, 0)} more was Dragonbreath Chili before its hotfix, which nobody can repeat)` : ''}.${theirText}${theirText ? yourText : ''}`,
       fix: {
-        title: missed.length ? `Use ${missed.join(' and ')} on the adds` : 'Hit the adds more',
-        text: `You did ${fmt(addDps.you, 0)} DPS on them, the ${G} ${fmt(addDps.median, 0)}.`,
+        title: skipped ? `Hit ${skipped.name}` : missed.length ? `Use ${missed.join(' and ')} on the adds` : 'Hit the adds more',
+        text: skipped
+          ? `You did ${fmt(skipped.yours, 0)} DPS on ${skipped.many ? 'them' : 'it'}, the ${G} ${fmt(skipped.theirs, 0)}${theirs.length ? `, mostly with ${theirs.map(abilityLabel).join(', ')}` : ''}.`
+          : `You did ${fmt(addDps.you, 0)} DPS on them, the ${G} ${fmt(addDps.median, 0)}.`,
+        ...(skipped ? { reason: 'missedAdd' as const } : {}),
         dps: lostDps,
         abilities: theirs,
       },

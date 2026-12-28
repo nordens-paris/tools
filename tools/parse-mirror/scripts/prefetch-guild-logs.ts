@@ -11,7 +11,8 @@ import path from 'node:path';
 
 import { guildSummary } from '../server/analysis/guild.ts';
 import { GUILD_ID } from '../server/game.ts';
-import { WclClient, readCache } from '../server/wcl/client.ts';
+import { readCache } from '../server/wcl/client.ts';
+import { serverWclClient } from '../server/wcl/serverKeys.ts';
 import { SHIPPED_DIR, writePack } from '../server/wcl/shippedLogs.ts';
 import { wclV2 } from '../server/wcl/v2.ts';
 
@@ -26,7 +27,8 @@ const logs = await wclV2().guildReportsById(GUILD_ID, count);
 // An empty list is Warcraft Logs having a bad day, not a guild without raids: the folder stays as it is.
 if (!logs.length) throw new Error('Warcraft Logs listed no logs for the guild.');
 
-const client = new WclClient(process.env.WCL_API_KEY ?? '');
+const client = serverWclClient();
+if (!client) throw new Error('WCL_API_KEY is not set (see .env.example).');
 // The page's parses come from v2 and change: not wanted here.
 client.reportPercentiles = async () => [];
 

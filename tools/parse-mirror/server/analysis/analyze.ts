@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 
 import { aliveSec } from '../../shared/death.ts';
+import { likeYou } from '../../shared/playStyle.ts';
 import type { AnalysisResult, ComparisonGroup, Finding, MetricRow, PlayerFight } from '../../shared/types.ts';
 import { BadRequest } from '../errors.ts';
 import { mayBeDps, specForIcon, specNameFor, supportedSpecs } from '../specs/index.ts';
@@ -16,6 +17,7 @@ import { collectPlayerFight, findFight, type PlayerFightRaw } from './collect.ts
 import { addNames } from './adds.ts';
 import { buildFindings } from './findings.ts';
 import { markSharedGaps } from './gaps.ts';
+import { bossBreaks } from './phases.ts';
 import { infernoUses, usedInfernal } from './infernal.ts';
 import { bossMeleeShares, TANKED_SHARE } from './tank/data.ts';
 import { median } from './stats.ts';
@@ -121,8 +123,11 @@ export async function analyze(
           : m === 'reference'
             ? await referenceCandidates(client, spec, report, fights, fight, refs, groupWarnings, actor)
             : await topCandidates(client, spec, fight.boss);
-      const top = await collectTopPlayers(client, spec, candidates, TOP_N, exclude, groupWarnings, log);
+      let failure: string | undefined;
+      const top = await collectTopPlayers(client, spec, candidates, TOP_N, exclude, groupWarnings, log, (why) => (failure ??= why));
       if (m === 'reference') rankByDps(top);
+      // Players there were, but none could be read: that is the reason to give, not that there are none.
+      if (!top.length && failure) throw new Error(`None of the ${group.players} could be read: ${failure}`);
       if (top.length) {
         picked = { group, top, warnings: groupWarnings, ranked: candidates.filter((c) => !c.hidden).length };
         break;
@@ -164,6 +169,11 @@ export async function analyze(
   if (!fight.kill && top.length) warnings.push(`This fight was a wipe; the ${group.players} are compared on kills, so expect differences.`);
   // Before the findings: "Time not casting" counts only the gaps most of the group didn't have.
   markSharedGaps(you, top, spec.caster);
+  // What the boss forces on everyone, every sim sits out too.
+  for (const p of [you, ...top]) {
+    const held = bossBreaks(fight.boss, p.fight.gaps, p.bossHp, p.fight.durationSec);
+    if (held.length) p.fight.held = held;
+  }
 
   const metrics = buildMetrics(spec, you.fight, top.map((t) => t.fight));
   // Only when the group summoned an Infernal and you didn't: was yours on cooldown, or used later?
@@ -171,7 +181,9 @@ export async function analyze(
     spec.className === 'Warlock' && !usedInfernal(you.fight) && top.some((t) => usedInfernal(t.fight))
       ? await infernoUses(client, report, fights, fightId, actor).catch(() => undefined)
       : undefined;
-  const groupFindings = buildFindings(spec, you.fight, top.map((t) => t.fight), metrics, group, infernos);
+  // Survival is played from range or in melee: held against the players who do it your way.
+  const { peers, noun } = likeYou(you.fight, top.map((t) => t.fight));
+  const groupFindings = buildFindings(spec, you.fight, peers, noun ? buildMetrics(spec, you.fight, peers) : metrics, noun ? { players: `${group.players} ${noun}` } : group, infernos);
   // A tank is judged by threat and staying alive, not by a DPS rotation: say so, and leave out the
   // rotation and cooldown findings, which would compare a tank with DPS players and a DPS sim.
   const tankedShare = await tankedPromise;
@@ -209,6 +221,7 @@ export async function analyze(
         (unsimmed.partial ? ': your simmed DPS reads too low, so Execution, the DPS gap and the what-ifs are off.' : ' and reads a little low.'),
     );
   }
+  if (unsimmed.noWeapon) warnings.push('The log has no weapon for you at the pull, so your simmed DPS reads far too low: Execution, the DPS gap and the what-ifs are off.');
   if (you.fight.talentSource === 'preset') {
     warnings.push("The log has no talent tree for you, so the sim uses the standard build with your tree split.");
   }
@@ -445,6 +458,8 @@ export async function collectTopPlayers(
   exclude: { report: string; fight: number; name?: string; server?: string } | undefined,
   warnings: string[],
   log: (msg: string) => void = () => {},
+  /** Told why most of the players who couldn't be read were left out. */
+  onFailure?: (why: string) => void,
 ): Promise<PlayerFightRaw[]> {
   const top: PlayerFightRaw[] = [];
   const candidates = ranked.filter(
@@ -480,6 +495,8 @@ export async function collectTopPlayers(
     });
     log(`Collected ${top.length}/${count} players to compare with`);
   }
+  const [mostly] = [...skipped].sort((a, b) => b[1].length - a[1].length);
+  if (mostly) onFailure?.(mostly[0]);
   for (const [why, who] of skipped) {
     const names = who.length > 4 ? `${who.length} players, from ${who[0]} to ${who.at(-1)}` : who.join(', ');
     warnings.push(`Skipped ${names}: ${why}`);

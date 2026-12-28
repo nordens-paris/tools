@@ -128,7 +128,7 @@ export async function demonicSacrificeOf(ctx: Parameters<NonNullable<SpecConfig[
   const who = `source.name="${ctx.actorName.replace(/"/g, '\\"')}"`;
   const [events, infos] = await Promise.all([
     ctx.client.events('damage-done', ctx.report, 0, reportEnd, { filter: `encounterid > 0 and ${who} and ability.name in (${dots.map((d) => `"${d}"`).join(', ')}) and hitType = 1` }).catch(() => [] as WclEvent[]),
-    playerLogEvents(ctx.client, ctx.report, ctx.fights, ctx.actorName)
+    playerLogEvents(ctx.client, ctx.report, ctx.fights, ctx.actorName, ctx.fights.fights.find((f) => f.id === ctx.fightId)?.boss ?? 0)
       .then((all) => all.filter((e) => e.type === 'combatantinfo'))
       .catch(() => [] as WclEvent[]),
   ]);
@@ -274,7 +274,8 @@ const ONE_TARGET = '{"cmp":{"op":"OpEq","lhs":{"numberTargets":{}},"rhs":{"const
  * Warlocks on adds, from the log. Hellfire (sim/warlock/hellfire.go) burns every enemy within reach each second, and
  * the warlock too.
  * - Hellfire only for a warlock who cast it. Without it, the rotation's Hellfire and its step into melee range go.
- * - Affliction with Wrack keeps its DoTs on the boss. Its multi-target logic curses and DoTs every target, which is
+ * - Affliction with Wrack keeps its DoTs on the boss, and Corruption and Bane of Agony on as many adds as the warlock did in the
+ *   log (Old Gloomlurker's Foglurkers: one or two, for a quarter of the top players' damage). Its multi-target logic curses and DoTs every target, which is
  *   built for several bosses and loses on short-lived adds (805 to 612 DPS on Bandalar's Treants).
  * - With Hellfire in the log, Affliction gets the Destruction rotation's own Hellfire: step in and channel it while
  *   three targets are within 5 yards. As players do when a wave comes, it goes ahead of the DoTs and cuts a Wrack
@@ -283,6 +284,11 @@ const ONE_TARGET = '{"cmp":{"op":"OpEq","lhs":{"numberTargets":{}},"rhs":{"const
  * - Out of mana for the next one (1,300), it Life Taps. The rotation only does under 6% mana, and until then started a Wrack
  *   and cut it short every 1.5 seconds: a third of the log's Hellfire hits on the Council of Thorns, where adds are up all fight.
  */
+const ADD_DOTS = [
+  { name: 'Bane of Agony', spellId: 11713, tickSec: 2 },
+  { name: 'Corruption', spellId: 11672, tickSec: 3 },
+];
+
 export function warlockAdds(apl: AplRotation, player: PlayerUse, aplFile: string) {
   const hellfire = castOften(player, 'Hellfire');
   if (aplFile === 'warlock-aff-wrack.apl.json') {
@@ -292,6 +298,13 @@ export function warlockAdds(apl: AplRotation, player: PlayerUse, aplFile: string
     }
     const curses = apl.groups?.find((g) => g.name === 'Single/Multi Target Curse Logic');
     if (curses) curses.actions = curses.actions.filter((a) => !JSON.stringify(a).includes('"changeTarget"'));
+    // The boss's own DoTs come first; these then find it dotted and go to the adds.
+    const onBoss = apl.priorityList.findIndex((i) => JSON.stringify(i.action.groupReference ?? '').includes('Single Target DoT Logic'));
+    const onAdds = ADD_DOTS.flatMap(({ name, spellId, tickSec }): AplListItem[] => {
+      const adds = Math.round((player.addTicks?.[name] ?? 0) * tickSec);
+      return adds ? [{ action: { condition: JSON.parse(`{"cmp":${SEVERAL_TARGETS}}`), strictMultidot: { spellId: { spellId, rank: 6 }, maxDots: adds + 1, maxOverlap: { const: { val: '0ms' } } } } }] : [];
+    });
+    if (onBoss >= 0) apl.priorityList.splice(onBoss + 1, 0, ...onAdds);
   }
   if (!hellfire) {
     for (const item of apl.priorityList) if (castsHellfire(item) || 'move' in item.action) item.hide = true;

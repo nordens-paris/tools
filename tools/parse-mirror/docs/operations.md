@@ -110,6 +110,7 @@ The scripts are saved as UTF-8 with BOM; otherwise Windows PowerShell shows non-
 | Variable | Meaning |
 |---|---|
 | `WCL_API_KEY` | The server's Warcraft Logs v1 key (from the profile on forever.warcraftlogs.com, "V1 Client Key"). Optional: without it visitors must enter their own |
+| `WCL_API_KEY_2` | Optional: a second v1 key, used only while the first is rate limited (`server/wcl/serverKeys.ts`). It can be of the v2 client's account: the two share 3,600 points an hour, so it stops while fewer than 800 are left, which stay for rankings |
 | `WCL_CLIENT_ID` / `WCL_CLIENT_SECRET` | Warcraft Logs v2 client (forever.warcraftlogs.com/api/clients) for rankings, parses and raid rankings. Server only: set in `.env` and in the Render dashboard, never logged or shown. Without them rankings are empty, and the server writes one warning |
 | `WCL_V2_HOST` | Where the v2 API and tokens are fetched (default `classic.warcraftlogs.com`; `forever.warcraftlogs.com` has no v2 API) |
 | `WCL_CONCURRENCY` | Calls to Warcraft Logs at once per key (default 8; all keys together three times that). Each takes about 0.4 s, so this sets the speed; the per-minute limit still applies |
@@ -173,7 +174,7 @@ push an existing folder (`git remote add origin ...` and `git push -u origin mai
 2. Choose **New → Blueprint** and the repo. Render reads `render.yaml` and creates a free
    web service with the right build and start commands.
 3. Render asks for the value of `WCL_API_KEY`: paste your v1 key. It's only stored at Render.
-   Add `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET` the same way for rankings.
+   Add `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET` the same way for rankings, and `WCL_API_KEY_2` if you have a second key.
 4. Press **Apply**. The first build takes a few minutes.
 
 (Without the blueprint: **New → Web Service**, choose the repo, set *Build Command* to

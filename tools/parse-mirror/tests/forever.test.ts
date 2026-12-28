@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { aplGroupsFor, loadRotation, raidAurasOf, setupFromRaw, unsimmedGear, type SimPlayerSetup } from '../server/sim/request.ts';
+import { aplGroupsFor, consumablesSpec, loadRotation, raidAurasOf, setupFromRaw, unsimmedGear, type SimPlayerSetup } from '../server/sim/request.ts';
 import { startingStance, stancesFor } from '../server/analysis/stance.ts';
 import { warriorArms } from '../server/specs/warrior-arms.ts';
 import { warriorFury } from '../server/specs/warrior-fury.ts';
@@ -867,18 +867,26 @@ test('mana a boss mechanic paid for goes to the sim as MP5', () => {
   assert.equal(Math.round(free.uptimePct), 33);
   assert.equal(Math.round(free.mp5 * 10) / 10, 14.4);
   assert.equal(freeManaOf([cast(30_000, 260)], 12, 0, 100_000), undefined);
+  // The log gives no cost for a free cast: it counts as what the spell cost before, or as their average if they never paid for it.
+  const spell = (type: string, t: number, guid: number, cost?: number) => ({ type, timestamp: t, sourceID: 12, ability: { guid }, classResources: [{ type: 0, ...(cost ? { cost } : {}) }] });
+  const unpriced = [spell('cast', 1_000, 1, 300), spell('cast', 2_000, 2, 200), { type: 'applydebuff', timestamp: 10_000, ability: PO }, spell('cast', 20_000, 1), spell('begincast', 21_000, 3), spell('cast', 22_000, 3), spell('cast', 23_000, 4)];
+  assert.equal(freeManaOf(unpriced, 12, 0, 100_000)!.mana, 300 + 250);
 });
 
 test('gear the sim lacks: a weapon or two items make the sim partial', () => {
   // 990001-990003 stand for items WoWSims doesn't have yet (Onyxia's loot until 1.0.37); Lionheart Helm (12640) is in it.
   const gear = (slots: Record<number, number>) => Array.from({ length: 19 }, (_, i) => (slots[i] ? { id: slots[i] } : { id: 0 })) as never;
-  assert.deepEqual(unsimmedGear(gear({ 0: 12640 }), false), { ids: [], partial: false });
-  assert.deepEqual(unsimmedGear(gear({ 0: 12640, 11: 990001 }), false), { ids: [990001], partial: false });
+  assert.deepEqual(unsimmedGear(gear({ 0: 12640, 15: 11684 }), false), { ids: [], partial: false });
+  assert.deepEqual(unsimmedGear(gear({ 0: 12640, 11: 990001, 15: 11684 }), false), { ids: [990001], partial: false });
   assert.deepEqual(unsimmedGear(gear({ 15: 990002 }), false), { ids: [990002], partial: true });
   assert.equal(unsimmedGear(gear({ 11: 990001, 1: 990003 }), false).partial, true);
   // A ranged weapon is a hunter's main weapon, anyone else's stat stick.
-  assert.equal(unsimmedGear(gear({ 17: 990002 }), false).partial, false);
+  assert.equal(unsimmedGear(gear({ 15: 11684, 17: 990002 }), false).partial, false);
   assert.equal(unsimmedGear(gear({ 17: 990002 }), true).partial, true);
+  // Gear without a weapon: disarmed at the pull. No gear at all is another matter (nothing is simmed).
+  assert.deepEqual(unsimmedGear(gear({ 0: 12640 }), false), { ids: [], partial: true, noWeapon: true });
+  assert.deepEqual(unsimmedGear(gear({ 0: 12640, 15: 11684 }), true), { ids: [], partial: true, noWeapon: true });
+  assert.deepEqual(unsimmedGear([], false), { ids: [], partial: false });
 });
 
 test('Blessing of Wisdom and Mana Tide come from their mana ticks, as WoW Forever logs no buff for them', () => {
@@ -1271,13 +1279,56 @@ test("one player's whole-log events come in one request, for the long buffs and 
     fights: [{ id: 1, boss: 1, start_time: 100, end_time: 1000 }],
     friendlies: [{ id: 1, name: 'Tinky', fights: [{ id: 1 }] }],
   } as never;
-  const long = await longBuffEvents(client, 'r', fights, 'Tinky');
+  const long = await longBuffEvents(client, 'r', fights, 'Tinky', 1);
   assert.deepEqual(long.map((e) => e.type), ['applybuff', 'removebuff']);
-  const pulls = await pullsOf(client, 'r', fights, 1, 'Tinky');
+  const pulls = await pullsOf(client, 'r', fights, 1, 'Tinky', 1);
   assert.ok(pulls.pulls[0].info);
   // Both asked the same thing, so the client's cache sends it once: one summary request over the whole log.
   assert.equal(new Set(requests).size, 1);
   assert.match(requests[0], /^summary \(target\.name="Tinky" and type in \("applybuff".*\) or \(type="combatantinfo" and source\.name="Tinky"\)$/);
+  // On an Elemental the potion against those is asked for too; on any other boss the request stays as it was.
+  assert.ok(!requests[0].includes('1252558'));
+  await longBuffEvents(client, 'r', fights, 'Tinky', 3338);
+  assert.match(requests.at(-1)!, /1252558/);
+});
+
+test('a potion against the boss’s type from before the pull is in the sim beside the one of the fight', async () => {
+  const { drunkBefore, slayerFromLog } = await import('../server/analysis/slayerPotion.ts');
+  const PURGING = 1252558;
+  const e = (sec: number, type: string, target = 1) => ({ timestamp: 1_000_000 + sec * 1000, type, sourceID: target, targetID: target, ability: { guid: PURGING, name: 'Potion of Elemental Purging' } }) as never;
+  const [start, end] = [1_000_000, 1_110_000];
+  // Old Gloomlurker's first: drunk at -1117 s, run out, and again at -99.7 s.
+  const events = [e(-1117.2, 'applybuff'), e(-817.2, 'removebuff'), e(-99.7, 'applybuff'), e(-20, 'applybuff', 2)];
+  const aura = slayerFromLog(events, PURGING, 1, start, end)!;
+  assert.deepEqual([aura.uptimePct, aura.bands], [100, [[0, 110]]]);
+  assert.deepEqual(drunkBefore(aura, events, 1, start, 110), { sec: 99.7 });
+  // Run out before the pull, drunk too long ago, or someone else's: none.
+  assert.equal(slayerFromLog(events.slice(0, 2), PURGING, 1, start, end), undefined);
+  assert.equal(slayerFromLog([e(-310, 'applybuff')], PURGING, 1, start, end), undefined);
+  assert.equal(slayerFromLog(events, PURGING, 3, start, end), undefined);
+  // From the buff table: by when it ran out, or as early as a whole kill allows. One drunk in the fight is no such thing.
+  const band = (...bands: [number, number][]) => ({ id: PURGING, name: 'x', uptimePct: 50, uses: 1, bands });
+  assert.deepEqual(drunkBefore(band([0, 180], [349, 500]), [], 1, start, 500), { sec: 120, again: true });
+  assert.deepEqual(drunkBefore(band([0, 100]), [], 1, start, 100), { sec: 120 });
+  assert.deepEqual(drunkBefore(band([0, 290]), [], 1, start, 290), { sec: 10 });
+  assert.equal(drunkBefore(band([5.2, 128]), [], 1, start, 128), undefined);
+  // The table's rows have the starts and the uptime, no bands: up to 180 s, then from 373 to the end at 453 s.
+  const row = (uptimePct: number, ...starts: number[]) => ({ id: PURGING, name: 'x', uptimePct, uses: 0, starts });
+  assert.deepEqual(drunkBefore(row((260 / 453) * 100, 0, 373), [], 1, start, 453), { sec: 120, again: true });
+  assert.deepEqual(drunkBefore(row(100, 0.001), [], 1, start, 100), { sec: 120 });
+  assert.equal(drunkBefore(row(96, 5.167), [], 1, start, 128), undefined);
+
+  const potion = (simId: number, name: string, prepull?: { sec: number; again?: true }) => ({ category: 'Potion' as const, name, simId, simulated: true, ...(prepull ? { prepull } : {}) });
+  const warlock = (await import('../server/specs/index.ts')).specs.find((s) => s.key === 'warlock-affliction')!;
+  const setup = (consumes: ReturnType<typeof potion>[]) => ({ name: 'X', race: 'RaceOrc', gear: [], consumes, flags: {}, talents: '', specOptions: {}, aplFile: 'warlock-sm-ruin.apl.json', timing: { cooldowns: [] } }) as unknown as SimPlayerSetup;
+  const both = setup([potion(250954, 'Potion of Elemental Purging', { sec: 99.7 }), potion(250937, 'Major Spellblasting Potion')]);
+  assert.equal(consumablesSpec(both).offensivePotId, 250937);
+  assert.deepEqual(consumablesSpec(both).potions, [250954, 250937]);
+  assert.deepEqual(loadRotation(warlock, both).prepullActions![0], { action: { castSpell: { spellId: { itemId: 250954 } } }, doAtValue: { const: { val: '-99.7s' } } });
+  // Alone it isn't drunk a second time, unless the player did.
+  assert.equal(consumablesSpec(setup([potion(250954, 'P', { sec: 50 })])).offensivePotId, undefined);
+  assert.equal(consumablesSpec(setup([potion(250954, 'P', { sec: 50, again: true })])).offensivePotId, 250954);
+  assert.equal(consumablesSpec(setup([potion(250954, 'P')])).offensivePotId, 250954);
 });
 
 test('the raid pages read everything but tables from one whole-log request, split per kill', async () => {
@@ -1518,6 +1569,14 @@ test('warlocks Hellfire the adds when they did in the log, and Affliction keeps 
   assert.equal(multiTarget(plain), false);
   assert.ok(!JSON.stringify(plain.groups?.find((g) => g.name === 'Single/Multi Target Curse Logic')).includes('changeTarget'));
   assert.equal(rotationOf('warlock-aff-wrack.apl.json', ['Wrack']), 'none');
+  // DoTs on adds in the log: as many targets as they had, after the boss's own. A tick now and then is none.
+  const dotter = { ...player, aplFile: 'warlock-aff-wrack.apl.json', used: { used: ['Wrack'], ownAuras: [], addTicks: { Corruption: 0.4, 'Bane of Agony': 1.1, Wrack: 1 } } } as never;
+  const dotted = shown(loadRotation(warlockAffliction, dotter));
+  assert.equal(rotationAdds(warlockAffliction, dotter), 'dots');
+  const dots = dotted.flatMap((i, n) => (i.action.strictMultidot ? [{ n, ...(i.action.strictMultidot as { spellId: { spellId: number }; maxDots: number }) }] : []));
+  assert.deepEqual(dots.map((d) => [d.spellId.spellId, d.maxDots]), [[11713, 3], [11672, 2]]);
+  assert.ok(dotted.findIndex((i) => JSON.stringify(i.action).includes('Single Target DoT Logic')) === dots[0].n - 1);
+  assert.ok(!shown(loadRotation(warlockAffliction, { ...player, aplFile: 'warlock-aff-wrack.apl.json', used: { used: ['Wrack'], ownAuras: [], addTicks: { Corruption: 0.1 } } } as never)).some((i) => i.action.strictMultidot));
 
   // With Hellfire: the step in and the Hellfire go ahead of the DoTs, and a Wrack channel stops for it.
   const hf = rotation('warlock-aff-wrack.apl.json', ['Wrack', 'Hellfire']);

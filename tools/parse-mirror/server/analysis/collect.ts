@@ -8,7 +8,7 @@ import { onBossBands, onBossTime } from './bossDebuffs.ts';
 import { debuffCastsFilter, debuffCastsOf, type DebuffCast, type TankDebuff } from './debuffCasts.ts';
 import { hitsOn, loggedHits, rageFromHits, type LoggedHit } from './hits.ts';
 import type { AbilityCasts, AuraUptime, CooldownUse, GearItem, PetSummary, PlayerFight } from '../../shared/types.ts';
-import { FLASK_BUFF_IDS, PET_SCROLL_IDS, detectConsumes, tempEnchantName, type DetectedConsumes } from '../data/consumes.ts';
+import { FLASK_BUFF_IDS, PET_SCROLL_IDS, detectConsumes, slayerPotion, tempEnchantName, type DetectedConsumes } from '../data/consumes.ts';
 import { enchantInfo, enchantLabel, enchantable, fixedSpellName, itemInfo, spellName } from '../data/db.ts';
 import { talentRank } from '../data/talents.ts';
 import { GEAR_SLOT, bonusSkill, bossDodgePct, dualWields, gearHitRating, specialMissPct, spellMissPct } from './weaponSkill.ts';
@@ -17,6 +17,7 @@ import { closestTalentPreset } from '../sim/request.ts';
 import { abilityDamage } from './abilityDamage.ts';
 import { damagePace, type DamagePace } from './pace.ts';
 import { bossHpTimeline, type BossHpPoint } from './gaps.ts';
+import { CHARMED } from '../../shared/abilityCompare.ts';
 import { addsInPhases, damageWindows, executeShare, lostControl, type LostControl } from './phases.ts';
 import { WINDFURY_HITS, WINDFURY_TOTEM, raidTotems, windfuryBands, windfuryUptime } from './totems.ts';
 import { castLabel, type SpecConfig } from '../specs/types.ts';
@@ -28,6 +29,7 @@ import { wclV2 } from '../wcl/v2.ts';
 import { FREE_MANA_DEBUFFS, freeManaOf, isBossEnemy, isPullInfo, normalizeCombatantInfo } from '../wcl/forever.ts';
 import { oldChiliDamage } from './chili.ts';
 import { flasksAtPulls, pullsOf } from './flasks.ts';
+import { drunkBefore, slayerFromLog } from './slayerPotion.ts';
 import { assumedClassBuffs, longBuffEvents, longBuffUptimes, withAssumedBuffs, withLongBuffs } from './longBuffs.ts';
 import { DEBUFF_EVENT_TYPES, auraTable } from './auraEvents.ts';
 import { assumedEventBuffs } from './eventBuffs.ts';
@@ -707,6 +709,9 @@ export function castCounts(
   return { casts, castsByName };
 }
 
+/** What the damage table calls a target that is a player. */
+const PLAYER_CLASSES = new Set(['Druid', 'Hunter', 'Mage', 'Paladin', 'Priest', 'Rogue', 'Shaman', 'Warlock', 'Warrior']);
+
 /**
  * How much of the fight the player was acting, and the gaps when they weren't. Cast-time spells are busy from
  * begincast to cast; instants on the GCD take one GCD. Execute is missing from cast events on fresh, so its damage
@@ -893,7 +898,7 @@ async function collectFight(
     client.events('damage-done', report, start, end, { sourceid: source }),
     spec.resourceAtPull ? resourceAt(client, report, start, source, spec.resourceAtPull) : Promise.resolve(undefined),
     // Long class buffs over the whole log: see longBuffs.ts.
-    longBuffEvents(client, report, fights, actor.name),
+    longBuffEvents(client, report, fights, actor.name, fight.boss),
     // The boss's own buffs, on the bosses where they change the damage it takes.
     BOSS_PHASES[fight.boss] ? client.table<WclTableAuras>('buffs', report, { start, end, hostility: 1 }) : Promise.resolve(undefined),
     // With several bosses, which of them the raid's debuffs were on: the table has them together.
@@ -989,6 +994,8 @@ async function collectFight(
   if (spec.petUptime && mainPet?.actor !== undefined) mainPet.uptimePct = petUptimePct(damageEvents, start, end, mainPet.actor);
   const unmodeled = damage.entries.filter((e) => spec.sim.unmodeledDamage?.includes(spellName(e.guid, e.name))).reduce((sum, e) => sum + e.total, 0);
   const oldChili = oldChiliDamage(damageEvents, source);
+  // The Sayaad charm raid members: what the player did to them is in the table (and the ranking), but not in the events.
+  const onRaid = damage.entries.reduce((sum, e) => sum + (e.targets ?? []).filter((t) => PLAYER_CLASSES.has(t.type)).reduce((s, t) => s + t.total, 0), 0);
   const bossDamage = damageEvents.filter((e) => e.type === 'damage' && bosses.has(e.targetID!)).reduce((sum, e) => sum + Number(e.amount ?? 0) + Number(e.absorbed ?? 0), 0);
   const unmodeledNames = spec.sim.unmodeledDamage ?? [];
   const names = { source, aliases: spec.outcomeAliases, totems: pets.totems };
@@ -1049,9 +1056,12 @@ async function collectFight(
   // is only listed with the consumes; the sim can't have it.
   const logFlask = [...tableBuffs.map((b) => b.id), ...(combatant?.auras ?? []).map((a) => a.ability)].some((id) => FLASK_BUFF_IDS.includes(id))
     ? undefined
-    : await pullsOf(client, report, fights, source, actor.name).then((own) => flasksAtPulls(own.pulls, longEvents, source, `${spec.className}-${spec.specName}`)[own.fightIds.indexOf(fight.id)]);
+    : await pullsOf(client, report, fights, source, actor.name, fight.boss).then((own) => flasksAtPulls(own.pulls, longEvents, source, `${spec.className}-${spec.specName}`)[own.fightIds.indexOf(fight.id)]);
   const flaskBuff: AuraUptime[] = logFlask?.id ? [{ id: logFlask.id, name: logFlask.name, icon: logFlask.icon, uptimePct: 100, uses: 0, bands: [[0, (end - start) / 1000]] }] : [];
-  const buffs = [...tableBuffs, ...flaskBuff, ...fromTicks, ...(windfury ? [windfury] : []), ...raidTotems(fights, fight, source, logEvents, windfury?.bands ?? windfuryBands(raidHadWindfury, raidHadWindfury, [], durationSec), { physical: !spec.caster })]
+  // The potion against the boss's type, drunk before the pull.
+  const slayer = slayerPotion(bossInfo(fight.boss).mobType);
+  const slayerBuff = slayer && !tableBuffs.some((b) => b.id === slayer.buff) ? slayerFromLog(longEvents, slayer.buff, source, start, end) : undefined;
+  const buffs = [...tableBuffs, ...(slayerBuff ? [slayerBuff] : []), ...flaskBuff, ...fromTicks, ...(windfury ? [windfury] : []), ...raidTotems(fights, fight, source, logEvents, windfury?.bands ?? windfuryBands(raidHadWindfury, raidHadWindfury, [], durationSec), { physical: !spec.caster })]
     .sort((a, b) => b.uptimePct - a.uptimePct);
   // Boss debuffs keep when they were up, for the sim's debuff windows: of the time the player was on the boss.
   const bossIds = new Set(bossActors.map((a) => a.id));
@@ -1097,6 +1107,8 @@ async function collectFight(
     ohTempEnchant: oh?.temporaryEnchant,
     damage: damage.entries.map((e) => e.name),
   });
+  const early = slayer && drunkBefore(buffs.find((b) => b.id === slayer.buff), longEvents, source, start, durationSec);
+  if (early) for (const c of consumes.list) if (c.simId === slayer.id) c.prepull = early;
   if (logFlask && !logFlask.id) consumes.list.push({ category: 'Flask', name: logFlask.name, icon: logFlask.icon, simulated: false });
   // A guessed flask keeps "(guessed)" in its name (see likelyNaturalFlask).
   if (logFlask?.how === 'guess') for (const c of consumes.list) if (c.category === 'Flask' && c.simId) c.name = logFlask.name;
@@ -1186,11 +1198,12 @@ async function collectFight(
       totalDamage,
       dps: durationSec ? totalDamage / durationSec : 0,
       // All damage, adds included, as Warcraft Logs ranks it, less what the sim can't model (e.g. an Infernal, or the Chili of before its hotfix).
+      // Charmed raid members stay in: the player spent the time on them, and the sim spends it on the boss.
       simComparableDps: durationSec && totalDamage ? (totalDamage - unmodeled - oldChili) / durationSec : 0,
       ...(oldChili && durationSec ? { oldChiliDps: oldChili / durationSec } : {}),
       ...(durationSec && bossDamage ? { bossDps: bossDamage / durationSec } : {}),
       ...(adds.damage ? { adds: adds.damage } : {}),
-      abilityDamage: abilityDamage(damageEvents, { ...names, bosses, channels: new Set([...Object.keys(spec.channels ?? {}), ...Object.keys(spec.tickedChannels ?? {})]) }),
+      abilityDamage: [...abilityDamage(damageEvents, { ...names, bosses, channels: new Set([...Object.keys(spec.channels ?? {}), ...Object.keys(spec.tickedChannels ?? {})]) }), ...(onRaid ? [{ name: CHARMED, damage: onRaid, addDamage: 0, hits: 0, targets: 1, onRaid: true as const }] : [])],
       avgItemLevel,
       talentSplit,
       talents,

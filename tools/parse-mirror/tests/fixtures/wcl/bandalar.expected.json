@@ -1589,66 +1589,79 @@
   "adds": [
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 32.4,
     "diesSec": 44.5
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 32.4,
     "diesSec": 48.3
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 32.4,
     "diesSec": 51.2
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 39.6,
     "diesSec": 49.2
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 39.6,
     "diesSec": 50.4
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 39.6,
     "diesSec": 49.3
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 47.3,
     "diesSec": 51.6
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 92.5,
     "diesSec": 118
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 92.5,
     "diesSec": 108.6
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 92.5,
     "diesSec": 93.5
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 101.1,
     "diesSec": 111.2
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 101.1,
     "diesSec": 118
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 117.9,
     "diesSec": 118
    }
@@ -2629,6 +2642,14 @@
      {
       "name": "Deep Wound",
       "damage": 679
+     }
+    ],
+    "kinds": [
+     {
+      "npc": 249823,
+      "name": "Treant",
+      "damage": 26907,
+      "count": 13
      }
     ]
    },
@@ -6850,71 +6871,85 @@
   "adds": [
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.5,
     "diesSec": 51.2
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.5,
     "diesSec": 49.2
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.5,
     "diesSec": 50.2
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.5,
     "diesSec": 49.2
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.5,
     "diesSec": 44.5
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.5,
     "diesSec": 51.5
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.5,
     "diesSec": 49.3
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 94.3,
     "diesSec": 109.3
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 94.3,
     "diesSec": 117.6
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 94.3,
     "diesSec": 110.6
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 94.3,
     "diesSec": 118.6
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 99.1,
     "diesSec": 121.6
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 101.2,
     "diesSec": 117.6
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 101.2,
     "diesSec": 117.6
    }
@@ -6962,6 +6997,14 @@
      {
       "name": "Explosive Trap",
       "damage": 12331
+     }
+    ],
+    "kinds": [
+     {
+      "npc": 249823,
+      "name": "Treant",
+      "damage": 26991,
+      "count": 14
      }
     ]
    },
@@ -10759,71 +10802,85 @@
   "adds": [
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.9,
     "diesSec": 49.3
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.9,
     "diesSec": 50.1
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.9,
     "diesSec": 49.2
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.9,
     "diesSec": 50.1
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.9,
     "diesSec": 44.1
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.9,
     "diesSec": 50.1
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 42.9,
     "diesSec": 49.2
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 105.3,
     "diesSec": 112.3
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 105.3,
     "diesSec": 110
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 105.3,
     "diesSec": 112.3
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 105.3,
     "diesSec": 112.3
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 105.3,
     "diesSec": 111.3
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 105.3,
     "diesSec": 112.3
    },
    {
     "name": "Treant",
+    "npc": 249823,
     "spawnSec": 105.3,
     "diesSec": 113.8
    }
@@ -10880,6 +10937,14 @@
      {
       "name": "Touch of the Grave",
       "damage": 302
+     }
+    ],
+    "kinds": [
+     {
+      "npc": 249823,
+      "name": "Treant",
+      "damage": 37680,
+      "count": 14
      }
     ]
    },

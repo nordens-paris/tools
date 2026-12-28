@@ -119,16 +119,24 @@ export function debuffWindows(events: AuraEvent[], id: number, start: number, en
 
 /**
  * The mana a free-cast mechanic paid for: the cost of the player's casts while it was up, as MP5 over the fight
- * (`classResources[].cost` on each cast; type 0 is mana).
+ * (`classResources[].cost` on each cast; type 0 is mana). A cast it made free can have no cost in the log: it counts as
+ * what the same spell cost the player when they paid for it, usually before the debuff. One with a cast time that they never
+ * paid for counts as their average paid spell.
  */
 export function freeManaOf(events: AuraEvent[], source: number, start: number, end: number) {
   for (const [idStr, name] of Object.entries(FREE_MANA_DEBUFFS)) {
     const windows = debuffWindows(events, Number(idStr), start, end);
     if (!windows.length) continue;
     const inside = (t: number) => windows.some(([a, b]) => t >= a && t <= b);
-    const mana = events
-      .filter((e) => e.type === 'cast' && e.sourceID === source && inside(e.timestamp))
-      .reduce((s, e) => s + (e.classResources?.find((r) => r.type === 0)?.cost ?? 0), 0);
+    const casts = events.filter((e) => e.type === 'cast' && e.sourceID === source);
+    const costOf = (e: AuraEvent) => e.classResources?.find((r) => r.type === 0)?.cost ?? 0;
+    const paid = new Map<number, number>();
+    for (const e of casts) if (e.ability) paid.set(e.ability.guid, Math.max(paid.get(e.ability.guid) ?? 0, costOf(e)));
+    const prices = [...paid.values()].filter((c) => c > 0);
+    const average = prices.length ? prices.reduce((s, c) => s + c, 0) / prices.length : 0;
+    const withCastTime = new Set(events.filter((e) => e.type === 'begincast' && e.sourceID === source).map((e) => e.ability?.guid));
+    const priceOf = (e: AuraEvent) => costOf(e) || paid.get(e.ability?.guid ?? 0) || (withCastTime.has(e.ability?.guid) ? average : 0);
+    const mana = casts.filter((e) => inside(e.timestamp)).reduce((s, e) => s + priceOf(e), 0);
     const upMs = windows.reduce((s, [a, b]) => s + b - a, 0);
     const hastePct = averageStacks(events, Number(idStr), start, end) * (HASTE_PER_STACK_PCT[Number(idStr)] ?? 0);
     if (mana > 0 || hastePct > 0) return { name, uptimePct: (upMs / (end - start)) * 100, mana, mp5: (mana / ((end - start) / 1000)) * 5, hastePct };

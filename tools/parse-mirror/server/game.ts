@@ -104,6 +104,28 @@ export const BOSS_PHASES: Record<number, BossPhases> = {
   3348: { buffs: [{ id: 1270643, name: 'Unstable Dream', multiplier: 1.15, speed: 1.2 }, { id: 1270648, name: 'Dreamless Waking', multiplier: 2 }] },
   // Gharalis: immune while Kathris is out, then Unstable Possession to the end of the kill.
   3345: { buffs: [{ id: 1287664, name: 'Unstable Possession', multiplier: 1.2 }], awayUntil: { name: 'Immune', buff: 1287664 } },
+  // Sonya Darkhallow: hits on her do 1 damage while her Avatar of Vengeance is out, about a minute.
+  3490: { buffs: [{ id: 1292836, name: 'Avatar of Vengeance', multiplier: 0 }] },
+};
+
+/**
+ * When a boss keeps the whole raid from acting, for bosses where the log shows it only in what everyone does: from the pull
+ * (`atSec`), from when its health drops to a mark (`atHp`), for `sec` seconds, or until the kill ends (`closingSec`: a gap in the
+ * last seconds that lasts to the end). Measured on the top players' kills of December 2026, the share of the time they were idle:
+ * - Sonya, about 20 kills of two specs: under 20% before each mark, 45 to 95% for 24 s from it (her Deepening Shadows).
+ * - Del'lynar, about 30 kills of three specs: under 20% before 0:45 and 1:45, 15 to 60% for 20 s after. Her Time Stop holds
+ *   everyone for the last 6 to 14 s of nearly every kill.
+ * How long is up to each player, so their sims sit out only the idle time in it that most of the others had too (bossBreaks).
+ */
+export interface BossBreaks {
+  atSec?: number[];
+  atHp?: number[];
+  sec: number;
+  closingSec?: number;
+}
+export const BOSS_BREAKS: Record<number, BossBreaks> = {
+  3487: { atSec: [45, 105], sec: 22, closingSec: 16 },
+  3490: { atHp: [75, 50, 25], sec: 28 },
 };
 
 /**
@@ -132,6 +154,15 @@ const ENCOUNTER_ZONES: { from: number; to: number; zoneId: number }[] = [
   { from: 3337, to: 3349, zoneId: 16597 }, // Hyjal Summit
   { from: 3483, to: 3491, zoneId: 16871 }, // The Barrow Deeps
 ];
+
+/**
+ * An add's armor, by NPC ID. Most have 3566 (the Council's, Bandalar's, Nythus') or within 5% of it (Onyxia's whelps 3402,
+ * Kathris' imps and the Foglurkers 3677). The casters among them have about what a caster boss has: Huntress Aelandra and
+ * Sylandris and the Avatar of Vengeance 3022, the Corrupted Tear 2978.
+ */
+const ADD_ARMOR = 3566;
+const CASTER_ADDS = [254160, 254161, 261108, 264891];
+export const addArmor = (npc: number | undefined) => (npc !== undefined && CASTER_ADDS.includes(npc) ? CASTER_ARMOR : ADD_ARMOR);
 
 /** A boss's own armor in a fight with several. */
 export const npcArmor = (encounterId: number, npc: number | undefined) => (npc !== undefined && CASTER_NPCS.includes(npc) ? CASTER_ARMOR : bossInfo(encounterId).armor);

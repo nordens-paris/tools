@@ -63,6 +63,11 @@ export const deadSec = (d: OwnDeath, durationSec: number) => Math.max(0, (d.back
 /** The share of the kill a player was alive for. At least a quarter: a few seconds say little about the rest. */
 export const aliveShare = (m: { deadSec?: number; durationSec: number }) => (m.durationSec ? Math.max(0.25, 1 - (m.deadSec ?? 0) / m.durationSec) : 1);
 
+/** Dead for good this far into the kill, a player had little or none of its execute phase (the boss's last 20%). */
+const EXECUTE_FROM = 0.85;
+export const missedExecute = (p: { durationSec: number; diedAtSec?: number; backAtSec?: number }) =>
+  p.diedAtSec !== undefined && p.backAtSec === undefined && p.diedAtSec < p.durationSec * EXECUTE_FROM;
+
 /** Seconds a DPS player (PlayerFight) was alive on the kill. */
 export const aliveSec = (p: { durationSec: number; diedAtSec?: number; backAtSec?: number }) =>
   p.durationSec - (p.diedAtSec === undefined ? 0 : deadSec({ atSec: p.diedAtSec, backAtSec: p.backAtSec }, p.durationSec));

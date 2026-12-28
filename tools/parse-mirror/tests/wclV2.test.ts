@@ -406,3 +406,26 @@ test('class and spec IDs and names translate both ways', () => {
   assert.equal(slugify('Arugal (AU)'), 'arugal-au');
   assert.equal(slugify('Ra-den'), 'raden');
 });
+
+test('too many logins is said as that, and a short wait is waited out', async () => {
+  const logins = (answers: Response[]) => {
+    let n = 0;
+    globalThis.fetch = (async () => answers[Math.min(n++, answers.length - 1)]) as typeof fetch;
+    return () => n;
+  };
+  const make = () => new WclV2({ host: host(), clientId: 'id', clientSecret: 'secret', loginRetryMs: 1 });
+  const token = (w: WclV2) => (w as unknown as { accessToken(): Promise<string> }).accessToken();
+  const limited = (after?: string) => new Response('', { status: 429, headers: after ? { 'retry-after': after } : {} });
+  const long = logins([limited('1377')]);
+  await assert.rejects(token(make()), /rate limiting logins for another 23 min \(too many requests, not wrong credentials\)/);
+  assert.equal(long(), 1);
+  const short = logins([limited(), json(200, { token_type: 'Bearer', expires_in: 3600, access_token: 'tok' })]);
+  assert.equal(await token(make()), 'tok');
+  assert.equal(short(), 2);
+  logins([limited()]);
+  await assert.rejects(token(make()), /rate limiting logins \(too many/);
+  logins([json(401, {})]);
+  await assert.rejects(token(make()), /refused the v2 client credentials \(401\)/);
+  logins([json(503, {})]);
+  await assert.rejects(token(make()), /v2 login failed \(503\)/);
+});

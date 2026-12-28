@@ -19,6 +19,9 @@ services:
       # Set in the Render dashboard (never in git).
       - key: WCL_API_KEY
         sync: false
+      # Optional: a second v1 key, used only while the first is rate limited.
+      - key: WCL_API_KEY_2
+        sync: false
       # Warcraft Logs v2 client for rankings (WoW Forever); also only in the dashboard.
       - key: WCL_CLIENT_ID
         sync: false

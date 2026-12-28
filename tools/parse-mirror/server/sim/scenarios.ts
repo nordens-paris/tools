@@ -20,6 +20,7 @@ import { groupGapSe, meanSe, pairedSe, seededDelta, seedSe, sumSeeds, type SeedN
 import { procLuck } from './procs.ts';
 import type { SimDps } from './runner.ts';
 import { withGroupCooldowns, withGroupTalents, withGroupWeaves, withMissingEnchants } from './whatIfs.ts';
+import { likeYou } from '../../shared/playStyle.ts';
 
 /** Runs one WoWSims request: the command line tool on this machine, or a browser (browser.ts). */
 export type SimRun = (request: unknown) => Promise<SimDps>;
@@ -97,10 +98,13 @@ export async function runScenarios(
   // Gear WoWSims doesn't have yet is left out of a player's sim; a weapon or more and their sim can't be compared.
   const unsimmed = (raw: PlayerFightRaw) => unsimmedGear(raw.combatant?.gear ?? [], spec.wcl.actorType === 'Hunter');
   // The gear what-if takes the best player whose gear the sim has all of (else at least their weapons).
-  const best = top.find((t) => t.combatant && !unsimmed(t).ids.length) ?? top.find((t) => t.combatant && !unsimmed(t).partial);
-  const topConsumes = popularConsumes(top);
-  const consumes = upgradeConsumes(you, topConsumes, popularFlags(top));
-  const topConsumeSources = top.map((t) => ({ buffs: t.fight.buffs, durationSec: t.fight.durationSec }));
+  // What to copy comes from the players who play your way (a Survival hunter in melee or at range).
+  const { peers } = likeYou(you.fight, top.map((t) => t.fight));
+  const alike = top.filter((t) => peers.includes(t.fight));
+  const best = alike.find((t) => t.combatant && !unsimmed(t).ids.length) ?? alike.find((t) => t.combatant && !unsimmed(t).partial);
+  const topConsumes = popularConsumes(alike);
+  const consumes = upgradeConsumes(you, topConsumes, popularFlags(alike));
+  const topConsumeSources = alike.map((t) => ({ buffs: t.fight.buffs, durationSec: t.fight.durationSec }));
   const consumeEnv = withConsumablesFrom(yourEnv, topConsumeSources, durationSec);
   // A buff in both lists keeps the consume list's line.
   const consumeEnvChanges = consumeEnv.detected
@@ -187,7 +191,7 @@ export async function runScenarios(
   }
 
   // The enchants you're missing and the group's talents, each on its own: a quick fix, unlike their gear.
-  const enchants = group.mode === 'baseline' ? undefined : withMissingEnchants(you, top);
+  const enchants = group.mode === 'baseline' ? undefined : withMissingEnchants(you, alike);
   if (enchants)
     scenarios.push({
       key: 'enchants',
@@ -196,7 +200,7 @@ export async function runScenarios(
       changes: enchants.changes,
       player: { ...yourSetup, gear: enchants.gear },
     });
-  const talents = group.mode === 'baseline' ? undefined : withGroupTalents(you, top, spec);
+  const talents = group.mode === 'baseline' ? undefined : withGroupTalents(you, alike, spec);
   if (talents)
     scenarios.push({
       key: 'talents',
@@ -206,7 +210,7 @@ export async function runScenarios(
       player: talents.player,
     });
 
-  const cooldowns = group.mode === 'baseline' ? undefined : withGroupCooldowns(you, top, spec);
+  const cooldowns = group.mode === 'baseline' ? undefined : withGroupCooldowns(you, alike, spec);
   if (cooldowns)
     scenarios.push({
       key: 'cooldowns',
@@ -215,7 +219,7 @@ export async function runScenarios(
       changes: cooldowns.changes,
       player: cooldowns.player,
     });
-  const weaves = group.mode === 'baseline' ? undefined : withGroupWeaves(you, top, spec);
+  const weaves = group.mode === 'baseline' ? undefined : withGroupWeaves(you, alike, spec);
   if (weaves)
     scenarios.push({
       key: 'weaves',
@@ -315,6 +319,7 @@ export async function runScenarios(
         rank: raw.fight.rank,
         ...(gaps.ids.length ? { unsimmed: gaps.ids.map((id) => raw.fight.gear.find((g) => g.id === id)?.name ?? `item ${id}`) } : {}),
         ...(gaps.partial ? { partialSim: true as const } : {}),
+        ...(gaps.noWeapon ? { noWeapon: true as const } : {}),
         actualDps: raw.fight.simComparableDps,
         simDps: own.avg,
         simDpsOnYourTime: onYourTime.avg,
@@ -405,6 +410,7 @@ export async function runScenarios(
             `Left out of ${e.name}'s sim (not in WoWSims yet): ${e.unsimmed!.join(', ')}.` +
             (e.partialSim ? (e.rank ? ' Too much to compare their sim, so they are left out of the group’s medians and scale.' : ' Your sim reads too low, so your execution and gaps are off.') : ''),
         ),
+      ...execution.filter((e) => e.noWeapon && e.rank).map((e) => `The log has no weapon for ${e.name}, so their sim can’t be compared: they are left out of the group’s medians and scale.`),
       `Boss armor ${bossOf(encounter).armor}; execute phase ${Math.round((encounter.executeProportion ?? 0.2) * 100)}% of the fight${encounter.executeProportion ? ' (from your Executes)' : ' (assumed)'}.`,
       ...(encounter.windows ?? []).map((w) => `${w.name}, ${Math.round(w.from)}–${Math.round(w.to)} s: ${w.multiplier ? `the boss takes ${Math.round((w.multiplier - 1) * 100)}% more damage${w.speed ? ` and everyone attacks and casts ${Math.round((w.speed - 1) * 100)}% faster` : ''}` : 'the boss can’t be damaged'}, in the sim too.`),
       ...(you.fight.severalBossesSec ? [`You hit more than one boss at once for ${you.fight.severalBossesSec} s: your sims have the others as extra targets then, with the armor and debuffs they had.`] : []),
@@ -570,8 +576,8 @@ function upgradeConsumes(you: PlayerFightRaw, top: ConsumeUse[], flags: Pick<Sim
   let keptPotion: string | undefined;
   for (const c of top) {
     if (list.some((x) => x.name === c.name)) continue;
-    // One-per-kind consumes replace yours in the same category; stacking ones add.
-    const i = c.simId && !STACKING.includes(c.category) ? list.findIndex((x) => x.category === c.category && x.simId) : -1;
+    // One-per-kind consumes replace yours in the same category; stacking ones add, and so does a potion from before the pull.
+    const i = c.simId && !STACKING.includes(c.category) ? list.findIndex((x) => x.category === c.category && x.simId && !x.prepull === !c.prepull) : -1;
     const restores = (use: ConsumeUse) => !!consumableById(use.simId!)?.pc?.includes(PotionClass.Resource);
     if (i >= 0 && c.category === 'Potion' && restores(list[i]) && !restores(c)) {
       keptPotion = list[i].name;

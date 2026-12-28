@@ -1596,6 +1596,7 @@ export interface ItemSwap {
 export interface LoggedFear {
   fromSec?: number;
   toSec?: number;
+  holdsAll?: boolean;
 }
 export interface LoggedHit {
   atSec?: number;

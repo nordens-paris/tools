@@ -127,3 +127,16 @@ test('bosses are told apart by key, so a localized log lines up when keyed by NP
   const zh = hp(80).map((p) => ({ ...p, boss: p.boss === 'npc:23418' ? '苦痛精华' : '欲望精华' }));
   assert.equal(shareGaps(you, [player(180, [[80, 10]], zh)], 'hp').sharedSec, 0);
 });
+
+test('a gap the kill ends in goes with the others’ last one, wherever theirs began', () => {
+  // The boss holds everyone at the end: 12 s here, 8 to 14 s there, at other seconds and another health.
+  const group = [player(100, [[92, 8]]), player(150, [[136, 14]]), player(130, [[120, 10]])];
+  const you = player(200, [[188, 12], [60, 5]]);
+  for (const align of ['hp', 'time'] as const) {
+    const r = shareGaps(you, group, align);
+    assert.equal(r.gaps.find((g) => g.start === 188)!.sharedSec, 10);
+    assert.equal(r.gaps.find((g) => g.start === 60)!.sharedSec, 0);
+  }
+  // One that stopped before the end is a gap like any other.
+  assert.equal(shareGaps(player(200, [[185, 5]]), group, 'time').sharedSec, 0);
+});

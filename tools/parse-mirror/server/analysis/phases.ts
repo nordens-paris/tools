@@ -1,7 +1,7 @@
 // When a boss takes more damage than usual, or none: from its own buffs in the log and from the player's hits on it.
 // The sims fight the boss with the same windows (wowsims-patches/damage-windows.patch).
-import type { DamageWindow } from '../../shared/types.ts';
-import { BOSS_FEARS, BOSS_PHASES } from '../game.ts';
+import type { DamageWindow, IdleGap } from '../../shared/types.ts';
+import { BOSS_BREAKS, BOSS_FEARS, BOSS_PHASES } from '../game.ts';
 import type { WclAura, WclEvent } from '../wcl/types.ts';
 import type { SimAdd } from './adds.ts';
 import type { BossHpPoint } from './gaps.ts';
@@ -54,6 +54,8 @@ export function damageWindows(encounterId: number, auras: Pick<WclAura, 'guid' |
 
 /** A time the player couldn't act, in seconds from the pull. */
 export interface LostControl {
+  /** The boss held everyone, pets too (BOSS_BREAKS), and nothing that stops a fear helps. */
+  all?: true;
   from: number;
   to: number;
 }
@@ -79,6 +81,27 @@ export function lostControl(encounterId: number, events: WclEvent[], source: num
   return out;
 }
 
+/**
+ * When a boss kept the player from acting with nothing in the log to say so (BOSS_BREAKS): their own idle time in its breaks,
+ * for as long as at least half of the players compared with were idle there too (`gaps`, once markSharedGaps has been over
+ * them). Someone who kept casting loses nothing in their sim, and a break taken longer than the others' stays their own.
+ */
+export function bossBreaks(encounterId: number, gaps: Pick<IdleGap, 'start' | 'duration' | 'sharedSec'>[], bossHp: BossHpPoint[], durationSec: number): LostControl[] {
+  const breaks = BOSS_BREAKS[encounterId];
+  if (!breaks) return [];
+  const from = [...(breaks.atSec ?? []), ...(breaks.atHp ?? []).flatMap((pct) => bossHp.find((p) => p.pct <= pct)?.t ?? [])];
+  const spans = from.map((t) => ({ from: t, to: t + breaks.sec }));
+  const isLast = (g: { start: number; duration: number }) => breaks.closingSec !== undefined && g.start >= durationSec - breaks.closingSec && g.start + g.duration >= durationSec - 1;
+  return gaps
+    .flatMap((g): LostControl[] => {
+      const shared = Math.min(g.duration, g.sharedSec ?? 0);
+      const inSpan = spans.find((s) => g.start < s.to && g.start + g.duration > s.from);
+      if (shared <= 0 || !(inSpan || isLast(g))) return [];
+      return [{ from: g.start, to: round(g.start + shared) }];
+    })
+    .sort((a, b) => a.from - b.from);
+}
+
 /** How long before the last hit on a boss who goes out of reach the player can have been on the add already. */
 const ADD_LEAD_SEC = 1;
 
@@ -94,7 +117,7 @@ export function addsInPhases(adds: SimAdd[], windows: DamageWindow[], durationSe
       const dies = add.diesSec ?? durationSec;
       const visits = away.map((w) => ({ from: Math.max(add.spawnSec, w.from - ADD_LEAD_SEC), to: Math.min(dies, w.to) })).filter((v) => v.to > v.from);
       if (!visits.length) return [add];
-      return visits.map(({ from, to }): SimAdd => ({ name: add.name, spawnSec: round(from), ...(to < durationSec ? { diesSec: round(to) } : {}) }));
+      return visits.map(({ from, to }): SimAdd => ({ name: add.name, ...(add.npc ? { npc: add.npc } : {}), spawnSec: round(from), ...(to < durationSec ? { diesSec: round(to) } : {}) }));
     })
     .sort((a, b) => a.spawnSec - b.spawnSec);
 }

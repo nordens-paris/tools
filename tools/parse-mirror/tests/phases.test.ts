@@ -7,12 +7,13 @@ import { MAX_ADD_TARGETS, addLanes, addsOf } from '../server/analysis/adds.ts';
 import { bossTurns, debuffsPerBoss, mainBossArmor, mainBossDebuffs, secondBosses } from '../server/analysis/severalBosses.ts';
 import { oldChiliDamage } from '../server/analysis/chili.ts';
 import { enemiesHit } from '../server/analysis/enemies.ts';
-import { addsInPhases, damageWindows, executeShare, lostControl } from '../server/analysis/phases.ts';
+import { BOSS_PHASES } from '../server/game.ts';
+import { addsInPhases, bossBreaks, damageWindows, executeShare, lostControl } from '../server/analysis/phases.ts';
 import { raidTotems, windfuryBands, windfuryUptime } from '../server/analysis/totems.ts';
 import { debuffSets, detectedWithUptimes, forDamageOf, forTank } from '../server/sim/debuffSplit.ts';
 import { buildEnvironment, windfuryShare, withTopRaidBuffs, withWindfuryUp } from '../server/sim/environment.ts';
 import { groupGapSe } from '../server/sim/noise.ts';
-import { buildRequest, onCurrentTarget } from '../server/sim/request.ts';
+import { buildRequest, encounterOf, onCurrentTarget } from '../server/sim/request.ts';
 import { specs } from '../server/specs/index.ts';
 import type { AuraUptime } from '../shared/types.ts';
 import type { WclEvent, WclFight, WclFightsResponse } from '../server/wcl/types.ts';
@@ -184,6 +185,9 @@ test('Onyxia’s fear is time the sims sit out, for as long as the log has it', 
   const req = buildRequest({ spec: hunter, player, env: buildEnvironment([], [], { durationSec: 150 }), durationSec: 150, encounter: { id: 251084, name: 'Onyxia', feared }, iterations: 1 });
   const fears = (req.raid!.parties![0].players![0] as { loggedFears?: unknown }).loggedFears;
   assert.deepEqual(fears, [{ fromSec: 100, toSec: 103.5 }, { fromSec: 140, toSec: 140.7 }]);
+  // What a boss kept everyone from doing holds the pet too.
+  const { feared: both } = encounterOf({ fight: { encounter: { id: 3487, name: 'x' }, held: [{ from: 47, to: 53 }] }, feared: [{ from: 60, to: 62 }] } as never);
+  assert.deepEqual(both, [{ from: 47, to: 53, all: true }, { from: 60, to: 62 }]);
 });
 
 test('an add that comes twice is there twice, and only while the boss isn’t', () => {
@@ -261,4 +265,25 @@ test('Dragonbreath Chili of before its hotfix is known by its hits', () => {
   assert.equal(oldChiliDamage([bite(65), bite(75), bite(120, { hitType: 2 })], 1), 0);
   assert.equal(oldChiliDamage([bite(700), bite(700)], 1), 1400 - 140);
   assert.equal(oldChiliDamage([bite(700, { sourceID: 2 })], 1), 0);
+});
+
+test('what a boss forces on everyone is sat out, for as long as the others did', () => {
+  const hp = [{ t: 0, boss: 'Sonya', pct: 100 }, { t: 40, boss: 'Sonya', pct: 74.5 }, { t: 80, boss: 'Sonya', pct: 49 }, { t: 120, boss: 'Sonya', pct: 24 }];
+  const gaps = [{ start: 42, duration: 10, sharedSec: 7 }, { start: 82, duration: 6, sharedSec: 0 }, { start: 100, duration: 0 + 5, sharedSec: 5 }, { start: 20, duration: 8, sharedSec: 8 }, { start: 125, duration: 4, sharedSec: 9 }];
+  // Hers come at 75, 50 and 25% health. One nobody else had stays the player's own, and so does one at another time.
+  assert.deepEqual(bossBreaks(3490, gaps, hp, 160), [{ from: 42, to: 49 }, { from: 100, to: 105 }, { from: 125, to: 129 }]);
+  // Del'lynar's go by the clock, and her last one lasts to the end of the kill.
+  assert.deepEqual(bossBreaks(3487, [{ start: 47, duration: 8, sharedSec: 6 }, { start: 80, duration: 5, sharedSec: 5 }, { start: 151, duration: 9, sharedSec: 9 }], [], 160), [{ from: 47, to: 53 }, { from: 151, to: 160 }]);
+  assert.deepEqual(bossBreaks(3348, gaps, hp, 160), []);
+});
+
+test('hits on Sonya count for nothing while her Avatar is out', () => {
+  assert.deepEqual(BOSS_PHASES[3490].buffs.map((b) => [b.id, b.multiplier]), [[1292836, 0]]);
+});
+
+test('adds are known by NPC ID: caster armor for the casters, and mounts in any language', () => {
+  const player = { name: 'x', race: 'RaceOrc', gear: [], consumes: [], flags: {}, talents: '', specOptions: {}, aplFile: 'warrior-fury.apl.json', skipSpells: [], timing: { cooldowns: [] } } as never;
+  const adds = [{ name: 'Охотница', npc: 254160, spawnSec: 5, diesSec: 20 }, { name: 'Treant', npc: 1, spawnSec: 21, diesSec: 40 }, { name: 'Blackthorne Huntress', spawnSec: 41 }];
+  const targets = buildRequest({ spec: spec('Warrior', 'Fury'), player, env: buildEnvironment([], []), durationSec: 70, encounter: { id: 3485, name: 'x', adds }, iterations: 1 }).encounter!.targets!.slice(1) as { name: string; stats: number[]; mounted?: boolean }[];
+  assert.deepEqual(targets.map((t) => [t.name, t.stats[27], !!t.mounted]), [['Охотница', 3022, true], ['Treant', 3566, false], ['Blackthorne Huntress', 3566, true]]);
 });
