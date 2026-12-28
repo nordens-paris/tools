@@ -19,7 +19,7 @@ import { debuffsFor, diedAt, placeAmongDps, playerRaidBuffs, potionsUsed, raidDe
 import type { WclActor, WclParse } from '../server/wcl/types.ts';
 import { isPlayer, type WclCombatantInfo, type WclFight, type WclFightsResponse } from '../server/wcl/types.ts';
 import type { WclReader } from '../server/wcl/reader.ts';
-import { bossMeleeShare, bossMeleeShares, bossMeleeSwingShare, heldAuraBands, keptAuraUp, TANKED_SHARE } from '../server/analysis/tank/data.ts';
+import { bossMeleeShare, bossMeleeShares, bossMeleeSwingShare, heldAuraBands, TANKED_SHARE, withHeldAuras } from '../server/analysis/tank/data.ts';
 import { flatThreat, mitigationOf, ruleMult, talentDefense, talentThreatMult } from '../server/analysis/tank/metrics.ts';
 import { mitigationFindings } from '../server/analysis/tank/compare.ts';
 import type { TankMetrics } from '../shared/types.ts';
@@ -580,19 +580,21 @@ test("the Protection Paladin's threat is WoWSims Forever's", () => {
   assert.ok(noThreat.includes(1310925) && !noThreat.includes(1324296));
 });
 
-test("Righteous Fury from before the pull: the report's last event before it decides, and with none the log's start", () => {
-  const ev = (timestamp: number, type: string) => ({ timestamp, type, ability: { guid: 25780, name: 'Righteous Fury' } }) as WclEvent;
-  const min = 60_000;
-  assert.equal(keptAuraUp([ev(1 * min, 'applybuff')], 20 * min, 30 * min), true);
-  assert.equal(keptAuraUp([ev(1 * min, 'applybuff')], 40 * min, 30 * min), false);
-  assert.equal(keptAuraUp([ev(1 * min, 'applybuff'), ev(25 * min, 'refreshbuff')], 40 * min, 30 * min), true);
-  assert.equal(keptAuraUp([ev(1 * min, 'applybuff'), ev(5 * min, 'removebuff')], 10 * min, 30 * min), false);
-  // A removebuff at a death doesn't count for a buff that stays through it: up from the refresh before.
-  assert.equal(keptAuraUp([ev(1 * min, 'refreshbuff'), ev(5 * min, 'removebuff')], 10 * min, 30 * min, [5 * min + 300]), true);
-  assert.equal(keptAuraUp([ev(1 * min, 'refreshbuff'), ev(5 * min, 'removebuff')], 10 * min, 30 * min, [7 * min]), false);
-  // Cast before the log began.
-  assert.equal(keptAuraUp([], 10 * min, 30 * min), true);
-  assert.equal(keptAuraUp([], 45 * min, 30 * min), false);
+test("Righteous Fury counts as up unless the pull shows it being put on or taken off", async () => {
+  const ev = (timestamp: number, type: string, at = 25780) => ({ timestamp, type, ability: { guid: at, name: at === 25780 ? 'Righteous Fury' : 'Other' } }) as WclEvent;
+  const tank = { id: 7, name: 'Tank', type: 'Paladin', icon: 'Paladin-Protection' } as never;
+  const fury = async (events: WclEvent[], deaths: number[] = []) => {
+    const client = { events: async () => events } as unknown as WclReader;
+    const { auras } = await withHeldAuras(client, 'r', 1000, 21_000, tank, { totalTime: 20_000, auras: [] }, undefined, [], deaths);
+    const a = auras.find((x) => x.name === 'Righteous Fury');
+    return [a?.totalUptime, a?.assumed];
+  };
+  // Nothing in the pull: up, and marked as not in the log.
+  assert.deepEqual(await fury([ev(3000, 'applybuff', 1)]), [20_000, true]);
+  assert.deepEqual(await fury([ev(5000, 'applybuff')]), [16_000, undefined]);
+  assert.deepEqual(await fury([ev(5000, 'removebuff')]), [4000, undefined]);
+  // It stays through a death, though the log writes a removebuff then.
+  assert.deepEqual(await fury([ev(5000, 'removebuff')], [5300]), [20_000, true]);
   // Down at the pull: up from its applybuff.
   const [held] = heldAuraBands([{ ability: 25780, name: 'Righteous Fury', down: true }], [ev(4000, 'applybuff')], 0, 20_000);
   assert.deepEqual(held.bands, [{ startTime: 4000, endTime: 20_000 }]);
@@ -645,13 +647,7 @@ test("the bear's threat is WoWSims Forever's", () => {
   assert.deepEqual([bear.unloggedRage?.spell, bear.unloggedRage?.perTick, bear.unloggedRage?.ticks], ['Enrage', 2, 10]);
 });
 
-test('a kept buff without a duration: the last event before the pull decides, and with none it is up', () => {
-  const ev = (timestamp: number, type: string) => ({ timestamp, type, ability: { guid: 25780, name: 'Righteous Fury' } }) as WclEvent;
-  const hour = 3_600_000;
-  assert.equal(keptAuraUp([ev(1000, 'applybuff')], hour, undefined), true);
-  assert.equal(keptAuraUp([ev(1000, 'applybuff'), ev(5000, 'removebuff')], hour, undefined), false);
-  assert.equal(keptAuraUp([], hour, undefined), true);
-  // A bear's form comes from what it cast in the pull instead.
+test("a bear's form is proven by what it cast in the pull", () => {
   assert.ok(tankSpecs.find((s) => s.className === 'Druid')!.tankAura.kept?.castIn?.includes('Maul'));
 });
 

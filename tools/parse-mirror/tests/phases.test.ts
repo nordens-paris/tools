@@ -209,12 +209,12 @@ test('with a boss that goes away, a rotation checks its DoTs on the target it’
   assert.deepEqual(onCurrentTarget(rotation), { list: [{ dotIsActive: { targetUnit: { type: 'CurrentTarget' } } }, { dotIsActive: { targetUnit: { type: 'Target', index: 1 } } }] });
 });
 
-test('the boss’s phases go into DPS sims, cut at the kill they are simmed on', () => {
+test('the boss’s phases go into the sims, tanks’ too, cut at the kill they are simmed on', () => {
   const player = { name: 'x', race: 'RaceOrc', gear: [], consumes: [], flags: {}, talents: '', specOptions: {}, aplFile: 'warrior-fury.apl.json', skipSpells: [], timing: { cooldowns: [] } } as never;
   const windows = [{ name: 'faster', from: 10, to: 40, multiplier: 1.15, speed: 1.2 }, { name: 'a', from: 50, to: 80, multiplier: 2 }, { name: 'b', from: 95, to: 99, multiplier: 0 }];
   const target = (extra = {}) => buildRequest({ spec: spec('Warrior', 'Fury'), player, env: buildEnvironment([], []), durationSec: 70, encounter: { id: 3348, name: 'Nythus', windows }, iterations: 1, ...extra }).encounter!.targets![0];
   assert.deepEqual(target().damageWindows, [{ fromSec: 10, toSec: 40, multiplier: 1.15, raidSpeed: 1.2 }, { fromSec: 50, toSec: 70, multiplier: 2 }]);
-  assert.equal(target({ tank: { swingSpeed: 2, dualWield: false, minBaseDamage: 1 } }).damageWindows, undefined);
+  assert.equal(target({ tank: { swingSpeed: 2, dualWield: false, minBaseDamage: 1 } }).damageWindows?.length, 2);
 });
 
 test('the steps between two players’ sims can have fewer iterations than their own', () => {

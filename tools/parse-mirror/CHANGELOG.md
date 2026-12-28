@@ -9,6 +9,29 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.32 (29 December 2026) · Windows package
+
+From a review of the tank pages: 44 kills, each against 5 peers, on all 23 raid bosses.
+
+- **Paladins aren't read as tanking without Righteous Fury anymore.** Warcraft Logs often leaves it out, and 37 of 60 paladin tanks counted as not having
+  it, with a third of their threat. It now counts as up unless the pull shows otherwise, and the page says when the log doesn't state it.
+- **Five Sunder Armor are compared with tanks who cast as many of them themselves.** A warrior alone takes about 15 seconds, one with help about 6.
+  Stacking alone at the usual pace is no longer called slow, and when other warriors could have helped, the advice says it's for the raid.
+- **Tanks on adds are compared with tanks on the same add.** Peers who had the boss only count for gear and cooldowns, and are named with what they tanked.
+- **Shield Block and Holy Shield: whether it was ready.** The page now counts the hits you took while it was down but off cooldown, for Shield Block
+  with the rage for it, next to the peers, and the Sunder Armor cast on five fresh stacks meanwhile.
+- **What you cast and what the peers cast**, per minute, on the Threat tab. When your threat is low, the advice names the abilities, and Execute never cast gets
+  a line of its own.
+- **Tank sims fit the kill better.** The boss swings at each tank as often as it did in the log, and Gharalis, Nythus and Sonya have their phases. Half the
+  tanks now make at least 79% of their sim's threat; it was 62%.
+- **Tank sims on Kathris and Ancient of Decay.** The boss swung too few times in one kill, so the peers' kills count too.
+- **What comes back all evening**, on a tank's raid page: after you open two or more kills, it shows what they have in common.
+- **Fewer and fairer findings.** Crits and crushing blows with Shield Block down are one finding, not two. Bear and cat form are judged only for main tanks, while
+  the boss is on them and against the peers. Crits nobody can prevent and bad luck in the opener moved to the context rows.
+- **An idle opener shows even when the threat is fine**, when you used two or more fewer global cooldowns than the peers.
+- **On the raid page's tank table only a real pattern is red**: two or more crushing blows with the mitigation up for under half of the hits.
+- **Corrected texts:** paladins can take crushing blows with Holy Shield up, and a Judgement cast just before your first hit is no longer missing.
+
 ## v0.9.31 (28 December 2026) · Windows package
 
 From the last round of the DPS review: 29 more kills, so every class and every raid boss is covered.

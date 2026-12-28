@@ -50,6 +50,8 @@ function tankUpload() {
     dtps: 400,
     swingShare: role === 'main' ? 0.9 : 0.1,
     meleeDtps: 300,
+    // The boss was on them all along.
+    swings: { total: 100 },
     threat: { onTanked },
     opener: { threat: 5000, windowSec: 10, actions: [] },
     survivability: { effectiveHealth: 20_000 + onTanked },
@@ -92,6 +94,27 @@ test('a tank who died is held against the sim for the time they were alive', asy
   upload.simInput.players[0].metrics.deadSec = 63.5;
   const died = (await runTankSims(upload, client, fakeRun(0), 100)).players[0];
   assert.ok(Math.abs(died.threatPct - 2 * alive.threatPct) < 1e-9, `${alive.threatPct} ${died.threatPct}`);
+});
+
+test('the boss swings as often as it did in the kill for threat, and at its own pace for damage taken', async () => {
+  const upload = tankUpload();
+  upload.simInput.players = upload.simInput.players.slice(0, 1);
+  const speedsWith = async (total: number) => {
+    upload.simInput.players[0].metrics.swings.total = total;
+    const kill: number[] = [];
+    const run = async (request: unknown) => {
+      const { duration, targets } = (request as { encounter: { duration: number; targets: { swingSpeed: number }[] } }).encounter;
+      if (duration > 10) kill.push(targets[0].swingSpeed);
+      return fakeRun(0)(request);
+    };
+    await runTankSims(upload, client, run, 100);
+    return [...new Set(kill)].sort((a, b) => a - b);
+  };
+  const [own] = await speedsWith(100);
+  // 127 s at 2 s a swing is 63.5 swings: half as many are twice as far apart.
+  const [steady, spread, ...rest] = await speedsWith(63.5 / 2);
+  assert.deepEqual([steady, rest.length], [own, 0]);
+  assert.ok(Math.abs(spread / own - 2) < 1e-9);
 });
 
 test('tank sims fail when your own sims fail', async () => {

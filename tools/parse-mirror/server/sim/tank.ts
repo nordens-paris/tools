@@ -10,6 +10,10 @@
 // EnemyWeaponDamage with a 0.5 damage spread and no creature melee mod; 0.00052 before WoWSims 1.0.52), with the boss's 320 attack power lowered by
 // Demoralizing Shout (rank 5 at level 60: 204, core/spelldata 11556) as much as it was up, and Thunder
 // Clap's slower attacks (−20% melee haste, swings 1.2× as long) taken out of the swing time.
+// It swings only as often as it did at that tank over their kill: in the log it's on someone else, casting or away part of
+// the time, and a sim it hits all along has rage and Revenges the player never had. Those swings are spread evenly, so
+// nearly every one finds Shield Block or Holy Shield up. Damage taken, which the log has per second the boss swung at them
+// (TankMetrics.meleeDtpsTanking), therefore comes from a second sim with the boss at its own pace.
 // WoWSims then has the raid's debuffs on the boss as long as they were up in the log (debuffSplit.ts), in the opener's
 // ten seconds too. When one isn't up, the warrior and bear rotations put up their own. What a warrior tank mostly cast
 // themself isn't the raid's: the simmed tank casts it, and stacks Sunder Armor on top of the other warriors', which land
@@ -19,12 +23,12 @@
 // so their health stays up as it did in the raid: WoWSims Forever's Protection rotation uses Last Stand, Shield Wall
 // and potions at low health, which with no healing would go off on every pull and cut the simmed damage taken.
 import { aliveShare } from '../../shared/death.ts';
-import type { AuraUptime, TankMetrics, TankSimPlayer, TankSimResult, TankSimScenario } from '../../shared/types.ts';
+import type { AuraUptime, TankBossMelee, TankMetrics, TankSimPlayer, TankSimResult, TankSimScenario } from '../../shared/types.ts';
 import { collectPlayerFight, type PlayerFightRaw } from '../analysis/collect.ts';
 import type { StoredTank, TankSimInput } from '../analysis/tank/compare.ts';
 import { coveredLength } from '../analysis/auraSlots.ts';
 import { mostlyOwn } from '../analysis/debuffCasts.ts';
-import { median } from '../analysis/stats.ts';
+import { fmtClock, median } from '../analysis/stats.ts';
 import { tankSimSpecs } from '../specs/tank-sim.ts';
 import type { SpecConfig } from '../specs/types.ts';
 import type { WclClient } from '../wcl/client.ts';
@@ -61,6 +65,21 @@ function bossFrom(boss: NonNullable<TankSimInput['boss']>, yours: PlayerFightRaw
     dualWield: boss.dualWield,
     minBaseDamage: boss.hitBeforeArmor / (1.25 + AP_COEFFICIENT * ap),
   };
+}
+
+/** Swings this little further apart change the damage taken too little for a sim of its own. */
+const SAME_PACE = 1.1;
+/** At most this many times slower: a boss that swung at them once or twice in a kill leaves WoWSims next to no swings. */
+const MAX_SPREAD = 30;
+
+/**
+ * How many times longer between swings than the boss's own swing timer, for as many swings as it took at this tank over
+ * their kill (1 for a boss on them all along, or a log without its swing timer).
+ */
+export function swingSpread({ metrics, durationSec }: Pick<TankSimInput['players'][number], 'metrics' | 'durationSec'>, boss: Pick<TankBossMelee, 'swingGapSec'>): number {
+  const gap = metrics.bossMelee?.swingGapSec ?? boss.swingGapSec;
+  const all = (durationSec * aliveShare({ deadSec: metrics.deadSec, durationSec })) / gap;
+  return Math.min(MAX_SPREAD, Math.max(1, all / Math.max(1, metrics.swings.total)));
 }
 
 /** The raid's buffs, and its debuffs on the boss with the times they were up. */
@@ -146,12 +165,30 @@ export async function runTankSims(
 
   const runLimited = limited(run, parallel);
   // Over the whole kill and over the opener, each with the raid's debuffs as they were up then.
-  const simBoth = (player: SimPlayerSetup, raw: PlayerFightRaw, { durationSec, metrics }: TankSimInput['players'][number]) => {
-    const sim = (env: SimEnvironment, sec: number, setup = player) =>
-      simWithDebuffs(runLimited, { spec, player: setup, env, durationSec: sec, encounter: encounterOf(raw), iterations, tank: boss, tankHealing: metrics.dtps });
-    return Promise.all([sim(tankEnvironment(raw, spec), durationSec), sim(openerEnvironment(raw, spec, metrics.opener.startSec ?? 0), OPENER_SEC, { ...player, castAt: openingSunders(spec, metrics) })]);
+  const simBoth = async (player: SimPlayerSetup, raw: PlayerFightRaw, p: TankSimInput['players'][number]) => {
+    const { durationSec, metrics } = p;
+    const spread = swingSpread(p, simInput.boss!);
+    const encounter = encounterOf(raw);
+    const shared = { spec, iterations, tankHealing: metrics.dtps };
+    const kill = { ...shared, player, env: tankEnvironment(raw, spec), durationSec, encounter };
+    const [full, steady, opener] = await Promise.all([
+      simWithDebuffs(runLimited, { ...kill, tank: { ...boss, swingSpeed: boss.swingSpeed * spread } }),
+      spread > SAME_PACE ? simWithDebuffs(runLimited, { ...kill, iterations: Math.ceil(iterations / 2), tank: boss }) : undefined,
+      // The opener runs from their first attack, on its own clock: the boss is on them, and its phases come later.
+      simWithDebuffs(runLimited, {
+        ...shared,
+        player: { ...player, castAt: openingSunders(spec, metrics) },
+        env: openerEnvironment(raw, spec, metrics.opener.startSec ?? 0),
+        durationSec: OPENER_SEC,
+        encounter: { ...encounter, windows: [] },
+        tank: boss,
+      }),
+    ]);
+    return [
+      { tps: full.player.threat?.avg ?? 0, dtps: (steady ?? full).player.dtps?.avg ?? 0 },
+      { tps: opener.player.threat?.avg ?? 0, dtps: opener.player.dtps?.avg ?? 0 },
+    ];
   };
-  const out = (r: Awaited<ReturnType<SimRun>>) => ({ tps: r.player.threat?.avg ?? 0, dtps: r.player.dtps?.avg ?? 0 });
 
   // Each tank's own setup over their kill and over the opener.
   const players = simInput.players
@@ -191,13 +228,14 @@ export async function runTankSims(
     return got ? [{ p, got }] : [];
   });
   const rows: TankSimPlayer[] = simmed.map(({ p, got }) => {
-    const [full, opener] = got.map(out);
+    const [full, opener] = got;
     // The simmed tank never dies: threat over the time they were alive.
     const threat = p.metrics.threat.onTanked / aliveShare({ deadSec: p.metrics.deadSec, durationSec: p.durationSec });
     const actualOpener = p.metrics.opener.threat / p.metrics.opener.windowSec;
     return {
       name: p.name,
       ...(p.you ? { you: true } : {}),
+      ...(p.otherTarget ? { otherTarget: true as const } : {}),
       role: p.metrics.role,
       swingShare: p.metrics.swingShare,
       actualTps: threat,
@@ -214,23 +252,25 @@ export async function runTankSims(
     };
   });
   const peerMedian = (get: (r: TankSimPlayer) => number) => {
-    const vals = rows.filter((r) => !r.you && get(r) > 0).map(get);
+    const vals = rows.filter((r) => !r.you && !r.otherTarget && get(r) > 0).map(get);
     return vals.length ? median(vals) : 0;
   };
   const threatMedian = peerMedian((r) => r.threatPct);
   for (const r of rows) r.relativePct = threatMedian ? (r.threatPct / threatMedian) * 100 : 0;
 
-  const [base, baseOpener] = ownResults[0]!.map(out);
+  const [base, baseOpener] = ownResults[0]!;
   const scenarios: TankSimScenario[] = [
     { key: 'baseline', label: 'Your setup', description: 'Your gear, talents, consumes and raid buffs from the log, tanking the boss for your kill time.', tps: base.tps, dtps: base.dtps, openerTps: baseOpener.tps, deltaTps: 0, deltaDtps: 0 },
     ...swaps.flatMap((s, i) => {
       const got = swapResults[i];
       if (!got) return [];
-      const [full, opener] = got.map(out);
+      const [full, opener] = got;
       return [{ key: s.key, label: s.label, description: s.description, changes: gearChanges(yours, s.x.raw), tps: full.tps, dtps: full.dtps, openerTps: opener.tps, deltaTps: full.tps - base.tps, deltaDtps: full.dtps - base.dtps }];
     }),
   ];
 
+  const { boss: from } = simInput;
+  const phases = encounterOf(yours).windows ?? [];
   return {
     kind: 'tank',
     analysisId: analysis.id,
@@ -239,11 +279,12 @@ export async function runTankSims(
     scenarios,
     players: rows,
     notes: [
-      `The boss swings ${boss.dualWield ? 'two weapons, each' : ''} every ${boss.swingSpeed.toFixed(2)} s before slows and hits for ${Math.round(simInput.boss.hitBeforeArmor)} on average before armor, as it did on ${simInput.boss.from} in your raid. Only its melee is simmed, not its other abilities.`.replace('  ', ' '),
+      `The boss swings ${boss.dualWield ? 'two weapons, each' : ''} every ${boss.swingSpeed.toFixed(2)} s before slows and hits for ${Math.round(simInput.boss.hitBeforeArmor)} on average before armor, as it did ${from.pooled ? `in your kill and the peers' together (${from.from} swung too few times in yours)` : `on ${from.from} in your raid`}. Only its melee is simmed, not its other abilities.`.replace('  ', ' '),
       `Raid buffs detected for you: ${detectedWithUptimes(tankEnvironment(yours, spec)).join(', ') || 'none'}. Debuffs up for part of the kill are simmed for that part, and the opener has those up in its ten seconds.`,
       `Your talents: ${yours.fight.talentSource === 'log' ? 'from the log' : 'the WoWSims preset (no talent tree in the log)'} (${yours.fight.talents}).`,
       ...spec.sim.notes,
-      'Threat counts damage, abilities, rage, mana and your own heals on the boss (WoWSims’ values, as on the Threat tab). The sim tanks the boss the whole kill; off-tanks are compared with peers in the same role, where that cancels out.',
+      'Threat counts damage, abilities, rage, mana and your own heals on the boss (WoWSims’ values, as on the Threat tab). The simmed boss swings at each tank as many times as it did in their kill, spread evenly, so a tank it was off for a while gets no more rage from it than they had.',
+      ...(phases.length ? [`Boss phases in the sims: ${phases.map((w) => `${w.name} ${fmtClock(w.from)}–${fmtClock(w.to)}`).join(', ')}. Each tank's sim has them when their own kill did.`] : []),
       'Simmed damage taken is the boss’s melee only. The simmed tank is healed for what you took per second in the log, so survival cooldowns and potions go off only on a spike. The log’s is its melee on you per second while you tanked it (your melee taken ÷ your share of its swings).',
       ...players
         .map(({ p, raw }) => ({ name: p.name, ids: unknownItems(raw.combatant!.gear) }))

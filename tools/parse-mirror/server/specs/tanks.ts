@@ -48,13 +48,12 @@ export interface TankSpec {
   wcl: { classId: number; specId: number };
   /**
    * The stance/form/aura that marks someone as tanking, and its threat multiplier. `kept`: a buff or form taken before
-   * the pull (Righteous Fury, 30 min; Dire Bear Form) that neither combatant info nor the buff table shows; whether it
-   * was up at the pull comes from the player's events for that spell earlier in the report. With none, a buff with
-   * `durationMs` is up if the pull is within it of the log's start, and a form if the player cast one of `castIn` (the
-   * spells only that form allows) in the pull. `survivesDeath`: the buff stays through a death, but Warcraft Logs writes
-   * a removebuff at it anyway, so those don't count.
+   * the pull (Righteous Fury, Dire Bear Form) that neither combatant info nor the buff table shows. A form was up if the
+   * player cast one of `castIn` (the spells only that form allows) in the pull; a buff without it counts as up unless the
+   * pull shows it being put on or taken off (tank/data.ts). `survivesDeath`: the buff stays through a death, but Warcraft
+   * Logs writes a removebuff at it anyway, so those don't count.
    */
-  tankAura: { name: string[]; mult: number; src: string; check: string; kept?: { spell: number; durationMs?: number; castIn?: string[]; survivesDeath?: boolean } };
+  tankAura: { name: string[]; mult: number; src: string; check: string; kept?: { spell: number; castIn?: string[]; survivesDeath?: boolean } };
   /**
    * Talent threat multiplier while tanking: `mult` at full rank (TBC's Feral Instinct), or `perRank` by the rank in the
    * player's talents (full rank without them), only with a shield on when `shieldOnly` (Forever's Defiance).
@@ -81,6 +80,8 @@ export interface TankSpec {
    * Block: +75% block). Then crits while it was down are what matters, not 440 defense from gear.
    */
   coversCrits?: boolean;
+  /** When the first mitigation buff can be pressed: its cooldown, and the rage it costs. */
+  mitigationUse?: { cooldownSec: number; rage?: number };
   /** Debuffs a tank of this class keeps on the boss. */
   bossDebuffs: string[];
   /** Defensive cooldowns. */
@@ -131,6 +132,7 @@ export const tankSpecs: TankSpec[] = [
       'Demoralizing Shout': { flat: 47, src: 'core/spelldata/spells_auto_gen.go', check: 'SpellID: 11556, Index: 1, Type: dbcenums.E_THREAT, BasePoints: 43, PPL: 0.800000011920929, BaseLevel: 54, MaxLevel: 64' },
     },
     mitigation: ['Shield Block'],
+    mitigationUse: { cooldownSec: 5, rage: 10 },
     coversCrits: true,
     bossDebuffs: ['Sunder Armor', 'Thunder Clap', 'Demoralizing Shout or Roar'],
     cooldowns: ['Shield Wall', 'Last Stand'],
@@ -152,7 +154,7 @@ export const tankSpecs: TankSpec[] = [
       src: 'core/spelldata/spells_auto_gen.go',
       check: 'SpellID: 25780, Index: 4, Type: dbcenums.E_APPLY_AURA, Aura: dbcenums.A_MOD_THREAT, BasePoints: 80',
       // It stays through a death: a recast after one is logged as a refreshbuff, not an applybuff.
-      kept: { spell: 25780, durationMs: 30 * 60 * 1000, survivesDeath: true },
+      kept: { spell: 25780, survivesDeath: true },
     },
     holyMult: { mult: 1.9, src: 'core/spelldata/spells_auto_gen.go', check: 'SpellID: 25780, Type: dbcenums.E_APPLY_AURA, Aura: dbcenums.A_MOD_THREAT, BasePoints: 90' },
     // Anticipation (20096): 4 defense skill per rank.
@@ -172,6 +174,7 @@ export const tankSpecs: TankSpec[] = [
       'Holy Shock': { healMult: 0.5, src: 'paladin/holy_shock.go', check: 'healConfig.ThreatMultiplier = 0.5' },
     },
     mitigation: ['Holy Shield'],
+    mitigationUse: { cooldownSec: 10 },
     bossDebuffs: ['Judgement of Wisdom', 'Judgement of Light', 'Judgement of the Crusader'],
     cooldowns: ['Divine Protection', "Templar's Bulwark", 'Lay on Hands'],
     threatDrops: ['Divine Shield', 'Blessing of Protection', 'Divine Intervention'],

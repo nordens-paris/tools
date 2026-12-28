@@ -62,7 +62,7 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
   const meleeAvoided = melee.filter((x) => x.lost !== undefined).length;
   const actions = o.actions.filter((x) => x.name !== 'Melee');
   const firstFighting = actions.findIndex((x) => x.t >= startAt);
-  const rows = [{ name: `${you.name} (you)`, m: you, you: true }, ...a.peers.map((p) => ({ name: p.name, m: p as TankMetrics, you: false }))];
+  const rows = [{ name: `${you.name} (you)`, m: you, you: true }, ...a.peers.map((p) => ({ name: p.peer.otherTarget ? `${p.name} (on ${p.tanked})` : p.name, m: p as TankMetrics, you: false }))];
   const luck = per(you, o.luckThreat);
   return (
     <section className="panel">
@@ -88,7 +88,7 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
           )}
         </div>
       ) : (
-        <div className="verdict">{you.role === 'off' ? 'You were the off-tank on this kill, so your opener depends on when the boss came to you: shown, not judged.' : 'Too few peers to judge the opener; your numbers are below.'}</div>
+        <div className="verdict">{you.role === 'off' ? 'You were the off-tank on this kill, so your opener depends on when the boss came to you: shown, not judged.' : `Too few peers${a.peers.some((p) => p.peer.otherTarget) ? ` on ${you.tanked}` : ''} to judge the opener; your numbers are below.`}</div>
       )}
       <div className="luck-grid">
         <div className="luck-stat">
@@ -135,13 +135,13 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
           <div className="luck-stat">
             <span className="eyebrow">
               Five Sunder Armor
-              <Hint text="How long after your first attack on the enemy you opened on it had five Sunder Armor, and who cast them. A tank alone can have them up in about 6 s; two Fury Warriors casting two each leave you one. Casts that missed don't count." />
+              <Hint text="How long after your first attack on the enemy you opened on it had five Sunder Armor, and who cast them. A tank who casts all five usually has them up after about 15 s; two Fury Warriors casting two each leave you one, and about 6 s. Casts that missed don't count." />
             </span>
             <span className={`v ${v?.sunders ? (v.sunders.slow ? 'tone-bad' : 'tone-good') : ''}`}>{o.sunders.fiveSec === undefined ? 'never' : sec(o.sunders.fiveSec)}</span>
             <span className="muted small">
               {sundersBy(o.sunders, 'You')}
               {o.sunders.missed ? ` · ${o.sunders.missed} of yours missed` : ''}
-              {v?.sunders?.peers !== undefined ? ` · peers ${sec(v.sunders.peers)}` : ''}
+              {v?.sunders ? ` · usually ${sec(v.sunders.usual)} with ${o.sunders.own} of your own` : ''}
             </span>
           </div>
         )}

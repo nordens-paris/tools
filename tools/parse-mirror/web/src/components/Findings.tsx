@@ -8,9 +8,9 @@ const ICON: Record<Severity, string> = { high: '!!', medium: '!', low: '·', inf
 /**
  * Every finding, with those of one kind merged. What explains the numbers without being your play is folded away.
  * `area` is a DPS area or a healer or tank tab. `shown`: titles already in Fix first, left out here.
- * `alone`: there was nobody to compare with.
+ * `alone`: there was nobody to compare with, or why the peers there are can't be.
  */
-export function Findings({ findings, warnings, alone, shown = [] }: { findings: AnyFinding[]; warnings: string[]; alone?: boolean; shown?: string[] }) {
+export function Findings({ findings, warnings, alone, shown = [] }: { findings: AnyFinding[]; warnings: string[]; alone?: boolean | string; shown?: string[] }) {
   const G = useGroup();
   const groups = groupFindings(findings.filter((f) => !shown.includes(f.title)));
   const actionable = groups.filter((g) => g.severity !== 'info');
@@ -29,7 +29,9 @@ export function Findings({ findings, warnings, alone, shown = [] }: { findings: 
               : shown.length
                 ? 'Nothing more than what’s in Fix first.'
                 : alone
-                  ? 'Nobody to compare with on this kill, so nothing is ranked.'
+                  ? alone === true
+                    ? 'Nobody to compare with on this kill, so nothing is ranked.'
+                    : alone
                   : `Nothing stands out against ${G.noun}.`}
           </p>
         </div>

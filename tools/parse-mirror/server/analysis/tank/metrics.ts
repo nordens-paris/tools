@@ -12,6 +12,7 @@ import noThreatIds from '../../../data/wowsims/no-threat.json' with { type: 'jso
 import { ownDeath } from '../healer/metrics.ts';
 import { FightModel, type LogEvent } from '../healer/model.ts';
 import { DEBUFF_SLOTS, tableUptime } from '../auraSlots.ts';
+import { SUNDER_ARMOR } from '../debuffCasts.ts';
 import { OWN_DEBUFFS, bossMeleeShare, bossMeleeSwingShare, type TankFightData } from './data.ts';
 import { openerSunders } from './sunders.ts';
 
@@ -165,6 +166,64 @@ export function mitigationOf(spec: Pick<TankSpec, 'mitigation' | 'coversCrits'>,
   });
 }
 
+/** Resource amounts of rage are logged tenfold. */
+const RAGE_SCALE = 10;
+/** The rage a swing finds is what they had this long before it: the time to react. */
+const REACT_MS = 300;
+
+/**
+ * The tank's rage as the log last stated it before a time: on their casts and hits (the resource fields are the
+ * source's), and on hits they took and rage they gained (the target's).
+ */
+export function rageOf(id: number, events: LogEvent[]): (t: number) => number | undefined {
+  const points: [number, number][] = [];
+  for (const e of events) {
+    const theirs = e.resourceActor === 1 ? e.sourceID === id : e.resourceActor === 2 && e.targetID === id;
+    const amount = theirs ? e.classResources?.find((r) => r.type === RAGE)?.amount : undefined;
+    if (amount !== undefined) points.push([e.timestamp, amount / RAGE_SCALE]);
+  }
+  points.sort((a, b) => a[0] - b[0]);
+  return (t) => {
+    let [lo, hi] = [0, points.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid][0] <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    return points[lo - 1]?.[1];
+  };
+}
+
+/**
+ * Whether the first mitigation buff could have been pressed at a time: it was down, its cooldown was over and, when it
+ * costs rage, there was enough (rage the log hasn't stated yet doesn't count as enough).
+ */
+export function mitigationReady(use: NonNullable<TankSpec['mitigationUse']>, bands: { startTime: number; endTime: number }[], casts: number[], rage: (t: number) => number | undefined) {
+  return (t: number) =>
+    !inBands(bands, t) && !casts.some((c) => c <= t && t - c < use.cooldownSec * 1000) && (use.rage === undefined || (rage(t - REACT_MS) ?? 0) >= use.rage);
+}
+
+/** A Sunder Armor this soon after another on five stacks (they last 30 s) could have waited. */
+const FRESH_SUNDER_MS = 15_000;
+
+/** The tank's Sunder Armor casts on an enemy with five fresh stacks, from everyone's Sunder events in time order. */
+export function spareSunders(events: LogEvent[], id: number): number[] {
+  const state = new Map<number, { stacks: number; lastCast: number }>();
+  const out: number[] = [];
+  for (const e of [...events].sort((a, b) => a.timestamp - b.timestamp)) {
+    if (e.ability?.guid !== SUNDER_ARMOR.id || e.targetID === undefined) continue;
+    const on = state.get(e.targetID) ?? { stacks: 0, lastCast: -Infinity };
+    if (e.type === 'cast') {
+      if (e.sourceID === id && on.stacks === 5 && e.timestamp - on.lastCast < FRESH_SUNDER_MS) out.push(e.timestamp);
+      on.lastCast = e.timestamp;
+    } else if (e.type === 'applydebuff') on.stacks = 1;
+    else if (e.type === 'applydebuffstack') on.stacks = e.stack ?? on.stacks;
+    else if (e.type === 'removedebuff') on.stacks = 0;
+    state.set(e.targetID, on);
+  }
+  return out;
+}
+
 /** The tank spec of a player in this fight, if they tanked. */
 export function tankSpecIn(data: TankFightData): TankSpec | undefined {
   const total = data.buffs.totalTime;
@@ -273,7 +332,6 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
   const dr = armorReduction(armor);
   const potion = [...potions].sort((a, b) => b.totalUptime - a.totalUptime)[0];
 
-  const mitigation = mitigationOf(spec, data.buffs.auras, mine, totalMs);
 
   // The spec's debuffs on the enemy, by the spec's list: from anyone (another warrior's Thunder Clap counts), but
   // only the tank's own for those each player stacks separately (OWN_DEBUFFS). A shared slot (DEBUFF_SLOTS: Faerie
@@ -295,6 +353,14 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
   // Casts: cooldowns, threat drops, taunts.
   const casts = model.casts.filter((e) => e.sourceID === id && e.type === 'cast' && e.ability);
   const at = (e: LogEvent) => Math.round((e.timestamp - T0) / 1000);
+  const mitigation = mitigationOf(spec, data.buffs.auras, mine, totalMs);
+  if (mitigation[0] && spec.mitigationUse && mine.length) {
+    const { name } = mitigation[0];
+    const rage = rageOf(id, [...casts, ...(data.done as LogEvent[]), ...model.resources, ...model.damage]);
+    const ready = mitigationReady(spec.mitigationUse, aura(name)?.bands ?? [], casts.filter((e) => e.ability!.name === name).map((e) => e.timestamp), rage);
+    mitigation[0].ready = mine.filter((e) => ready(e.timestamp)).length / mine.length;
+    if (data.sunderEvents && dur) mitigation[0].spareSunders = spareSunders(data.sunderEvents as LogEvent[], id).filter(ready).length / (dur / 60);
+  }
   const cooldowns = casts
     .filter((e) => spec.cooldowns.includes(e.ability!.name) || CONSUMABLE_COOLDOWNS[e.ability!.name])
     .map((e) => ({ name: HEALING_POTIONS[e.ability!.guid] ?? CONSUMABLE_COOLDOWNS[e.ability!.name] ?? e.ability!.name, icon: e.ability!.abilityIcon, atSec: at(e), hpPct: model.hpAt(id, e.timestamp - 1) / 100 }));
@@ -446,6 +512,18 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
   const swingingSec = bossMelee ? mine.length * bossMelee.swingGapSec : 0;
   const { died } = ownDeath(model, id);
   const dead = model.deadSec(id);
+  // What they cast over the kill, of their class's own abilities (not trinkets and potions).
+  const aliveSec = Math.max(1, dur - dead);
+  const known = new Set([...spec.gcd, ...spec.offGcd, ...Object.keys(spec.spells), ...spec.mitigation, ...spec.cooldowns, ...spec.taunts]);
+  const castCounts = new Map<string, { n: number; icon?: string }>();
+  for (const e of casts) {
+    if (!known.has(e.ability!.name)) continue;
+    const c = castCounts.get(e.ability!.name) ?? { n: 0, icon: e.ability!.abilityIcon };
+    c.n++;
+    castCounts.set(e.ability!.name, c);
+  }
+  const onGcd = casts.filter((e) => spec.gcd.includes(e.ability!.name)).length;
+  const swungIn = (bands: { startTime: number; endTime: number }[] | undefined) => mine.filter((e) => inBands(bands, e.timestamp)).length / mine.length;
   const nearDeaths = model.drops(20).filter((d) => d.id === id && model.livedOn(id, d.t, 5000)).length;
 
   return {
@@ -456,6 +534,7 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
     className: spec.className,
     role,
     tanked: tankedEnemy?.name ?? '–',
+    ...(tankedEnemy?.guid ? { tankedNpc: tankedEnemy.guid } : {}),
     swingShare,
     survivability: {
       armor,
@@ -472,6 +551,10 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
     bossDebuffs,
     tankAuraUptime: Math.min(1, spec.tankAura.name.reduce((s, nm) => s + uptimeOf(aura(nm), totalMs), 0)),
     catFormUptime: spec.className === 'Druid' ? uptimeOf(aura('Cat Form'), totalMs) : undefined,
+    ...(mine.length ? { tankAuraOnSwings: swungIn(tankBands), ...(spec.className === 'Druid' ? { catFormOnSwings: swungIn(aura('Cat Form')?.bands) } : {}) } : {}),
+    ...(spec.tankAura.name.some((nm) => aura(nm)?.assumed) ? { tankAuraAssumed: true as const } : {}),
+    casts: [...castCounts].map(([name, c]) => ({ name, icon: c.icon, perMin: c.n / (aliveSec / 60) })).sort((a, b) => b.perMin - a.perMin),
+    gcdShare: Math.min(1, (onGcd * GCD_SEC) / aliveSec),
     cooldowns,
     threatDrops,
     taunts,
@@ -645,17 +728,21 @@ function openerOf(events: ThreatEvent[], casts: LogEvent[], spec: TankSpec, T0: 
  * are breaks), so parry-hasted swings don't count (the sim adds parry haste itself). A boss dual
  * wields when a quarter or more of the gaps are under 0.6 s (the off-hand right after the main
  * hand); then each weapon's time is the median gap to the swing after next, and the overall gap
- * half of that. Plus its average hit before armor and block.
+ * half of that. Plus its average hit before armor and block. Given several tanks' swings (`more`, of other kills),
+ * all of them together.
  */
-export function bossMeleeOf(mine: LogEvent[]): TankBossMelee | undefined {
-  const at = (i: number) => mine[i].timestamp / 1000;
+export function bossMeleeOf(mine: LogEvent[], ...more: LogEvent[][]): TankBossMelee | undefined {
   const gaps: number[] = [];
   const pairs: number[] = [];
-  for (let i = 1; i < mine.length; i++) {
-    if (at(i) - at(i - 1) < 4) gaps.push(at(i) - at(i - 1));
-    if (i >= 2 && at(i) - at(i - 2) < 6) pairs.push(at(i) - at(i - 2));
+  for (const swings of [mine, ...more]) {
+    const at = (i: number) => swings[i].timestamp / 1000;
+    for (let i = 1; i < swings.length; i++) {
+      if (at(i) - at(i - 1) < 4) gaps.push(at(i) - at(i - 1));
+      if (i >= 2 && at(i) - at(i - 2) < 6) pairs.push(at(i) - at(i - 2));
+    }
   }
-  const hits = mine.filter((e) => (e.hitType === HIT.hit || e.hitType === HIT.block) && (e.unmitigatedAmount ?? 0) > 0).map((e) => e.unmitigatedAmount!);
+  const all = [mine, ...more].flat();
+  const hits = all.filter((e) => (e.hitType === HIT.hit || e.hitType === HIT.block) && (e.unmitigatedAmount ?? 0) > 0).map((e) => e.unmitigatedAmount!);
   if (gaps.length < 10 || hits.length < 5) return undefined;
   const mid = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
   const dualWield = gaps.filter((g) => g < 0.6).length >= gaps.length / 4;
@@ -663,7 +750,7 @@ export function bossMeleeOf(mine: LogEvent[]): TankBossMelee | undefined {
     swingGapSec: dualWield ? mid(pairs) / 2 : mid(gaps),
     dualWield,
     hitBeforeArmor: hits.reduce((s, x) => s + x, 0) / hits.length,
-    swings: mine.length,
+    swings: all.length,
   };
 }
 

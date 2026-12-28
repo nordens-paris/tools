@@ -7,7 +7,8 @@ import { missingBasics, missingConsumes } from '../recap.ts';
 import { Hint } from './Hint.tsx';
 import { BossArrow, BossCell, BossRow, GearChips, PlayerName, classIcon, upClass } from './RaidChecks.tsx';
 import { HealerBossTable, HealerKeyNote, HealerRaidKpis } from './healer/HealerRaid.tsx';
-import { TankBossTable, TankRaidKpis } from './tank/TankRaid.tsx';
+import type { Evening } from '../tankEvening.ts';
+import { TankBossTable, TankEvening, TankRaidKpis } from './tank/TankRaid.tsx';
 
 /** Warcraft Logs' percentile colours: grey, green, blue, purple, orange, pink, gold. */
 export function pctClass(p: number) {
@@ -39,9 +40,11 @@ interface Props {
   onProgress: () => void;
   onGuild: () => void;
   loading: boolean;
+  /** A tank's kills opened so far, together. */
+  evening?: Evening;
 }
 
-export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Props) {
+export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, evening }: Props) {
   const { player, bosses, peers } = raid;
   // A bare class icon ("Priest") gets the spec they healed as, when they healed.
   const [className, specName = ''] = (
@@ -167,7 +170,10 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
       {player.healerLocked && <HealerKeyNote />}
 
       {player.tank ? (
-        <TankBossTable raid={raid} onOpen={onOpen} loading={loading} />
+        <>
+          {evening && <TankEvening evening={evening} kills={bosses.filter((b) => b.tanking).length} />}
+          <TankBossTable raid={raid} onOpen={onOpen} loading={loading} />
+        </>
       ) : player.healer ? (
         <HealerBossTable raid={raid} onOpen={onOpen} loading={loading} />
       ) : (

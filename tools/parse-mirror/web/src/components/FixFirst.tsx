@@ -103,7 +103,7 @@ function FixFirstList<T extends string>({ items, sub, onTab }: { items: { title:
 }
 
 /** Fix first with the findings it doesn't cover under it (healer and tank pages), so nothing is said twice. */
-export function FixAndFindings<T extends string>({ findings, warnings, alone, sub, onTab }: { findings: (Omit<AnyFinding, 'area'> & { tab: T })[]; warnings: string[]; alone: boolean; sub: string; onTab: (tab: T) => void }) {
+export function FixAndFindings<T extends string>({ findings, warnings, alone, sub, onTab }: { findings: (Omit<AnyFinding, 'area'> & { tab: T })[]; warnings: string[]; alone: boolean | string; sub: string; onTab: (tab: T) => void }) {
   const items = findings.filter((f) => f.severity === 'high' || f.severity === 'medium').slice(0, 3);
   const more = findings.length > items.length || warnings.length > 0 || !items.length;
   return (

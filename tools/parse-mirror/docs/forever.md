@@ -341,11 +341,12 @@ player rage and Enrage at the times in the log, `logged-fears.patch` takes them 
   damage is ×3.42; Improved Righteous Fury is less damage taken in Forever, not threat. Holy Shield's damage (also the
   shield strike of a Shieldsworn Holy Strike, 456544) ×1.2, Iron Creed +10/20/30 % on Holy Strike by rank. No paladin
   spell has flat threat. Righteous Fury lasts 30 minutes and is cast before the pull, and Warcraft Logs shows it neither
-  in combatant info nor in the pull's buff table, so `keptAuraUp` in `analysis/tank/data.ts` reads the paladin's
-  Righteous Fury events earlier in the report (`tankAura.kept`, one request): the last one decides, and with none it's
-  up if the pull is within 30 minutes of the log's start. It stays through a death, but Warcraft Logs writes a
+  in combatant info nor in the pull's buff table. Its events earlier in the report can't tell either: Warcraft Logs leaves so
+  many out that going by them had 37 of 60 paladin tanks without it, three of them holding Amethrax with 274-436 threat per second next to
+  players doing 877-1,078 DPS. So it counts as up unless the pull shows it being put on or taken off (`withHeldAuras` in
+  `analysis/tank/data.ts`), and the page says that the log doesn't state it. It stays through a death, but Warcraft Logs writes a
   removebuff at each death anyway (the recast after it is a refreshbuff), so removebuffs within a second of the
-  paladin's death don't count (`survivesDeath`, one more request for the deaths). Tried on four paladin tanks: up on every pull. The sim's
+  paladin's death don't count (`survivesDeath`). The sim's
   threat per damage matched ours on every ability (Holy ×3.42, Holy Shield ×4.104, Holy Strike with Iron Creed 3/3
   ×4.446, melee ×1.8). The tank sim runs the sim's `protection/apls/default.apl.siml` (Righteous Fury, Retribution
   Aura and Seal of the Crusader before the pull, Judgement, Swift Judgement, Seal of Fury, Consecration, Holy Shield,

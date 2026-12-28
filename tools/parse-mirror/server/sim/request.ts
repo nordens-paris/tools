@@ -497,7 +497,7 @@ export function buildRequest(opts: {
   const { spec, player, env, encounter } = opts;
   const execute20 = encounter.executeProportion ?? 0.2;
   const boss = bossOf(encounter);
-  const windows = opts.tank ? [] : (encounter.windows ?? []);
+  const windows = encounter.windows ?? [];
   const feared = (encounter.feared ?? []).filter((f) => f.from < opts.durationSec);
   const lanes = opts.tank ? [] : addLanes(encounter.adds ?? [], (a) => (a.boss ? '' : `${isMounted(a) ? 'rides' : ''}${addArmor(a.npc)}`));
   // Target 0 is the boss; the third of the others only has an add while two more are up.
@@ -540,7 +540,8 @@ export function buildRequest(opts: {
               talentsString: player.talents,
               // Sappers and dynamite need Engineering; logs don't show professions.
               profession1: usesEngineering(player) ? 'Engineering' : undefined,
-              rotation: (windows.some((w) => !w.multiplier) ? onCurrentTarget(rotation) : rotation) as never,
+              // A tank sim has the boss alone, so there's no add to turn to.
+              rotation: (!opts.tank && windows.some((w) => !w.multiplier) ? onCurrentTarget(rotation) : rotation) as never,
               [spec.sim.specField]: player.specOptions,
               distanceFromTarget: spec.sim.distanceFromTarget,
               // The WoWSims site's default. Left out, WoWSims uses 10 ms: a rogue pooling energy or a
@@ -589,8 +590,8 @@ export function buildRequest(opts: {
           parryHaste: true,
           canCrush: true,
           damageSpread: 0.5,
-          // When it took more damage, or none, and how fast the raid was then (wowsims-patches/damage-windows.patch). Tank sims, of the opener and of
-          // averages over the kill, leave them out.
+          // When it took more damage, or none, and how fast the raid was then (wowsims-patches/damage-windows.patch). Tank
+          // sims of the opener leave them out (sim/tank.ts).
           ...(windows.length ? { damageWindows: windows.map((w) => ({ fromSec: w.from, toSec: Math.min(w.to, opts.durationSec), multiplier: w.multiplier, ...(w.speed ? { raidSpeed: w.speed } : {}) })).filter((w) => w.toSec > w.fromSec) } : {}),
         },
         // The adds the player hit, each in its own window, those after one another on the same target. Like the boss (but for its family, which adds often don't

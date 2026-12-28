@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import type { RaidSummary, TankRaidRow, TankRaidSummary } from '../../../../shared/types.ts';
 import { raidTanks } from '../../roles.ts';
+import type { Evening } from '../../tankEvening.ts';
 import { fmt, fmtTime, medianOf as median, wclUrl } from '../../format.ts';
 import { Hint } from '../Hint.tsx';
 import { BossArrow, BossCell, BossRow } from '../RaidChecks.tsx';
@@ -10,6 +11,8 @@ import { iconOf, pct } from '../healer/HealerTables.tsx';
 
 const ROLE = { main: 'Main', off: 'Off', adds: 'Adds' } as const;
 const k = (v: number) => `${(v / 1000).toFixed(1)}k`;
+/** Two or more crushing blows with the mitigation up for less than half the swings: one is luck, and bears always take some. */
+const crushed = (t: TankRaidRow) => t.crushes >= 2 && t.coverage !== undefined && t.coverage < 0.5;
 
 /** Tank KPIs over a player's raid. */
 export function TankRaidKpis({ raid }: { raid: RaidSummary }) {
@@ -51,6 +54,38 @@ export function TankRaidKpis({ raid }: { raid: RaidSummary }) {
   );
 }
 
+/** What came back over the kills of this raid opened so far (tankEvening.ts): the rest would cost about 100 requests each. */
+export function TankEvening({ evening, kills }: { evening: Evening; kills: number }) {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <h2>What comes back all evening</h2>
+          <p className="sub">
+            From the {evening.opened} of your {kills} kills you've opened since loading this page{evening.opened < kills ? '. Open more of them below to add them' : ''}.
+          </p>
+        </div>
+      </div>
+      {evening.habits.length ? (
+        <div className="notes">
+        <ul>
+          {evening.habits.map((h) => (
+            <li key={h.key}>
+              <strong>
+                {h.label} on {h.on.length} of {h.of} kills
+              </strong>
+              <span className="muted small">: {h.on.join(', ')}</span>
+            </li>
+          ))}
+        </ul>
+        </div>
+      ) : (
+        <p className="muted">Nothing came back on two or more of them.</p>
+      )}
+    </section>
+  );
+}
+
 /** A tank's boss kills. */
 export function TankBossTable({ raid, onOpen, loading }: { raid: RaidSummary; onOpen: (fight: number) => void; loading: boolean }) {
   return (
@@ -58,7 +93,7 @@ export function TankBossTable({ raid, onOpen, loading }: { raid: RaidSummary; on
       <div className="panel-head">
         <div>
           <h2>Boss kills</h2>
-          <p className="sub">Your tanking on each kill. Click a boss to compare with tanks of your class and role from well-run raids.</p>
+          <p className="sub">Your tanking on each kill. Click a boss to compare with tanks of your class and role from well-run raids; after two or more, what they have in common shows above.</p>
         </div>
       </div>
       <div className="table-scroll">
@@ -99,7 +134,7 @@ export function TankBossTable({ raid, onOpen, loading }: { raid: RaidSummary; on
                       </td>
                       <td className="num mono strong">{k(t.effectiveHealth)}</td>
                       <td className="num mono">{pct(t.avoided)}</td>
-                      <td className={`num mono ${t.crushes >= 2 && t.coverage !== undefined && t.coverage < 0.5 ? 'tone-bad' : ''}`}>
+                      <td className={`num mono ${crushed(t) ? 'tone-bad' : ''}`}>
                         {t.crushes}/{t.swings}
                         {t.coverage !== undefined && <span className="muted"> ({pct(t.coverage)})</span>}
                       </td>
@@ -204,7 +239,7 @@ export function TankRaidPanel({ report, onFight }: { report: string; onFight: (f
                   {data.bosses.map((b) => {
                     const r = b.rows.find((x) => x.source === t.source);
                     return (
-                      <td key={b.fight} className={`num mono ${view === 'crush' && r && r.crushes && r.coverage !== undefined ? 'cell-bad' : ''}`}>
+                      <td key={b.fight} className={`num mono ${view === 'crush' && r && crushed(r) ? 'cell-bad' : ''}`}>
                         {r ? (
                           <button className="link cell" onClick={() => onFight(b.fight, t.source)} title={`${t.name} on ${b.name}${r.died ? ' (died)' : ''}`}>
                             {shown.get(r)}

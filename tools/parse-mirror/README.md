@@ -398,25 +398,32 @@ server; the DPS pages are still computed on the server.
 Tank parses on Warcraft Logs only measure DPS, and that rewards tanks in DPS gear and the wrong stance.
 If you paste a kill where you tanked, you're compared instead with tanks of the same class and role
 (main tank or off-tank, from your share of the boss's hits) from well-played raids with as
-many tanks and a kill time close to yours, who didn't die. Tank parses aren't used to pick them.
+many tanks and a kill time close to yours, who didn't die. Tank parses aren't used to pick them. Peers who tanked
+another enemy than you (you had the adds, they had the boss) only count for gear and cooldowns.
 
 **What's rated:**
 
 - **Survival and gear:** effective health (health ÷ (1 − armor reduction) against a level 63 boss), armor,
   health (from the log, raid buffs and form included), Stoneshield potions (effective health is without their armor, and without the 25% from a healer's crit), avoided hits, and whether you're crit immune
   (defense and Anticipation against the boss's 5.6 %: 440 defense). A warrior is crit immune with Shield Block up,
-  so for warriors crits while Shield Block was down count, not defense from gear. The Gear tab shows how much of your
+  so for warriors crits while Shield Block was down count, not defense from gear. A bear's or paladin's crits are
+  context, as nothing they press surely stops them. The Survivability tab shows how much of your
   gear's stats goes to survival rather than threat.
 - **The boss's hits:** how each hit landed: crit, crushing blow, hit, block, parry, dodge, miss.
-  Crushing blows hit for 150 %. A warrior or paladin with Shield Block or Holy Shield up
-  can't get them; bears always get some (some bosses don't crush at all).
+  Crushing blows hit for 150 %. A warrior with Shield Block up can't get them, a paladin with Holy Shield up gets fewer
+  (none only with enough miss, dodge, parry and block), and bears always get some (some bosses don't crush at all).
 - **Active mitigation:** not just Holy Shield/Shield Block uptime, but the share of hits that landed
-  while it was up, and how many crushing blows came while it was down. A warrior who never used Shield Block has it at 0 %. Also stance/form,
-  time in Cat Form, and debuffs on the boss (Demoralizing Shout/Roar, Thunder Clap: from anyone in the raid;
+  while it was up, and how many crushing blows came while it was down. A warrior who never used Shield Block has it at 0 %.
+  **Down but ready** is the share of hits it could have been up for: off cooldown and, for Shield Block, with 10 or more
+  rage. For a warrior the page also counts the Sunder Armor cast on five fresh stacks meanwhile. Also stance/form
+  (rated for main tanks, over the hits they took), and debuffs on the boss (Demoralizing Shout/Roar, Thunder Clap: from anyone in the raid;
   Lacerate: your own), not on its adds.
 - **Threat:** threat per second on the enemy you tanked (adds are context) and in the first 5, 10 and 20 seconds, computed with WoWSims' threat values
   (stance, form, talents and Righteous Fury included; rage, mana and your own heals count, as in WoWSims Forever).
-  All three tank specs use WoWSims Forever's values.
+  All three tank specs use WoWSims Forever's values. The log often doesn't say whether a paladin had Righteous Fury up;
+  then it counts as up, and the page says so.
+- **What you cast:** casts per minute of each ability next to the peers', and how much of your global cooldowns you
+  used. When your threat is low, the advice names the abilities behind it.
 - **Opener:** threat in the first 10 seconds from the pull is what the DPS can open on. The page also shows
   when your first attack landed, and when the boss first hit you, next to
   the peers: if they started earlier (e.g. with the raid stacked on the boss, or Feral Charge,
@@ -426,7 +433,8 @@ many tanks and a kill time close to yours, who didn't die. Tank parses aren't us
   counted at the threat the ability usually gives; good luck counts the other way. If your opener is weak, the
   difference to the peers is split into a later start, bad luck (next to the peers' luck) and the rest, rotation and
   gear (global cooldowns used, abilities most peers opened with). For a warrior the page also shows how long after your
-  first attack the enemy had five Sunder Armor and who cast them, with a finding when it took over 10 seconds: early
+  first attack the enemy had five Sunder Armor and who cast them, with a finding when it took clearly longer than usual for a tank who
+  casts as many of the five (about 15 seconds for all five, 6 with help): early
   Sunder Armor is worth more to the raid than your own threat. Low threat with five in time isn't held
   against you if the boss turned on nobody but a tank. Off-tanks aren't judged here
   (their opener depends on when the boss came to them).
@@ -452,10 +460,12 @@ Wish, Shield Wall, Last Stand, Templar's Bulwark, Barkskin and Frenzied Regenera
 otherwise never; a paladin who kept
 Seal of Righteousness instead of Seal of Fury is simmed with it. The boss hits as in your raid: the time between its hits on
 the raid's main tank (the median, so parry haste doesn't count twice; two weapons are found automatically) and its
-average hit before armor, worked back to WoWSims' numbers. The tab shows:
+average hit before armor, worked back to WoWSims' numbers. It hits each tank as many times as it did in their kill, and
+has its phases (Gharalis out of reach, Nythus taking double damage). A boss that hit your tanks too few times is read
+from the peers' kills too. The tab shows:
 
 - **Threat against what your gear can do:** your threat on the boss while you were alive ÷ the sim's, and that held up against the peers'
-  median (100 % = like the peers). The sim is a perfect player, so everyone is under 100 %; the comparison
+  median (100 % = like the peers). The sim is a perfect player, so most are under 100 %; the comparison
   with the peers removes what the sim gets wrong for everyone. The same for the opener, simmed with the debuffs that
   were on the boss in those ten seconds. A warrior's simmed opener casts Sunder Armor when you did and spends the rest of
   its time perfectly, so putting them up doesn't count against you. Ten seconds are short: a lucky opener can beat the sim.
@@ -468,7 +478,8 @@ average hit before armor, worked back to WoWSims' numbers. The tab shows:
 ![Tank sim](docs/images/31-tank-sim.png)
 
 **The raid pages:** a tank's own raid shows effective health, avoided hits, crushing blows, threat and
-opening threat per boss. On **Everyone in this raid**, **Show tanks** fetches every tank on every boss.
+opening threat per boss. Once you've opened two or more of the kills, **What comes back all evening** shows what they have in
+common, like Shield Block below your peers on 4 of 8. On **Everyone in this raid**, **Show tanks** fetches every tank on every boss.
 
 ![Tanks in the raid](docs/images/29-tanks.png)
 
