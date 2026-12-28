@@ -15,7 +15,7 @@ import { talentRank } from '../data/talents.ts';
 import type { SimPlayerSetup } from '../sim/request.ts';
 import type { WclEvent } from '../wcl/types.ts';
 import type { PlayerFight } from '../../shared/types.ts';
-import type { AplListItem, AplRotation, PlayerUse, SpecConfig } from './types.ts';
+import { castOften, type AplListItem, type AplRotation, type PlayerUse, type SpecConfig } from './types.ts';
 
 /** Offensive racials a warlock can have: Orc, Troll, Gnome (Eureka!) and Night Elf (Elune's Light). */
 const RACIALS = ['Blood Fury', 'Berserking', 'Eureka!', "Elune's Light"];
@@ -264,6 +264,7 @@ const warlockBase = {
 
 const HELLFIRE = 11684;
 const HELLFIRE_RANGE = 'in 5y range of 3T';
+const LIFE_TAP = 11689;
 const castsHellfire = (item: AplListItem) => item.action.castSpell?.spellId.spellId === HELLFIRE;
 const condition = (item: AplListItem) => JSON.stringify(item.action.condition ?? null);
 const SEVERAL_TARGETS = '{"op":"OpGt","lhs":{"numberTargets":{}},"rhs":{"const":{"val":"1"}}}';
@@ -279,9 +280,11 @@ const ONE_TARGET = '{"cmp":{"op":"OpEq","lhs":{"numberTargets":{}},"rhs":{"const
  *   three targets are within 5 yards. As players do when a wave comes, it goes ahead of the DoTs and cuts a Wrack
  *   channel short. On Bandalar that put 67% of the sim's damage on the boss, as in the log (68%). Placed at the filler,
  *   a running Wrack held it back to half the log's Hellfires, and SM/Ruin, which DoTs every target, never got to it.
+ * - Out of mana for the next one (1,300), it Life Taps. The rotation only does under 6% mana, and until then started a Wrack
+ *   and cut it short every 1.5 seconds: a third of the log's Hellfire hits on the Council of Thorns, where adds are up all fight.
  */
 export function warlockAdds(apl: AplRotation, player: PlayerUse, aplFile: string) {
-  const hellfire = player.used.includes('Hellfire');
+  const hellfire = castOften(player, 'Hellfire');
   if (aplFile === 'warlock-aff-wrack.apl.json') {
     for (const item of apl.priorityList) {
       if (condition(item).includes(SEVERAL_TARGETS)) item.hide = true;
@@ -294,7 +297,12 @@ export function warlockAdds(apl: AplRotation, player: PlayerUse, aplFile: string
     for (const item of apl.priorityList) if (castsHellfire(item) || 'move' in item.action) item.hide = true;
     return;
   }
-  if (apl.priorityList.some(castsHellfire)) return;
+  const tap: AplListItem = { action: { condition: { variableRef: { name: HELLFIRE_RANGE } }, castSpell: { spellId: { spellId: LIFE_TAP, rank: 6 } as { spellId: number } } } };
+  const has = apl.priorityList.findIndex((i) => !i.hide && castsHellfire(i));
+  if (has >= 0) {
+    apl.priorityList.splice(has + 1, 0, tap);
+    return;
+  }
   const destro = loadJson<AplRotation>('warlock-destro.apl.json');
   const range = destro.valueVariables?.find((v) => v.name === HELLFIRE_RANGE);
   const stepIn = destro.priorityList.find((i) => 'move' in i.action);
@@ -304,7 +312,7 @@ export function warlockAdds(apl: AplRotation, player: PlayerUse, aplFile: string
   const dots = apl.priorityList.findIndex((i) => !i.hide && ('strictMultidot' in i.action || JSON.stringify(i.action.groupReference ?? '').includes('DoT Logic')));
   const filler = apl.priorityList.findIndex((i) => !i.hide && !i.action.condition && (i.action.castSpell || i.action.channelSpell));
   const at = dots >= 0 ? dots : filler >= 0 ? filler : apl.priorityList.length;
-  apl.priorityList.splice(at, 0, structuredClone(stepIn), structuredClone(hellfireCast));
+  apl.priorityList.splice(at, 0, structuredClone(stepIn), structuredClone(hellfireCast), tap);
   for (const item of apl.priorityList) {
     const channel = item.action.channelSpell as { interruptIf?: unknown } | undefined;
     if (channel) channel.interruptIf = channel.interruptIf ? { or: { vals: [channel.interruptIf, { variableRef: { name: HELLFIRE_RANGE } }] } } : { variableRef: { name: HELLFIRE_RANGE } };

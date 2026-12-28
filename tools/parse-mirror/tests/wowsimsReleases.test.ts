@@ -46,7 +46,7 @@ test('the sim files Parse Mirror reads are found in its own code, and a removed 
       { path: 'sim/rogue/rotation.go', status: 'modified' },
       { path: 'sim/rogue/rogue_test.go', status: 'modified' },
       { path: 'sim/core/attack.go', status: 'modified', commentsOnly: true },
-      { path: 'proto/common.proto', status: 'modified' },
+      { path: 'proto/ui.proto', status: 'modified' },
       { path: 'ui/app/landing/footer_content.ts', status: 'modified' },
     ],
     watched,
@@ -54,7 +54,7 @@ test('the sim files Parse Mirror reads are found in its own code, and a removed 
   assert.deepEqual(report.gone.map((g) => g.file.path), ['ui/specs/rogue/dps/apls/default.apl.json']);
   assert.deepEqual(report.changed.map((g) => g.file.path), ['ui/specs/shaman/enhancement/defaults.siml']);
   assert.deepEqual([...report.simCode], [['sim/rogue', ['sim/rogue/rotation.go']]]);
-  assert.deepEqual(report.protos.map((p) => p.path), ['proto/common.proto']);
+  assert.deepEqual(report.protos.map((p) => p.path), ['proto/ui.proto']);
   assert.equal(report.commentsOnly, 1);
   assert.equal(report.other, 2);
 });

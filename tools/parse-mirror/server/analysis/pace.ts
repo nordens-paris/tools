@@ -2,6 +2,7 @@
 // were alive, and a plain share of the kill isn't that: a warrior's Execute and most adds come late, so a Fury warrior
 // has done under 40% of their damage halfway through Bandalar.
 import type { WclEvent } from '../wcl/types.ts';
+import { damageName, type DamageNames } from './abilityNames.ts';
 
 /** Per ability (named as in outcomesOf: "Melee", "Pet: Bite"), its damage in each of PARTS equal parts of the kill. */
 export type DamagePace = Record<string, number[]>;
@@ -10,14 +11,14 @@ const PARTS = 20;
 /** Fewer players than this say too little about the pace. */
 const MIN_PLAYERS = 3;
 
-/** `damageEvents`: the player's and their pets'. `aliases`: the spec's names for log abilities (spec.outcomeAliases). */
-export function damagePace(damageEvents: WclEvent[], opts: { source: number; start: number; end: number; aliases?: Record<string, string> }): DamagePace {
-  const { source, start, end, aliases = {} } = opts;
+/** `damageEvents`: the player's and their pets'. */
+export function damagePace(damageEvents: WclEvent[], opts: DamageNames & { start: number; end: number }): DamagePace {
+  const { start, end } = opts;
   const pace: DamagePace = {};
   for (const e of damageEvents) {
-    if (e.type !== 'damage' || !e.ability || e.targetIsFriendly || e.timestamp < start || e.timestamp > end) continue;
-    const base = e.ability.guid === 1 ? 'Melee' : e.ability.name;
-    const name = e.sourceID === source ? (aliases[base] ?? base) : `Pet: ${base}`;
+    if (e.type !== 'damage' || e.targetIsFriendly || e.timestamp < start || e.timestamp > end) continue;
+    const name = damageName(e, opts);
+    if (!name) continue;
     const part = Math.min(PARTS - 1, Math.floor(((e.timestamp - start) / (end - start)) * PARTS));
     (pace[name] ??= Array<number>(PARTS).fill(0))[part] += Number(e.amount ?? 0) + Number(e.absorbed ?? 0);
   }

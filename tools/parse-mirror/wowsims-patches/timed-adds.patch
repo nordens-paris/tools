@@ -1,7 +1,86 @@
+diff --git a/proto/api.proto b/proto/api.proto
+index 128ecb7..7edf126 100644
+--- a/proto/api.proto
++++ b/proto/api.proto
+@@ -130,6 +130,11 @@ message Party {
+ 	PartyBuffs buffs = 2;
+ }
+ 
++message TargetDebuffs {
++	int32 target_index = 1;
++	Debuffs debuffs = 2;
++}
++
+ message Raid {
+ 	repeated Party parties = 1;
+ 
+@@ -146,6 +151,9 @@ message Raid {
+ 	// This is also used for debuffs in the individual sims.
+ 	Debuffs debuffs = 5;
+ 
++	// Parse Mirror: a target's own debuffs instead of those, for a second boss that had others in a log.
++	repeated TargetDebuffs target_debuffs = 9991;
++
+ 	// Players who will be tanking mobs.
+ 	repeated UnitReference tanks = 4;
+ 
+diff --git a/sim/core/environment.go b/sim/core/environment.go
+index c213ffe..afa548a 100644
+--- a/sim/core/environment.go
++++ b/sim/core/environment.go
+@@ -99,6 +99,9 @@ func (env *Environment) construct(raidProto *proto.Raid, encounterProto *proto.E
+ 	if raidProto.Debuffs != nil && len(env.Encounter.AllTargetUnits) > 0 {
+ 		env.withSource(SourceExternalDebuff, func() {
+ 			for _, targetUnit := range env.Encounter.AllTargetUnits {
++				if env.applyTargetDebuffs(targetUnit, raidProto) {
++					continue
++				}
+ 				registeredBuffs().ApplyDebuffs(targetUnit, raidProto.Debuffs, raidProto)
+ 			}
+ 		})
+diff --git a/sim/core/target.go b/sim/core/target.go
+index 907f811..b21ad43 100644
+--- a/sim/core/target.go
++++ b/sim/core/target.go
+@@ -168,6 +168,8 @@ func (encounter *Encounter) GetMetricsProto() *proto.EncounterMetrics {
+ type Target struct {
+ 	Unit
+ 
++	OwnRaidDebuffs bool // Parse Mirror: see target_debuffs.go.
++
+ 	AI       TargetAI
+ 	Schedule TargetSchedule // Set by the AI that spawns and despawns the target, nil for none.
+ 
+diff --git a/sim/core/target_debuffs.go b/sim/core/target_debuffs.go
+new file mode 100644
+index 0000000..de5ba18
+--- /dev/null
++++ b/sim/core/target_debuffs.go
+@@ -0,0 +1,19 @@
++package core
++
++import (
++	"github.com/wowsims/forever/sim/core/proto"
++)
++
++// Parse Mirror: puts a target's own debuffs on it where the request has some, as a second boss had others in the log than
++// the first. Whether it had.
++func (env *Environment) applyTargetDebuffs(unit *Unit, raid *proto.Raid) bool {
++	for _, own := range raid.TargetDebuffs {
++		if own.Debuffs == nil || int(own.TargetIndex) >= len(env.Encounter.AllTargets) || &env.Encounter.AllTargets[own.TargetIndex].Unit != unit {
++			continue
++		}
++		registeredBuffs().ApplyDebuffs(unit, own.Debuffs, raid)
++		env.Encounter.AllTargets[own.TargetIndex].OwnRaidDebuffs = true
++		return true
++	}
++	return false
++}
 diff --git a/sim/encounters/register_all.go b/sim/encounters/register_all.go
+index 217970a..980a85e 100644
 --- a/sim/encounters/register_all.go
 +++ b/sim/encounters/register_all.go
-@@ -10,7 +10,8 @@ func init() {
+@@ -10,6 +10,7 @@ func init() {
  	AddDefaultPresetEncounter()
  	addMovementAI()
  	addDynamicAddsAI()
@@ -9,12 +88,12 @@ diff --git a/sim/encounters/register_all.go b/sim/encounters/register_all.go
  	addCustomBossAI()
  	addOnyxia()
  	addUmbrinoth()
- }
 diff --git a/sim/encounters/timed_add_ai.go b/sim/encounters/timed_add_ai.go
 new file mode 100644
+index 0000000..ace689c
 --- /dev/null
 +++ b/sim/encounters/timed_add_ai.go
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,135 @@
 +package encounters
 +
 +import (
@@ -26,8 +105,9 @@ new file mode 100644
 +)
 +
 +// Parse Mirror: an add that spawns and dies at the times its own inputs give, so a sim can fight the adds a log had,
-+// each in its own window. The add stays out of the fight until it spawns, deals no damage and gets none of the raid's
-+// debuffs; the player's own debuffs land as they cast them.
++// each in its own window. Every further pair of "Spawns at" and "Dies at" is another add that comes after the one
++// before it died: a target for each of a hundred whelps would be slow, and only so many are up at once. The add stays out of the fight until it spawns, deals no damage and gets none of the raid's
++// debuffs, but for a target with debuffs of its own (Raid.target_debuffs); the player's own debuffs land as they cast them.
 +const timedAddID int32 = 99990
 +
 +func addTimedAddAI() {
@@ -54,72 +134,98 @@ new file mode 100644
 +
 +type TimedAddAI struct {
 +	Target    *core.Target
-+	spawnAt   time.Duration
-+	diesAt    time.Duration // NeverExpires for an add that lives to the fight's end.
-+	killShare float64       // 0..1, the chance the raid gets the add's kill.
++	visits    []timedVisit // In order, none before the one before it has died.
++	killShare float64      // 0..1, the chance the raid gets the add's kill.
++}
++
++type timedVisit struct {
++	spawnAt time.Duration
++	diesAt  time.Duration // NeverExpires for an add that lives to the fight's end.
 +}
 +
 +func (ai *TimedAddAI) Initialize(target *core.Target, config *proto.Target) {
 +	ai.Target = target
-+	ai.diesAt = core.NeverExpires
 +	ai.killShare = dynamicAddKillSharePercent / 100.0
-+	inputs := config.TargetInputs
-+	if len(inputs) >= 2 {
-+		ai.spawnAt = core.DurationFromSeconds(max(inputs[0].NumberValue, 0))
-+		if inputs[1].NumberValue > inputs[0].NumberValue {
-+			ai.diesAt = core.DurationFromSeconds(inputs[1].NumberValue)
++	for _, input := range config.TargetInputs {
++		at := core.DurationFromSeconds(max(input.NumberValue, 0))
++		switch input.Label {
++		case "Spawns at":
++			ai.visits = append(ai.visits, timedVisit{spawnAt: at, diesAt: core.NeverExpires})
++		case "Dies at":
++			if n := len(ai.visits); n > 0 && at > ai.visits[n-1].spawnAt {
++				ai.visits[n-1].diesAt = at
++			}
++		case "Kill share %":
++			ai.killShare = core.Clamp(input.NumberValue/100, 0, 1)
 +		}
-+	}
-+	if len(inputs) >= 3 {
-+		ai.killShare = core.Clamp(inputs[2].NumberValue/100, 0, 1)
 +	}
 +	target.Schedule = ai
 +}
 +
-+// The spawn while the add has yet to come; after its death there is no other.
++// The next spawn; after the last death there is no other.
 +func (ai *TimedAddAI) NextActiveAt(sim *core.Simulation) time.Duration {
-+	if sim.CurrentTime < ai.spawnAt {
-+		return ai.spawnAt
++	for _, visit := range ai.visits {
++		if sim.CurrentTime < visit.spawnAt {
++			return visit.spawnAt
++		}
 +	}
 +	return core.NeverExpires
 +}
 +
++// The death of the add that is up, or of the next to come.
 +func (ai *TimedAddAI) DiesAt(sim *core.Simulation) time.Duration {
-+	if sim.CurrentTime < ai.diesAt {
-+		return ai.diesAt
++	for _, visit := range ai.visits {
++		if sim.CurrentTime < visit.diesAt {
++			return visit.diesAt
++		}
 +	}
 +	return core.NeverExpires
 +}
 +
 +func (ai *TimedAddAI) Reset(sim *core.Simulation) {
 +	ai.Target.Disable(sim, true)
++	// Already out of the fight, it kept its timer from the reset, and looked for something to do all fight long.
++	ai.Target.CancelGCDTimer(sim)
 +	ai.Target.DisableRaidDebuffs(sim)
 +
-+	pa := sim.GetConsumedPendingActionFromPool()
-+	pa.NextActionAt = ai.spawnAt
-+	pa.Priority = core.ActionPriorityDOT
-+	pa.OnAction = ai.spawn
-+	sim.AddPendingAction(pa)
++	ai.scheduleVisit(sim, 0)
 +}
 +
-+func (ai *TimedAddAI) spawn(sim *core.Simulation) {
-+	ai.Target.Enable(sim)
-+	ai.Target.DisableRaidDebuffs(sim)
-+	if sim.Log != nil {
-+		sim.Log("%s spawned.", ai.Target.Label)
-+	}
-+	if ai.diesAt == core.NeverExpires {
++func (ai *TimedAddAI) scheduleVisit(sim *core.Simulation, n int) {
++	if n >= len(ai.visits) {
 +		return
 +	}
 +	pa := sim.GetConsumedPendingActionFromPool()
-+	pa.NextActionAt = ai.diesAt
++	pa.NextActionAt = max(ai.visits[n].spawnAt, sim.CurrentTime)
++	pa.Priority = core.ActionPriorityDOT
++	pa.OnAction = func(sim *core.Simulation) { ai.spawn(sim, n) }
++	sim.AddPendingAction(pa)
++}
++
++func (ai *TimedAddAI) spawn(sim *core.Simulation, n int) {
++	ai.Target.Enable(sim)
++	if ai.Target.OwnRaidDebuffs {
++		ai.Target.ApplyRaidDebuffsAt(sim, sim.CurrentTime)
++	} else {
++		ai.Target.DisableRaidDebuffs(sim)
++	}
++	if sim.Log != nil {
++		sim.Log("%s spawned.", ai.Target.Label)
++	}
++	if ai.visits[n].diesAt == core.NeverExpires {
++		return
++	}
++	pa := sim.GetConsumedPendingActionFromPool()
++	pa.NextActionAt = ai.visits[n].diesAt
 +	pa.Priority = core.ActionPriorityDOT
 +	pa.OnAction = func(sim *core.Simulation) {
 +		ai.Target.Die(sim, ai.killShare)
++		ai.scheduleVisit(sim, n+1)
 +	}
 +	sim.AddPendingAction(pa)
 +}
 +
++// It has nothing to do, so it doesn't look again.
 +func (ai *TimedAddAI) ExecuteCustomRotation(sim *core.Simulation) {
-+	ai.Target.ExtendGCDUntil(sim, sim.CurrentTime+core.BossGCD)
++	ai.Target.ExtendGCDUntil(sim, core.NeverExpires)
 +}

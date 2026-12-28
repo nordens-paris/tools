@@ -27,11 +27,13 @@ import { FightModel } from '../server/analysis/healer/model.ts';
 import type { HealerFightData } from '../server/analysis/healer/data.ts';
 import { tankSpecs } from '../server/specs/tanks.ts';
 import { tankSimSpecs } from '../server/specs/tank-sim.ts';
-import { foldTickedChannels, hitChance, manaTicksAsBuffs, petFamily, raidTotems, resourceAt } from '../server/analysis/collect.ts';
-import { hunterAplFile, hunterBeastMastery, hunterPet, hunterPlaystyle, hunterSurvival, hunterWhatIfs, missedWeaves, weaveDamage } from '../server/specs/hunter.ts';
+import { foldTickedChannels, hitChance, manaTicksAsBuffs, petFamily, resourceAt } from '../server/analysis/collect.ts';
+import { raidTotems } from '../server/analysis/totems.ts';
+import { hunterAplFile, hunterBeastMastery, hunterMarksmanship, hunterPet, hunterPlaystyle, hunterSurvival, hunterWhatIfs, missedWeaves, weaveDamage } from '../server/specs/hunter.ts';
 import { simRatesByName } from '../server/sim/luck.ts';
 import { mageAplFile, mageArmor, mageArcane, mageFire } from '../server/specs/mage.ts';
 import { addNames, addsOf } from '../server/analysis/adds.ts';
+import { paladinRetribution } from '../server/specs/paladin-retribution.ts';
 import { priestShadow } from '../server/specs/priest-shadow.ts';
 import { rogueCombat } from '../server/specs/rogue.ts';
 import { buildRequest, encounterOf, rotationAdds } from '../server/sim/request.ts';
@@ -100,6 +102,19 @@ test('APL groups follow what the player cast', () => {
   const { enable, disable } = aplGroupsFor(warriorFury, { used: { used: ['Sunder Armor', 'Overpower'] } } as never);
   assert.ok(enable.includes('Sunder Armor') && enable.includes('Overpower Weaving'));
   assert.ok(disable.includes('Recklessness ON/OFF') && disable.includes('Rend Weave ON/OFF'));
+  // One Sunder in a three-minute kill isn't a rotation with Sunders; one Recklessness is all there is.
+  const stray = aplGroupsFor(warriorFury, { used: { used: ['Sunder Armor', 'Recklessness'], perMinute: { 'Sunder Armor': 0.33, Recklessness: 0.33 }, ownAuras: [] } });
+  assert.ok(stray.disable.includes('Sunder Armor') && stray.enable.includes('Recklessness ON/OFF'));
+});
+
+test('a stray cast doesn’t change the hunter’s, rogue’s or paladin’s rotation in the sim', () => {
+  const value = (spec: SpecConfig, name: string, perMinute: Record<string, number>) =>
+    JSON.stringify((spec.sim.aplVariables!([], { used: Object.keys(perMinute), perMinute, ownAuras: [] }) as Record<string, unknown>)[name]).includes('true');
+  // 1 Aimed Shot in 2.5 minutes, against one on every cooldown or two.
+  assert.deepEqual([0.4, 4].map((n) => value(hunterMarksmanship, 'Use Aimed Shot', { 'Aimed Shot': n })), [false, true]);
+  assert.deepEqual([0.3, 2.8].map((n) => value(rogueCombat, 'Use Slice and Dice', { 'Slice and Dice': n })), [false, true]);
+  // A seal cast now and then next to the one they fought with, and two they twisted.
+  assert.deepEqual([0.3, 3.5].map((n) => value(paladinRetribution, 'Use Seal of Righteousness', { 'Seal of Command': 4, 'Seal of Righteousness': n })), [false, true]);
 });
 
 test("special attacks' miss chance follows the sim's weapon skill table", () => {
@@ -668,13 +683,14 @@ test("Forever's proc heals aren't anyone's choice, and TBC-only cooldowns are go
   for (const tbc of ['Divine Illumination', 'Symbol of Hope', 'Arcane Torrent']) assert.equal(HEALER_COOLDOWNS[tbc], undefined);
 });
 
-test("any shaman in the raid gives everyone the usual totems, with Windfury in the air slot instead of Grace of Air", () => {
+test("with nothing in the log about them, a shaman is taken to give the usual totems, with Windfury in the air slot instead of Grace of Air", () => {
   const raid = (...shamans: number[]) =>
     ({
       friendlies: [{ id: 1, name: 'Warrior', icon: 'Warrior-Fury', fights: [{ id: 5 }] }, ...shamans.map((id) => ({ id, name: `Shaman ${id}`, icon: 'Shaman-Restoration', fights: [{ id: 5 }] }))],
     }) as unknown as WclFightsResponse;
-  const names = (fights: WclFightsResponse, windfury: boolean, wants = { physical: true, mana: false }, events: WclEvent[] = []) =>
-    raidTotems(fights, { id: 5 } as WclFight, 1, events, windfury, wants)
+  const kill = { id: 5, start_time: 0, end_time: 100_000 } as WclFight;
+  const names = (fights: WclFightsResponse, windfury: boolean, physical = true) =>
+    raidTotems(fights, kill, 1, [], windfury ? [[0, 100]] : [], { physical })
       .map((t) => t.name)
       .sort();
   assert.deepEqual(names(raid(), false), []);
@@ -682,10 +698,8 @@ test("any shaman in the raid gives everyone the usual totems, with Windfury in t
   // One shaman's air totem is Windfury; with two, the other can keep Grace of Air.
   assert.deepEqual(names(raid(2), true), ['Strength of Earth']);
   assert.deepEqual(names(raid(2, 3), true), ['Grace of Air', 'Strength of Earth']);
-  // Only what does something for the player: a caster gets Mana Spring, even from a cast the log shows.
-  const cast = [{ type: 'cast', sourceID: 2, timestamp: 0, ability: { guid: 10497, name: 'Mana Spring Totem' } }] as WclEvent[];
-  assert.deepEqual(names(raid(2), false, { physical: false, mana: true }, cast), ['Mana Spring']);
-  assert.equal(raidTotems(raid(2), { id: 5 } as WclFight, 1, cast, false, { physical: false, mana: true })[0].uses, 1);
+  // They do nothing for a caster.
+  assert.deepEqual(names(raid(2), false, false), []);
   // The player's own totems are their rotation, not a raid buff.
   assert.deepEqual(names(raid(1), false), []);
 });
@@ -1085,6 +1099,8 @@ test("the boss's creature type and family are ones the sim knows, and every raid
   }
   assert.equal(bossInfo(3488).creatureFamily, 'CreatureFamilyWinged');
   assert.equal(bossInfo(3349).creatureFamily, undefined);
+  // The armor their logs give before any debuff.
+  for (const id of [3341, 3348, 3349, 3483, 3487, 3490]) assert.equal(bossInfo(id).armor, 3022, `${id}`);
   const names = Object.values(game.bosses).map((b) => b.name);
   const missing = Object.values(RAID_ZONES).flatMap((z) => z.bosses).filter((b) => !names.some((n) => n.startsWith(b)));
   assert.deepEqual(missing, ['Time-Lost Battalion', 'Sylvestris Dusksong']);
@@ -1367,7 +1383,8 @@ test('adds the player hit become timed targets in the sim, each from the first h
     targetInstance: instance,
     targetIsFriendly: false,
     amount,
-    ability: { guid: ability === 'Melee' ? 1 : 1449, name: ability },
+    // Names go by spell ID first; an unknown one keeps the log's name.
+    ability: { guid: ability === 'Melee' ? 1 : ability === 'Arcane Explosion' ? 1449 : 9_999_999, name: ability },
   });
   const enemies = [
     { id: 50, name: 'Bandalar', type: 'Boss', icon: 'Boss', fights: [] },
@@ -1390,10 +1407,14 @@ test('adds the player hit become timed targets in the sim, each from the first h
   ];
   const out = addsOf({ damageEvents, deaths, bosses: new Set([50]), enemies, source: 7, start, end: start + 200_000, totalDamage: 9_500 + 5_000 });
   assert.deepEqual(out.adds, [
-    { name: 'Treant', spawnSec: 46.3, diesSec: 64.4 },
-    { name: 'Treant', spawnSec: 47, diesSec: 70 },
+    // The raid killed both later (at 64.4 and 70 s): they leave a second after the player's own last hit.
+    { name: 'Treant', spawnSec: 46.3, diesSec: 61 },
+    { name: 'Treant', spawnSec: 47, diesSec: 63 },
     { name: 'Treant', spawnSec: 198.5 },
   ]);
+  // Dead within that second: it leaves with its death.
+  const quick = addsOf({ damageEvents, deaths: [{ ...deaths[0], timestamp: start + 60_400 }], bosses: new Set([50]), enemies, source: 7, start, end: start + 200_000, totalDamage: 14_500 });
+  assert.equal(quick.adds[0].diesSec, 60.4);
   assert.equal(out.damage?.count, 3);
   assert.equal(Math.round(out.damage!.damagePct), 31);
   assert.deepEqual(out.damage?.abilities, [
@@ -1437,6 +1458,13 @@ test('sim requests carry the adds as timed targets, except for tanks', () => {
     ],
   );
   assert.equal(targets('warlock-aff-wrack.apl.json')?.length, 3);
+  // An add has its own armor; a second boss has the boss's.
+  const armors = (adds: object[]) => buildRequest({ spec: mageArcane, player: player as never, env: env as never, durationSec: 200, encounter: { id: 3337, name: 'Bandalar', adds: adds as never }, iterations: 10 }).encounter!.targets!.map((x) => x.stats![27]);
+  assert.deepEqual(armors([{ name: 'Treant', spawnSec: 5 }, { name: 'Second boss', spawnSec: 5, boss: true }]), [3731, 3566, 3731]);
+  // Or its own, from the log, and debuffs of its own. Sunder Armor is in the armor already.
+  const several = buildRequest({ spec: mageArcane, player: player as never, env: env as never, durationSec: 200, encounter: { id: 3339, name: 'Time-Lost', armor: 3500, adds: [{ name: 'Boss 2', spawnSec: 5, boss: true, armor: 1481, debuffs: [11597, 1311680] }] }, iterations: 10 });
+  assert.deepEqual(several.encounter!.targets!.map((x) => x.stats![27]), [3500, 1481]);
+  assert.deepEqual(several.raid!.targetDebuffs, [{ targetIndex: 1, debuffs: { curseOfElements: true } }]);
   // Elder Minderel's Huntresses ride: Spearing Strike hits them for double.
   const riders = encounterOf({ encounterId: 3342, encounterName: 'Elder Minderel', adds: [{ name: 'Huntress Aelandra', spawnSec: 5 }, { name: 'Druid of the Talon', spawnSec: 5 }] } as never);
   const mounted = buildRequest({ spec: mageArcane, player: player as never, env: env as never, durationSec: 200, encounter: riders, iterations: 10 }).encounter!.targets!;
@@ -1455,14 +1483,16 @@ test('Fire mages use the AoE spells they cast in the log while three targets are
   const player = { name: 'P', race: 'RaceGnome', gear: [], consumes: [], flags: {}, talents: '', timing: { cooldowns: [] }, specOptions: {} };
   const setup = (used: string[], aplFile = 'mage-fire.apl.json') => ({ ...player, aplFile, used: { used, ownAuras: [] } }) as never;
   const aoe = (used: string[], aplFile?: string) => loadRotation(mageFire, setup(used, aplFile)).groups?.find((g) => g.name === 'AOE')?.actions as { action: Record<string, unknown> & { castSpell?: { spellId: { spellId: number } } } }[] | undefined;
-  const order = (used: string[]) => aoe(used)?.map((a) => a.action.castSpell?.spellId.spellId ?? 'move');
+  const order = (used: string[]) => aoe(used)?.map((a) => a.action.castSpell?.spellId.spellId ?? Object.keys(a.action).find((k) => k !== 'condition'));
+  // Scrolls and bombs first: they hit the wave too.
+  const ITEMS = 'autocastOtherCooldowns';
   const [FLAMESTRIKE, BLAST_WAVE, ARCANE_EXPLOSION] = [10216, 13021, 10202];
-  assert.deepEqual(order(['Arcane Explosion', 'Blast Wave', 'Flamestrike']), [FLAMESTRIKE, 'move', BLAST_WAVE, ARCANE_EXPLOSION]);
-  assert.deepEqual(order(['Arcane Explosion']), ['move', ARCANE_EXPLOSION]);
+  assert.deepEqual(order(['Arcane Explosion', 'Blast Wave', 'Flamestrike']), [ITEMS, FLAMESTRIKE, 'move', BLAST_WAVE, ARCANE_EXPLOSION]);
+  assert.deepEqual(order(['Arcane Explosion']), [ITEMS, 'move', ARCANE_EXPLOSION]);
   // Flamestrike reaches from where the mage stands. It waits for Blast Wave only when there is one.
-  assert.deepEqual(order(['Flamestrike']), [FLAMESTRIKE]);
+  assert.deepEqual(order(['Flamestrike']), [ITEMS, FLAMESTRIKE]);
   assert.ok(!JSON.stringify(aoe(['Flamestrike'])).includes('spellIsReady'));
-  assert.ok(JSON.stringify(aoe(['Flamestrike', 'Blast Wave'])![0]).includes('"spellIsReady":{"spellId":{"spellId":13021}}'));
+  assert.ok(JSON.stringify(aoe(['Flamestrike', 'Blast Wave'])![1]).includes('"spellIsReady":{"spellId":{"spellId":13021}}'));
   // Only at three targets, after Evocation; without the spells the rotation stays as it is.
   const list = loadRotation(mageFire, setup(['Arcane Explosion'])).priorityList;
   const at = list.findIndex((i) => JSON.stringify(i.action.groupReference ?? '').includes('AOE'));
@@ -1471,7 +1501,7 @@ test('Fire mages use the AoE spells they cast in the log while three targets are
   assert.equal(aoe(['Pyroblast']), undefined);
   assert.equal(rotationAdds(mageFire, setup(['Pyroblast'])), 'none');
   assert.equal(rotationAdds(mageFire, setup(['Blast Wave'])), 'aoe');
-  assert.equal(aoe(['Arcane Explosion'], 'mage-ffb.apl.json')?.length, 2);
+  assert.equal(aoe(['Arcane Explosion'], 'mage-ffb.apl.json')?.length, 3);
 });
 
 test('warlocks Hellfire the adds when they did in the log, and Affliction keeps its DoTs on the boss', () => {
@@ -1497,6 +1527,9 @@ test('warlocks Hellfire the adds when they did in the log, and Affliction keeps 
   assert.ok(list.findIndex((i) => JSON.stringify(i.action).includes('Single Target DoT Logic')) > at);
   assert.ok(hf.valueVariables?.some((v) => v.name === 'in 5y range of 3T'));
   assert.ok(JSON.stringify(list.find((i) => 'channelSpell' in i.action)).includes('in 5y range of 3T'));
+  // Hellfire costs a lot of mana: without enough for it, Life Tap comes next, not a DoT.
+  assert.equal(list[at + 1].action.castSpell?.spellId.spellId, 11689);
+  assert.ok(JSON.stringify(list[at + 1].action.condition).includes('in 5y range of 3T'));
   assert.equal(rotationOf('warlock-aff-wrack.apl.json', ['Hellfire']), 'aoe');
 
   // SM/Ruin gets the Hellfire ahead of its multi-DoTs; Destruction keeps its own, unless the warlock never cast it.

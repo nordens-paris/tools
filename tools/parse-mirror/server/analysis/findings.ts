@@ -1,12 +1,13 @@
 // Turns the raw comparison into a short, ranked list of things to look at.
 import { CONSUME_CATEGORIES, type AnalysisResult, type ComparisonGroup, type Finding, type PlayerFight } from '../../shared/types.ts';
 import { ENCHANT_SLOTS, enchantable, itemInfo } from '../data/db.ts';
-import { talentPoints } from '../data/talents.ts';
+import { noDpsTalents, talentPoints } from '../data/talents.ts';
 import { castLabel, type SpecConfig } from '../specs/types.ts';
 import { RACIALS } from './collect.ts';
+import { abilityLabel } from '../../shared/abilityCompare.ts';
 import { aliveSec } from '../../shared/death.ts';
 import { INFERNO, infernalFindings, type InfernoUse } from './infernal.ts';
-import { median, mostCommon as mostCommonBy } from './stats.ts';
+import { fmtClock, median, mostCommon as mostCommonBy } from './stats.ts';
 import { addNames } from './adds.ts';
 import { BUFF_SLOTS, slotFor } from './auraSlots.ts';
 
@@ -68,6 +69,7 @@ const RAGE_TOOLS = ['Bloodrage', 'Berserker Rage'];
 const fmt = (n: number, digits = 1) => n.toFixed(digits);
 /** Consume categories as a finding names them ("No main-hand stone or oil"). */
 const CONSUME_NOUN: Partial<Record<string, string>> = {
+  Chili: 'Dragonbreath Chili',
   'Weapon (MH)': 'main-hand stone or oil',
   'Weapon (OH)': 'off-hand stone or oil',
   'Poison (MH)': 'main-hand poison',
@@ -77,10 +79,6 @@ const CONSUME_NOUN: Partial<Record<string, string>> = {
 const offHandWeapon = (p: PlayerFight) => {
   const oh = itemInfo(p.gear.find((g) => g.slot === 'Off Hand')?.id ?? 0);
   return !!oh && oh.t === 13 && oh.w !== 5 && oh.w !== 7;
-};
-const fmtClock = (sec: number) => {
-  const s = Math.round(sec);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 /** A first use against the group's, for the merged cooldown finding: "Death Wish 2:20 (theirs 1:27)". */
 const firstUse = (name: string, u: FirstUse) => `${name} ${fmtClock(u.at)}, ${fmt(u.share * 100, 0)}% in (theirs ${fmtClock(u.theirs)}, ${fmt(u.theirShare * 100, 0)}%)`;
@@ -265,10 +263,12 @@ export function buildFindings(
     if (m.median >= 20 && m.you < m.median - 12) {
       // Buffs that come from other players (and longer kills dilute) are context, not a mistake.
       const external = RAID_PROVIDED.includes(m.label);
+      // Never up, where most of them had it for most of the kill: a button they press and you don't.
+      const never = m.you < 1 && m.median >= 60;
       findings.push({
-        severity: external ? 'info' : 'medium',
+        severity: external ? 'info' : never ? 'high' : 'medium',
         area: 'Buffs',
-        title: `Lower ${m.label} uptime`,
+        title: never && !external ? `No ${m.label}` : `Lower ${m.label} uptime`,
         detail: `${fmt(m.you, 0)}% vs a median of ${fmt(m.median, 0)}% for the ${G}.${external ? ' This comes from your group, and a longer kill lowers the uptime share.' : ''}`,
         ...(external ? {} : { fix: { title: `Keep up ${m.label.replace(/ \(on boss\)$/, '')}`, text: `Up ${fmt(m.you, 0)}% of the fight, ${fmt(m.median, 0)}% for the ${G}.` } }),
       });
@@ -317,7 +317,8 @@ export function buildFindings(
         early.push({ name, use });
       } else if (use.when === 'late') {
         findings.push({
-          severity: 'low',
+          // Minutes late is a use (or its place in the opener) lost.
+          severity: use.at - use.theirs >= 60 ? 'medium' : 'low',
           area: 'Cooldowns',
           title: `${name} used late`,
           detail: `First use at ${fmtClock(use.at)}, ${fmt(use.share * 100, 0)}% into the kill, vs ${fmtClock(use.theirs)} and ${fmt(use.theirShare * 100, 0)}% for ${G}. Using it earlier can also allow an extra use on longer fights.`,
@@ -326,6 +327,7 @@ export function buildFindings(
       }
     }
   }
+  findings.push(...windowFindings(you, top, spec, G));
   if (early.length) {
     findings.push({
       severity: early.length >= 2 ? 'medium' : 'low',
@@ -336,6 +338,8 @@ export function buildFindings(
       group: { key: 'cooldowns', item: early.map((e) => firstUse(e.name, e.use)).join(', '), note: 'First used earlier' },
     });
   }
+
+  findings.push(...totemFindings(you, top, spec, G));
 
   // Consumables.
   // "Other" is a grab bag (alcohol, food buffs that aren't stats...), so it's shown in the table but not flagged.
@@ -362,7 +366,8 @@ export function buildFindings(
     const item = you.gear.find((g) => g.slot === slot);
     if (!item || item.enchantId || !enchantable(slot, item.id)) continue;
     const topEnchanted = share(top, (p) => !!p.gear.find((g) => g.slot === slot)?.enchantId);
-    if (topEnchanted > 0) {
+    // One or two players with an enchant don't make it a standard: at least half of them.
+    if (most(topEnchanted)) {
       findings.push({
         severity: 'medium',
         area: 'Gear',
@@ -419,7 +424,7 @@ export function buildFindings(
           `You had ${pct.toFixed(1)}% hit${how} against the ${capPct}% cap, so about ${(capPct - pct).toFixed(1)}% of your ${spec.caster ? 'spells' : 'special attacks'} missed that wouldn't have. ` +
           (mostCapped
             ? `${capped} of ${withHit.length} ${G} were at the cap.`
-            : `Only ${capped} of ${withHit.length} ${G} were at the cap (median ${median(withHit.map((p) => p.hit!.pct)).toFixed(1)}%), so they mostly chose other stats too.`),
+            : `${capped ? `Only ${capped}` : 'None'} of ${withHit.length} ${G} were at the cap (median ${median(withHit.map((p) => p.hit!.pct)).toFixed(1)}%), so they mostly chose other stats too.`),
         fix: { title: `Get ${(capPct - pct).toFixed(1)}% more hit`, text: `${pct.toFixed(1)}% against the ${capPct}% cap. ${capped} of ${withHit.length} ${G} were there.` },
       });
     } else if (pct > overCap(you.hit, whiteCap) + 2) {
@@ -457,7 +462,9 @@ export function buildFindings(
     const mine = talentPoints(spec.className, you.talents);
     const theirs = fullTop.map((p) => talentPoints(spec.className, p.talents));
     const takenBy = (name: string) => theirs.filter((t) => (t.get(name) ?? 0) > 0).length;
-    const missing = [...mine].filter(([name, pts]) => pts === 0 && takenBy(name) >= Math.ceil(fullTop.length * 0.7)).map(([name]) => name);
+    // What does nothing for DPS (threat, healing, survival) is no advice for more of it.
+    const noDps = noDpsTalents(spec.key);
+    const missing = [...mine].filter(([name, pts]) => pts === 0 && !noDps.has(name) && takenBy(name) >= Math.ceil(fullTop.length * 0.7)).map(([name]) => name);
     const unusual = [...mine].filter(([name, pts]) => pts > 0 && takenBy(name) <= Math.floor(fullTop.length * 0.2)).map(([name]) => name);
     if (missing.length || unusual.length) {
       findings.push({
@@ -466,7 +473,7 @@ export function buildFindings(
         title: missing.length ? `Talents most ${G} take` : `Talents ${G} skip`,
         detail: [
           missing.length ? `Most of the ${fullTop.length} ${G} with talents in the log take ${missing.join(', ')}, which you don't.` : '',
-          unusual.length ? `You take ${unusual.join(', ')}, which few of them do.` : '',
+          unusual.length ? `You take ${unusual.map((name) => (noDps.has(name) ? `${name} (no DPS in the sim)` : name)).join(', ')}, which few of them do.` : '',
         ]
           .filter(Boolean)
           .join(' '),
@@ -495,12 +502,13 @@ export function buildFindings(
       severity: 'info',
       area: 'Fight',
       title: `Longer kill than the ${G}`,
-      detail: `Your kill took ${fmt(you.durationSec, 0)}s vs a median of ${fmt(dur.median, 0)}s. Short kills inflate DPS because cooldowns, potions and on-use trinkets cover a bigger share of the fight, so part of the gap is not about your play. The Sim tab's "Kill time" part shows how much.`,
+      detail: `Your kill took ${fmt(you.durationSec, 0)}s vs a median of ${fmt(dur.median, 0)}s. Short kills inflate DPS because cooldowns, potions and on-use trinkets cover a bigger share of the fight, so part of the gap is not about your play. The "Kill length" part of the DPS gap shows how much.`,
     });
   }
-  // Only buffs seen in the log: assumed shaman totems are a guess on both sides.
+  // Only buffs seen in the log. The totems that help this spec have findings of their own.
+  const ownFinding = (b: string) => !spec.caster && spec.className !== 'Shaman' && MELEE_TOTEMS.some((t) => t.buff === b);
   const missingBuffs = PERSONAL_RAID_BUFFS.filter(
-    (b) => (spec.className === 'Hunter' ? b !== 'Greater Blessing of Might' : b !== 'Trueshot Aura') && !hasBuff(you.buffs, b) && most(share(top, (p) => hasBuff(p.buffs, b, true))),
+    (b) => !ownFinding(b) && (spec.className === 'Hunter' ? b !== 'Greater Blessing of Might' : b !== 'Trueshot Aura') && !hasBuff(you.buffs, b) && most(share(top, (p) => hasBuff(p.buffs, b, true))),
   );
   if (missingBuffs.length) {
     findings.push({
@@ -517,6 +525,84 @@ export function buildFindings(
 
 const mostCommon = (values: string[]) => mostCommonBy(values) ?? '';
 
+/** A cooldown without a buff in the log counts as active for this long. */
+const COOLDOWN_SEC = 10;
+/** From here a boss's damage window is worth saving cooldowns for; a smaller one is most of the kill. */
+const SAVE_FOR = 1.5;
+
+/** The cooldowns a player had running during a stretch of their kill. */
+function activeIn(p: PlayerFight, names: string[], from: number, to: number): Set<string> {
+  const active = p.cooldowns.filter((c) => {
+    const buff = p.buffs.find((b) => b.name === c.name);
+    const sec = buff?.uses ? Math.max(1, ((buff.uptimePct / 100) * p.durationSec) / buff.uses) : COOLDOWN_SEC;
+    return names.includes(c.name) && c.times.some((t) => t < to && t + sec > from);
+  });
+  return new Set(active.map((c) => c.name));
+}
+
+/** Cooldowns most of the group had running while the boss took far more damage (Nythus: double, for 10 s), and you didn't. */
+function windowFindings(you: PlayerFight, top: PlayerFight[], spec: SpecConfig, G: string): Finding[] {
+  const names = spec.cooldowns.map((c) => castLabel(spec, c));
+  const windowsOf = (p: PlayerFight) => (p.bossWindows ?? []).filter((w) => w.multiplier >= SAVE_FOR);
+  return windowsOf(you).flatMap((w): Finding[] => {
+    const theirs = top.flatMap((p) => windowsOf(p).filter((x) => x.name === w.name).slice(0, 1).map((x) => activeIn(p, names, x.from, x.to)));
+    if (theirs.length < 3) return [];
+    const yours = activeIn(you, names, w.from, w.to);
+    const missed = you.diedAtSec !== undefined && you.backAtSec === undefined && you.diedAtSec < w.from
+      ? []
+      : names.map((name) => ({ name, users: theirs.filter((t) => t.has(name)).length })).filter((x) => x.users >= Math.ceil(theirs.length * 0.6) && !yours.has(x.name));
+    if (!missed.length) return [];
+    const what = w.multiplier === 2 ? 'double damage' : `${fmt((w.multiplier - 1) * 100, 0)}% more damage`;
+    const when = `${fmtClock(w.from)} to ${fmtClock(w.to)}`;
+    return [
+      {
+        severity: 'high',
+        area: 'Cooldowns',
+        title: `Cooldowns not up while the boss took ${what}`,
+        detail: `The boss took ${what} from ${when} (${w.name}). Running then for the ${G}, but not for you: ${missed.map((x) => `${x.name} (${x.users} of ${theirs.length})`).join(', ')}. The phase comes at about the same time each kill, so hold them for it.`,
+        fix: { title: `Save ${missed.slice(0, 2).map((x) => x.name).join(' and ')} for ${what}`, text: `The boss took ${what} from ${when}. ${missed[0].users} of ${theirs.length} ${G} had ${missed[0].name} up for it.` },
+      },
+    ];
+  });
+}
+
+/** Less of the kill than this many points under theirs is no real difference in a totem. */
+const TOTEM_GAP = 15;
+/** The totems melee live on, and how the log shows each: it has no buff for any. Hunters only get something from Grace of Air. */
+const MELEE_TOTEMS = [
+  { buff: 'Windfury Totem', totem: 'Windfury Totem', read: "this is read from its extra attacks: down when the whole raid's stopped, out of range when only yours did", from: 30 },
+  { buff: 'Strength of Earth', totem: 'Strength of Earth Totem', read: 'this is read from the attack power on your casts and the shamans’, which changes by exactly what the totem gives', from: Infinity },
+  { buff: 'Grace of Air', totem: 'Grace of Air Totem', read: 'this is read from the armor on your casts and the shamans’, which changes by exactly what the totem’s agility gives', from: Infinity },
+];
+
+/** A totem that helps you was up for less of your kill than of theirs. Windfury, the biggest raid buff for melee, counts for most. */
+function totemFindings(you: PlayerFight, top: PlayerFight[], spec: SpecConfig, G: string): Finding[] {
+  // A shaman's can be their own, and they do nothing for a caster's damage.
+  if (spec.caster || spec.className === 'Shaman') return [];
+  return MELEE_TOTEMS.filter((t) => spec.className !== 'Hunter' || t.buff === 'Grace of Air').flatMap(({ buff, totem, read, from }): Finding[] => {
+    const seen = (p: PlayerFight) => p.buffs.find((b) => b.name === buff);
+    const up = (p: PlayerFight) => seen(p)?.uptimePct ?? 0;
+    // Guessed from the raid having a shaman: nothing to hold against theirs.
+    const measured = top.filter((p) => !seen(p)?.assumed);
+    if (seen(you)?.assumed || !measured.length) return [];
+    const theirs = median(measured.map(up));
+    if (theirs - up(you) < TOTEM_GAP) return [];
+    const bands = seen(you)?.bands ?? [];
+    const times = bands.length ? ` You had it ${bands.map(([a, b]) => `${fmtClock(a)}–${fmtClock(b)}`).join(', ')}.` : '';
+    return [
+      {
+        severity: theirs - up(you) >= from ? 'high' : 'medium',
+        area: 'Buffs',
+        title: up(you) ? `${totem} up for ${fmt(up(you), 0)}% of your kill` : `No ${totem}`,
+        detail:
+          `The ${G} had it up for a median of ${fmt(theirs, 0)}% of theirs.${times} The log has no buff for it, so ${read}. ` +
+          "Your shaman has to set it down again when it runs out or the boss moves, and you have to stand in its range. It's raid setup, so it isn't in your Play part.",
+        fix: { title: `Get ${totem} for the whole kill`, text: `Up for ${fmt(up(you), 0)}% of yours, ${fmt(theirs, 0)}% of theirs. Ask your shaman, and stay in its range.` },
+      },
+    ];
+  });
+}
+
 /**
  * Damage on adds: Warcraft Logs counts it, so less of it than the group is a lower parse. Names the abilities the
  * group's damage on adds came from (with their casts, AoE spells mostly) against yours.
@@ -525,10 +611,12 @@ function addFindings(you: PlayerFight, top: PlayerFight[], metrics: AnalysisResu
   const addDps = metrics.summary.find((m) => m.key === 'addDps');
   const addShare = metrics.summary.find((m) => m.key === 'addShare');
   if (!addDps || !addShare || !you.dps) return [];
-  const lostDps = addDps.median - addDps.you;
+  // Dragonbreath Chili's damage before its hotfix isn't theirs to copy (chili.ts).
+  const oldChili = Math.max(0, median(top.map((p) => p.oldChiliDps ?? 0)) - (you.oldChiliDps ?? 0));
+  const lostDps = addDps.median - addDps.you - oldChili;
   // Under 3% of your DPS is noise: who stood where when a pack came.
   if (lostDps < you.dps * 0.03) return [];
-  const casts = (p: PlayerFight, name: string) => p.casts.find((c) => c.name === name)?.casts;
+  const casts = (p: PlayerFight, name: string) => p.casts.find((c) => c.name === name || c.name === abilityLabel(name))?.casts;
   const avgCasts = (name: string) => {
     const counts = top.map((p) => casts(p, name) ?? 0);
     return counts.reduce((a, b) => a + b, 0) / Math.max(1, counts.length);
@@ -537,7 +625,7 @@ function addFindings(you: PlayerFight, top: PlayerFight[], metrics: AnalysisResu
   const weight = new Map<string, number>();
   for (const p of top) {
     const total = p.adds?.abilities.reduce((s, a) => s + a.damage, 0) ?? 0;
-    for (const a of p.adds?.abilities ?? []) if (total && a.name !== 'Pet') weight.set(a.name, (weight.get(a.name) ?? 0) + a.damage / total);
+    for (const a of p.adds?.abilities ?? []) if (total && a.name !== 'Pet' && !(p.oldChiliDps && a.name === 'Dragonbreath Chili')) weight.set(a.name, (weight.get(a.name) ?? 0) + a.damage / total);
   }
   const theirs = [...weight].sort((a, b) => b[1] - a[1]).slice(0, 3).filter(([, w]) => w / top.length >= 0.1).map(([name]) => name);
   const yourTotal = you.adds?.abilities.reduce((s, a) => s + a.damage, 0) ?? 0;
@@ -545,14 +633,14 @@ function addFindings(you: PlayerFight, top: PlayerFight[], metrics: AnalysisResu
   // "Blizzard (10 casts on average) and Cone of Cold (9)": the unit on the first only.
   const list = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
   const castsList = (rows: [string, number | undefined][], unit: string) =>
-    list(rows.map(([name, n], i) => `${name}${n ? ` (${fmt(n, 0)}${i === 0 ? ` ${Math.round(n) === 1 ? 'cast' : 'casts'}${unit}` : ''})` : ''}`));
+    list(rows.map(([name, n], i) => `${abilityLabel(name)}${n ? ` (${fmt(n, 0)}${i === 0 ? ` ${Math.round(n) === 1 ? 'cast' : 'casts'}${unit}` : ''})` : ''}`));
   const withAdds = [you, ...top].find((p) => p.adds?.names.length)?.adds;
   const names = withAdds ? `the ${addNames(withAdds)}` : 'the adds';
   const theirText = theirs.length ? ` Their damage on ${names} came mostly from ${castsList(theirs.map((n) => [n, avgCasts(n)]), ' on average')}` : '';
   const yourText = yours.length
     ? `; yours from ${castsList(yours.map((a) => [a.name, casts(you, a.name)]), '')}.`
-    : `; you cast ${list(theirs.map((n) => `${n} ${casts(you, n) ?? 0} times`))}.`;
-  const missed = theirs.filter((n) => !casts(you, n) && avgCasts(n) >= 2);
+    : `; you cast ${list(theirs.map((n) => `${abilityLabel(n)} ${casts(you, n) ?? 0} times`))}.`;
+  const missed = theirs.filter((n) => !casts(you, n) && avgCasts(n) >= 2).map(abilityLabel);
   return [
     {
       severity: lostDps >= you.dps * 0.1 ? 'high' : 'medium',
@@ -560,8 +648,13 @@ function addFindings(you: PlayerFight, top: PlayerFight[], metrics: AnalysisResu
       title: missed.length ? `${missed.join(' and ')} on the adds` : `Less damage on adds than the ${G}`,
       detail:
         `${Gc} did a median of ${fmt(addDps.median, 0)} DPS on adds (${fmt(addShare.median, 0)}% of their damage); you did ${fmt(addDps.you, 0)} (${fmt(addShare.you, 0)}%). ` +
-        `Warcraft Logs counts damage on adds, so that's about ${fmt(lostDps, 0)} DPS of your parse.${theirText}${theirText ? yourText : ''}`,
-      fix: { title: missed.length ? `Use ${missed.join(' and ')} on the adds` : 'Hit the adds more', text: `${fmt(addDps.you, 0)} DPS on them, the ${G} ${fmt(addDps.median, 0)}.` },
+        `Warcraft Logs counts damage on adds, so that's about ${fmt(lostDps, 0)} DPS of your parse${oldChili >= 5 ? ` (${fmt(oldChili, 0)} more was Dragonbreath Chili before its hotfix, which nobody can repeat)` : ''}.${theirText}${theirText ? yourText : ''}`,
+      fix: {
+        title: missed.length ? `Use ${missed.join(' and ')} on the adds` : 'Hit the adds more',
+        text: `You did ${fmt(addDps.you, 0)} DPS on them, the ${G} ${fmt(addDps.median, 0)}.`,
+        dps: lostDps,
+        abilities: theirs,
+      },
     },
   ];
 }

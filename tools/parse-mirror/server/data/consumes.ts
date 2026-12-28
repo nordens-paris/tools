@@ -12,6 +12,9 @@ export const PotionClass = { Resource: 1, Defensive: 2, Offensive: 3 } as const;
 /** WoWSims Profession enum value of Engineering (a consumable's `prof`). */
 const ENGINEERING = 4;
 
+/** Breathes fire at everything in front of a melee player. */
+const DRAGONBREATH_CHILI = 12217;
+
 const categoryOf = (c: Consumable): ConsumeUse['category'] | undefined => {
   switch (c.type) {
     case T.Flask:
@@ -19,7 +22,8 @@ const categoryOf = (c: Consumable): ConsumeUse['category'] | undefined => {
     case T.Elixir:
       return 'Elixir';
     case T.Food:
-      return 'Food';
+      // Dragonbreath Chili and rum go with a Well Fed food, not in its place.
+      return c.id === DRAGONBREATH_CHILI ? 'Chili' : c.g === 'Rum' ? 'Other' : 'Food';
     case T.Potion:
       return 'Potion';
     case T.Scroll:
@@ -164,6 +168,9 @@ export function detectConsumes(input: ConsumeInput): DetectedConsumes {
     }
   }
   for (const c of input.casts) found(c.id, c.icon);
+  // The chili's buff isn't in the log (nor its first bites, before the pull): its fire is.
+  const chili = BY_ID.get(DRAGONBREATH_CHILI);
+  if (chili && input.damage?.includes(chili.name)) add('Chili', chili.name, chili.i, { simId: chili.id });
 
   for (const [slot, effect] of [
     ['Weapon (MH)', input.mhTempEnchant],
@@ -197,6 +204,9 @@ function poisonsFromDamage(damage: string[], has: { mh: boolean; oh: boolean }) 
 
 /** The WoWSims consumable for an item ID (types, potion classes, groups). */
 export const consumableById = (id: number) => BY_ID.get(id);
+
+/** Rumsey Rum: stamina beside the food. */
+export const isRum = (id: number) => consumableById(id)?.g === 'Rum';
 
 /** Whether a temporary enchant is a weapon imbue (firestone, poison), not a stone or oil: a field of its own. */
 export const isWeaponImbue = (id: number) => consumableById(id)?.type === T.WeaponImbue;

@@ -1,16 +1,20 @@
 // Builds a WoWSims RaidSimRequest (protojson) for one player.
-import type { ConsumeUse } from '../../shared/types.ts';
-import type { SimAdd } from '../analysis/adds.ts';
+import { isDeepStrictEqual } from 'node:util';
+
+import type { ConsumeUse, DamageWindow } from '../../shared/types.ts';
+import { addLanes, type SimAdd } from '../analysis/adds.ts';
 import type { LoggedHit } from '../analysis/hits.ts';
+import type { LostControl } from '../analysis/phases.ts';
 import { SIM_SLOT_ORDER, type PlayerFightRaw } from '../analysis/collect.ts';
 import type { DetectedConsumes } from '../data/consumes.ts';
-import { consumableById, PotionClass } from '../data/consumes.ts';
+import { consumableById, isRum, PotionClass } from '../data/consumes.ts';
 import { enchantInfo, itemInfo, loadJson, simItemId } from '../data/db.ts';
+import { talentMax, talentPoints } from '../data/talents.ts';
 import { SIM_STANCE, STANCE_SPELL, STANCES, stancesFor, type Stance } from '../analysis/stance.ts';
 import { bossInfo, type BossInfo } from '../game.ts';
-import { talentSplit, type AplRotation, type PlayerUse, type SpecConfig } from '../specs/types.ts';
+import { castOften, talentSplit, type AplFight, type AplRotation, type PlayerUse, type SpecConfig } from '../specs/types.ts';
 import type { WclGear } from '../wcl/types.ts';
-import { buildEnvironment, type SimEnvironment } from './environment.ts';
+import { buildEnvironment, debuffsOnSecond, type SimEnvironment } from './environment.ts';
 import type { ConsumesSpec, RaidSimRequest } from './proto/wowsims.ts';
 
 // Index of each stat in the WoWSims stats array (proto Stat enum, WoW Forever).
@@ -19,9 +23,9 @@ const STAT_ARMOR = 27;
 const NUM_STATS = 40;
 
 /** Level, armor and creature type of the boss (server/game.ts). */
-export const bossOf = (encounter: { id: number }): BossInfo => bossInfo(encounter.id);
-/** Boss base armor (before debuffs). */
-export const bossArmor = (encounterId: number) => bossInfo(encounterId).armor;
+export const bossOf = (encounter: { id: number; armor?: number }): BossInfo => ({ ...bossInfo(encounter.id), ...(encounter.armor ? { armor: encounter.armor } : {}) });
+/** An add's armor in the logs: the Council's, Bandalar's and Nythus' have this, Onyxia's whelps 3402, Kathris' imps 3677. */
+const ADD_ARMOR = 3566;
 
 export interface SimPlayerSetup {
   name: string;
@@ -82,12 +86,42 @@ export function environmentOf(raw: PlayerFightRaw, spec: SpecConfig) {
   });
 }
 
+/**
+ * A player's environment with someone else's raid (`yours`: their raid buffs, boss debuffs and totems): their own
+ * consumables' buffs stay. What the two raids' setups are worth to the same player.
+ */
+export function environmentInRaidOf(raw: PlayerFightRaw, yours: PlayerFightRaw, spec: SpecConfig) {
+  const { buffs, bossDebuffs, weaponTotems } = raidAurasOf(yours, spec);
+  return buildEnvironment(buffs, bossDebuffs, {
+    consumableBuffs: raw.fight.buffs,
+    durationSec: yours.fight.durationSec,
+    weaponTotems,
+    freeMana: yours.freeMana,
+    baseStats: raw.combatant ? { strength: Number(raw.combatant.strength ?? 0), agility: Number(raw.combatant.agility ?? 0) } : undefined,
+  });
+}
+
+/** Every target but the boss in a player's kill: the adds they hit, and the second boss where there were several. */
+export function simAdds(raw: Pick<PlayerFightRaw, 'adds' | 'secondBosses'>): SimAdd[] | undefined {
+  const all = [...(raw.secondBosses ?? []), ...(raw.adds ?? [])];
+  return all.length ? all : undefined;
+}
+
+/** `yours`' adds at the same points of `raw`'s kill: a kill 10% longer has them 10% later, and up 10% longer. */
+export function addsAsIn(raw: PlayerFightRaw, yours: PlayerFightRaw): SimAdd[] | undefined {
+  const stretch = raw.fight.durationSec / yours.fight.durationSec;
+  return simAdds(yours)?.map((a) => ({ ...a, spawnSec: a.spawnSec * stretch, ...(a.diesSec !== undefined ? { diesSec: a.diesSec * stretch } : {}) }));
+}
+
 export const encounterOf = (raw: PlayerFightRaw) => ({
   id: raw.encounterId,
   name: raw.encounterName,
   executeProportion: raw.executeProportion,
-  ...(raw.adds?.length ? { adds: raw.adds } : {}),
+  ...(raw.bossArmor ? { armor: raw.bossArmor } : {}),
+  ...(simAdds(raw) ? { adds: simAdds(raw) } : {}),
+  ...(raw.fight?.bossWindows?.length ? { windows: raw.fight.bossWindows } : {}),
   ...(raw.hits?.length ? { hits: raw.hits } : {}),
+  ...(raw.feared?.length ? { feared: raw.feared } : {}),
 });
 
 /** The preset target id of wowsims-patches/timed-adds.patch: an add that spawns and dies at its inputs' times. */
@@ -116,6 +150,7 @@ export function setupFromRaw(raw: PlayerFightRaw, spec: SpecConfig): SimPlayerSe
     ...(spec.sim.targetDummies?.(raw) ? { targetDummies: spec.sim.targetDummies(raw) } : {}),
     used: {
       used: [...raw.fight.casts.map((c) => c.name), ...(raw.fight.pets ?? []).map((p) => p.summon ?? p.name)],
+      perMinute: Object.fromEntries(raw.fight.casts.map((c) => [c.name, c.perMinute])),
       ownAuras: raw.ownAuras,
       buffs: raw.fight.buffs.filter((b) => b.uptimePct > 0).map((b) => b.name),
     },
@@ -129,6 +164,32 @@ export function setupFromRaw(raw: PlayerFightRaw, spec: SpecConfig): SimPlayerSe
       otherCooldownsSec: firstUse(raw, spec.sim.cooldownDelay?.cooldowns ?? []),
     },
   };
+}
+
+/** The abilities a spec's rotation only weaves in for a player who did (spec.sim.aplGroupsByCast). */
+export const weavesOf = (spec: SpecConfig) => Object.values(spec.sim.aplGroupsByCast ?? {}).map((c) => (typeof c === 'string' ? { cast: c, once: false } : c));
+
+/** A cooldown that's a talent the player doesn't have. */
+export const cantCast = (raw: PlayerFightRaw, spec: SpecConfig, name: string) => talentMax(spec.className).has(name) && !talentPoints(spec.className, raw.fight.talents).get(name);
+
+/**
+ * A player's setup with your cooldown times and your weaves in place of theirs, for what theirs are worth on their own. A
+ * cooldown you don't have the talent for stays as they used it: that belongs to the talents. Undefined when it's the same.
+ */
+export function withYourPlay(setup: SimPlayerSetup, you: PlayerFightRaw, spec: SpecConfig): SimPlayerSetup | undefined {
+  const own = setupFromRaw(you, spec);
+  const names = (spec.sim.timedCooldowns ?? []).map((c) => c.name);
+  const timing = {
+    cooldowns: setup.timing.cooldowns.map((c, i) => (cantCast(you, spec, names[i]) ? c : own.timing.cooldowns[i])),
+    // Used none of them: the potions and trinkets are gear and consumes.
+    otherCooldownsSec: own.timing.otherCooldownsSec ?? setup.timing.otherCooldownsSec,
+  };
+  const weaves = weavesOf(spec).map((w) => w.cast).filter((name) => !cantCast(you, spec, name));
+  const rate = (s: SimPlayerSetup) => weaves.map((name) => (s.used!.used.includes(name) ? (s.used!.perMinute?.[name] ?? 0) : undefined));
+  if (isDeepStrictEqual(timing, setup.timing) && isDeepStrictEqual(aplGroupsFor(spec, setup), aplGroupsFor(spec, own))) return undefined;
+  const perMinute = { ...setup.used!.perMinute };
+  rate(own).forEach((r, i) => (r === undefined ? delete perMinute[weaves[i]] : (perMinute[weaves[i]] = r)));
+  return { ...setup, timing, used: { ...setup.used!, used: [...setup.used!.used.filter((name) => !weaves.includes(name)), ...weaves.filter((name) => own.used!.used.includes(name))], perMinute } };
 }
 
 /** The first time the player used any of the named cooldowns in the log, in seconds. */
@@ -194,7 +255,7 @@ export function consumablesSpec(player: SimPlayerSetup): ConsumesSpec {
     flaskId: first('Flask'),
     foodId: first('Food'),
     elixirIds: ids('Elixir'),
-    extraIds: [...ids('Juju & Zanza'), ...ids('Scroll'), ...explosives.slice(1)],
+    extraIds: [...ids('Juju & Zanza'), ...ids('Scroll'), ...ids('Chili'), ...ids('Other').filter(isRum), ...explosives.slice(1)],
     explosiveId: explosives[0],
     resourcePotId: potFor(PotionClass.Resource),
     offensivePotId: potFor(PotionClass.Offensive),
@@ -272,7 +333,7 @@ export function rotationAdds(spec: SpecConfig, player: SimPlayerSetup): 'aoe' | 
 }
 
 /** The player's rotation: the APL file with the spec's switches and the player's timed cooldowns. Exported for tests. */
-export function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
+export function loadRotation(spec: SpecConfig, player: SimPlayerSetup, fight: AplFight = {}) {
   const { aplFile, timing, skipSpells = [], gear } = player;
   const apl = structuredClone(
     loadJson<{ priorityList: AplItem[]; prepullActions?: AplPrepull[]; valueVariables?: { name: string; value: unknown }[]; groups?: { name: string; actions: unknown[] }[] }>(aplFile),
@@ -297,7 +358,7 @@ export function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
     if (spellId !== undefined && skipSpells.includes(spellId)) item.hide = true;
   }
   spec.sim.aplEdit?.(apl.priorityList, player.used ?? { used: [], ownAuras: [] });
-  spec.sim.aplRewrite?.(apl as AplRotation, player.used ?? { used: [], ownAuras: [] }, aplFile);
+  spec.sim.aplRewrite?.(apl as AplRotation, player.used ?? { used: [], ownAuras: [] }, aplFile, fight);
 
   // Use cooldowns when the player did. Without an APL action for it, WoWSims would use it on pull.
   const timed: { spellId: { spellId: number; tag?: number }; atSec?: number; keepCondition?: boolean; prepull?: boolean; stanceSwap?: boolean }[] = timing.cooldowns.map((c) => ({
@@ -369,15 +430,23 @@ export function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
 }
 
 /**
- * APL groups to show and hide: spec.sim.aplGroupsByCast switches a group on when the player cast its spell and
- * off when they didn't, then spec.sim.aplGroups applies.
+ * APL groups to show and hide: spec.sim.aplGroupsByCast switches a group on when the player's rotation had its spell
+ * and off when it didn't, then spec.sim.aplGroups applies.
  */
 export function aplGroupsFor(spec: SpecConfig, player: Pick<SimPlayerSetup, 'used'>): { enable: string[]; disable: string[] } {
-  const used = new Set(player.used?.used ?? []);
+  const use = player.used ?? { used: [], ownAuras: [] };
   const enable = [...(spec.sim.aplGroups?.enable ?? [])];
   const disable = [...(spec.sim.aplGroups?.disable ?? [])];
-  for (const [group, cast] of Object.entries(spec.sim.aplGroupsByCast ?? {})) (used.has(cast) ? enable : disable).push(group);
+  for (const [group, cast] of Object.entries(spec.sim.aplGroupsByCast ?? {})) (typeof cast === 'string' ? castOften(use, cast) : use.used.includes(cast.cast)) ? enable.push(group) : disable.push(group);
   return { enable, disable };
+}
+
+/**
+ * The rotation for a boss who can't be hit for a part of the kill. Some check their DoTs on "target 1", the boss, whoever
+ * they're casting at: on the add a warlock then renewed every DoT on every global. They check the target they're on instead.
+ */
+export function onCurrentTarget<T>(rotation: T): T {
+  return JSON.parse(JSON.stringify(rotation), (_, v) => (v && typeof v === 'object' && v.type === 'Target' && !v.index ? { ...v, type: 'CurrentTarget' } : v));
 }
 
 /** The boss's melee: seconds between swings per weapon (before slows) and WoWSims' minimum base damage. */
@@ -392,7 +461,7 @@ export function buildRequest(opts: {
   player: SimPlayerSetup;
   env: SimEnvironment;
   durationSec: number;
-  encounter: { id: number; name: string; executeProportion?: number; adds?: SimAdd[]; hits?: LoggedHit[] };
+  encounter: { id: number; name: string; armor?: number; executeProportion?: number; adds?: SimAdd[]; hits?: LoggedHit[]; windows?: DamageWindow[]; feared?: LostControl[] };
   iterations: number;
   /** Where in the random numbers the iterations start: the number of iterations other sims of the same run did before (debuffSplit.ts). */
   firstIteration?: number;
@@ -406,6 +475,11 @@ export function buildRequest(opts: {
   const { spec, player, env, encounter } = opts;
   const execute20 = encounter.executeProportion ?? 0.2;
   const boss = bossOf(encounter);
+  const windows = opts.tank ? [] : (encounter.windows ?? []);
+  const feared = (encounter.feared ?? []).filter((f) => f.from < opts.durationSec);
+  const lanes = opts.tank ? [] : addLanes(encounter.adds ?? [], (a) => (MOUNTED_ADDS.has(a.name) ? 'rides' : ''));
+  // Target 0 is the boss; the third of the others only has an add while two more are up.
+  const rotation = loadRotation(spec, player, lanes.length >= 3 ? { waveTarget: 3 } : {});
 
   const items = SIM_SLOT_ORDER.map((i) => {
     const g = player.gear[i];
@@ -420,6 +494,9 @@ export function buildRequest(opts: {
   const stats = new Array(NUM_STATS).fill(0);
   stats[STAT_ARMOR] = boss.armor;
   stats[STAT_ATTACK_POWER] = 320;
+  const statsOf = (add: SimAdd) => stats.map((v, i) => (i === STAT_ARMOR ? (add.boss ? (add.armor ?? v) : ADD_ARMOR) : v));
+  // A second boss's debuffs, other than on the first (wowsims-patches/timed-adds.patch). Its armor has the Sunders in it.
+  const targetDebuffs = lanes.flatMap((lane, i) => (lane[0].debuffs ? [{ targetIndex: i + 1, debuffs: debuffsOnSecond(lane[0].debuffs) }] : []));
 
   // Buffs WoWSims has no option for (world buffs), averaged over the fight.
   const bonusStats = new Array(NUM_STATS).fill(0);
@@ -441,7 +518,7 @@ export function buildRequest(opts: {
               talentsString: player.talents,
               // Sappers and dynamite need Engineering; logs don't show professions.
               profession1: usesEngineering(player) ? 'Engineering' : undefined,
-              rotation: loadRotation(spec, player) as never,
+              rotation: (windows.some((w) => !w.multiplier) ? onCurrentTarget(rotation) : rotation) as never,
               [spec.sim.specField]: player.specOptions,
               distanceFromTarget: spec.sim.distanceFromTarget,
               // The WoWSims site's default. Left out, WoWSims uses 10 ms: a rogue pooling energy or a
@@ -450,6 +527,8 @@ export function buildRequest(opts: {
               ...(opts.tank ? { inFrontOfTarget: true } : {}),
               // Rage and Enrage from the hits a warrior took. In a tank sim the boss itself hits them.
               ...(!opts.tank && encounter.hits?.length ? { loggedHits: encounter.hits } : {}),
+              // When a boss had them feared: they can't cast or shoot (wowsims-patches/logged-fears.patch).
+              ...(!opts.tank && feared.length ? { loggedFears: feared.map((f) => ({ fromSec: f.from, toSec: f.to })) } : {}),
               ...(opts.tankHealing ? { healingModel: { hps: opts.tankHealing, cadenceSeconds: 2 } } : {}),
             },
           ],
@@ -458,6 +537,7 @@ export function buildRequest(opts: {
       ],
       buffs: env.raidBuffs,
       debuffs: env.debuffs,
+      ...(targetDebuffs.length ? { targetDebuffs } : {}),
       ...(opts.tank ? { tanks: [{ type: 'Player', index: 0 }] } : {}),
       // Each joins the player's party after them (slot 1 on): a Balance druid's Innervate given away goes there.
       ...(player.targetDummies ? { targetDummies: player.targetDummies } : {}),
@@ -487,21 +567,24 @@ export function buildRequest(opts: {
           parryHaste: true,
           canCrush: true,
           damageSpread: 0.5,
+          // When it took more damage, or none, and how fast the raid was then (wowsims-patches/damage-windows.patch). Tank sims, of the opener and of
+          // averages over the kill, leave them out.
+          ...(windows.length ? { damageWindows: windows.map((w) => ({ fromSec: w.from, toSec: Math.min(w.to, opts.durationSec), multiplier: w.multiplier, ...(w.speed ? { raidSpeed: w.speed } : {}) })).filter((w) => w.toSec > w.fromSec) } : {}),
         },
-        // The adds the player hit, each in its own window. Like the boss (but for its family, which adds often don't
+        // The adds the player hit, each in its own window, those after one another on the same target. Like the boss (but for its family, which adds often don't
         // share) but out of the fight until it spawns, and they don't attack. Tank sims keep the boss alone: they model the boss's melee.
-        ...(opts.tank ? [] : (encounter.adds ?? [])).map((add) => ({
+        ...lanes.map((lane) => ({
           id: TIMED_ADD_ID,
-          name: add.name,
+          name: lane[0].name,
           level: boss.level,
           mobType: boss.mobType as never,
-          stats,
+          stats: statsOf(lane[0]),
           disabledAtStart: true,
-          ...(MOUNTED_ADDS.has(add.name) ? { mounted: true } : {}),
-          targetInputs: [
+          ...(MOUNTED_ADDS.has(lane[0].name) ? { mounted: true } : {}),
+          targetInputs: lane.flatMap((add) => [
             { inputType: 'Number' as never, label: 'Spawns at', numberValue: add.spawnSec },
             { inputType: 'Number' as never, label: 'Dies at', numberValue: add.diesSec ?? opts.durationSec + 1 },
-          ],
+          ]),
         })),
       ],
     },

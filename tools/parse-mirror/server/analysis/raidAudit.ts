@@ -184,7 +184,8 @@ const MELEE_OR_TANK = /^(Warrior|Rogue|Shaman-Enhancement|Druid-(Feral|Guardian)
 
 // Raid buffs, with the classes or specs that bring each. In WoW Forever buffs and totems reach the whole raid (only a
 // shadow priest's Dark Inspiration and Tremor Totem stay in the party), so a gap means nobody brought it, a late
-// rebuff or a player out of an aura's range. Shaman totems aren't in the log, so they aren't here. Trueshot Aura gives
+// rebuff or a player out of an aura's range. Shaman totems have rows of their own
+// (raidTotems.ts). Trueshot Aura gives
 // only ranged attack power, so it's on a hunter's own analysis instead. Battle Shout, Leader of the Pack and Moonkin
 // Aura show only when they change: a player without any of their events counts as covered (eventBuffs.ts).
 // for: who it helps, which is who its coverage is counted over.

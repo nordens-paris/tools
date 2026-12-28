@@ -11,14 +11,15 @@ import { PotionClass, consumableById } from '../data/consumes.ts';
 import { consumables, itemInfo } from '../data/db.ts';
 import { median, mostCommon } from '../analysis/stats.ts';
 
-import { bossArmor, encounterOf, environmentOf, raidAurasOf, setupFromRaw, unsimmedGear, type SimPlayerSetup } from './request.ts';
+import { addsAsIn, bossOf, encounterOf, environmentInRaidOf, environmentOf, raidAurasOf, setupFromRaw, simAdds, unsimmedGear, withYourPlay, type SimPlayerSetup } from './request.ts';
 import { detectedWithUptimes, forDamageOf, simWithDebuffs } from './debuffSplit.ts';
-import { buildEnvironment, withConsumablesFrom, withDebuffsUp, withTopRaidBuffs, type SimEnvironment } from './environment.ts';
+import { buildEnvironment, windfuryShare, withConsumablesFrom, withDebuffsUp, withTopRaidBuffs, withWindfuryUp, type SimEnvironment } from './environment.ts';
 import { abilityRows } from './abilities.ts';
 import { computeLuck, simRollRates } from './luck.ts';
-import { groupGapSe, meanSe, pairedSe } from './noise.ts';
+import { groupGapSe, meanSe, pairedSe, seededDelta, seedSe, sumSeeds, type SeedNoise } from './noise.ts';
 import { procLuck } from './procs.ts';
 import type { SimDps } from './runner.ts';
+import { withGroupCooldowns, withGroupTalents, withGroupWeaves, withMissingEnchants } from './whatIfs.ts';
 
 /** Runs one WoWSims request: the command line tool on this machine, or a browser (browser.ts). */
 export type SimRun = (request: unknown) => Promise<SimDps>;
@@ -46,6 +47,13 @@ export const iterationsFor = (durationSec: number, iterations: number) => Math.m
  * averages and medians over the group, where the noise of each one matters less.
  */
 export const groupIterationsFor = (iterations: number) => Math.min(iterations, Math.max(250, Math.round(iterations / 2)));
+
+/**
+ * Iterations for the sims between a compared player's own and yours (their setup in your kill, with your raid buffs,
+ * with your adds): half of their own sim's. Only the group's average of each step is shown, and the sims pair, so its
+ * noise stays around 0.3% of the DPS; they were a third of all the time the sims took.
+ */
+export const stepIterationsFor = (groupIterations: number) => Math.min(groupIterations, Math.max(125, Math.round(groupIterations / 2)));
 
 /** Wraps an async function so at most `limit` calls run at once; the rest wait in call order. */
 export function limited<A, T>(fn: (arg: A) => Promise<T>, limit: number): (arg: A) => Promise<T> {
@@ -79,6 +87,7 @@ export async function runScenarios(
   // Your sims get the full count, the compared players' half; noise.ts pairs their iterations.
   iterations = iterationsFor(durationSec, iterations);
   const groupIterations = groupIterationsFor(iterations);
+  const stepIterations = stepIterationsFor(groupIterations);
   const iterationsOf = (raw: PlayerFightRaw) => (raw === you ? iterations : groupIterations);
   const encounter = encounterOf(you);
   const envOf = (raw: PlayerFightRaw) => forDamageOf(spec, environmentOf(raw, spec));
@@ -116,8 +125,15 @@ export async function runScenarios(
   // A player's own kill is their length and their execute phase; "your kill time" is both of yours.
   // Every iteration's DPS comes back too, for the noise of differences between sims (noise.ts); it
   // isn't kept in the result.
-  const sim = (player: SimPlayerSetup, env = yourEnv, duration = durationSec, fight = encounter, count = iterations) =>
-    simWithDebuffs(runLimited, { spec, player, env, durationSec: duration, encounter: fight, iterations: count, allValues: true });
+  // A what-if that changes nothing (you already had the top 10's consumes) asks for a sim that has run: the same seeds
+  // give the same answer, so it's that one.
+  const asked = new Map<string, ReturnType<typeof simWithDebuffs>>();
+  const sim = (player: SimPlayerSetup, env = yourEnv, duration = durationSec, fight = encounter, count = iterations, within = count) => {
+    const key = JSON.stringify([player, env, duration, fight, count, within]);
+    const known = asked.get(key) ?? simWithDebuffs(runLimited, { spec, player, env, durationSec: duration, encounter: fight, iterations: count, within, allValues: true });
+    asked.set(key, known);
+    return known;
+  };
 
   const scenarios: { key: string; label: string; description: string; changes?: string[]; player: SimPlayerSetup; env?: SimEnvironment }[] = [
     {
@@ -170,6 +186,45 @@ export async function runScenarios(
     );
   }
 
+  // The enchants you're missing and the group's talents, each on its own: a quick fix, unlike their gear.
+  const enchants = group.mode === 'baseline' ? undefined : withMissingEnchants(you, top);
+  if (enchants)
+    scenarios.push({
+      key: 'enchants',
+      label: 'Missing enchants',
+      description: `Your gear with an enchant on the slots where you have none and most ${group.players} do, the one most of them use.`,
+      changes: enchants.changes,
+      player: { ...yourSetup, gear: enchants.gear },
+    });
+  const talents = group.mode === 'baseline' ? undefined : withGroupTalents(you, top, spec);
+  if (talents)
+    scenarios.push({
+      key: 'talents',
+      label: `${group.short} talents`,
+      description: `Your setup with the talents most like all of the ${group.players}’ builds, played as the sim plays them. Talents that do nothing for DPS in the sim aren’t listed.`,
+      changes: talents.changes,
+      player: talents.player,
+    });
+
+  const cooldowns = group.mode === 'baseline' ? undefined : withGroupCooldowns(you, top, spec);
+  if (cooldowns)
+    scenarios.push({
+      key: 'cooldowns',
+      label: `${group.short} cooldown times`,
+      description: `Your setup with the big cooldowns first used when the ${group.players} first used them (median), by the clock. After that the sim uses them again as soon as it can, as it does in your setup.`,
+      changes: cooldowns.changes,
+      player: cooldowns.player,
+    });
+  const weaves = group.mode === 'baseline' ? undefined : withGroupWeaves(you, top, spec);
+  if (weaves)
+    scenarios.push({
+      key: 'weaves',
+      label: `${group.short} weaves`,
+      description: `Your setup with the abilities most ${group.players} weave into the rotation, and without those most of them leave out. The sim casts them when the rage and the globals are there.`,
+      changes: weaves.changes,
+      player: weaves.player,
+    });
+
   // What the debuffs cost that your raid had up for only part of the kill: raid setup, so on its own and not in Play.
   const debuffsUp = withDebuffsUp(yourEnv);
   if (debuffsUp.added.length)
@@ -180,6 +235,19 @@ export async function runScenarios(
       changes: debuffsUp.added,
       player: yourSetup,
       env: debuffsUp.env,
+    });
+
+  // Windfury Totem, the biggest totem for melee, on its own: up for all of your kill. Not for a hunter or a caster, whom it
+  // does nothing for, nor for a shaman, whose own it can be.
+  const windfury = windfuryShare(yourEnv);
+  if (!spec.caster && !['Hunter', 'Shaman'].includes(spec.wcl.actorType) && windfury < 0.9)
+    scenarios.push({
+      key: 'windfury',
+      label: 'Windfury all fight',
+      description: `Your setup with Windfury Totem up for all of your kill. ${windfury > 0 ? `It was up for ${Math.round(windfury * 100)}% of it, going by when your raid’s melee got its extra attacks.` : 'You had none, or next to none: no shaman set it down, or you were out of its range.'} Raid setup, not your play: it isn’t in your Play part.`,
+      changes: [`Windfury Totem (${Math.round(windfury * 100)}% → 100% of the kill)`],
+      player: yourSetup,
+      env: withWindfuryUp(yourEnv),
     });
 
   // Another rotation for your own setup (a hunter's full melee weave), after the group's what-ifs.
@@ -209,7 +277,8 @@ export async function runScenarios(
   // time, with luck worked out against that same setup.
   // Those who lived show when in the kill the damage comes, for the sims of those who died.
   const paces = top.flatMap((t) => (t.fight.diedAtSec === undefined && t.pace ? [t.pace] : []));
-  const groupValues: { own?: number[]; onYourTime?: number[]; bare?: number[] }[] = [];
+  const groupValues: Parameters<typeof groupGapSe>[1] = [];
+  const groupLuck: SeedNoise[] = [];
   const executionPromise = Promise.all(
     players.map(async (raw): Promise<SimPlayerResult | undefined> => {
       const setup = setupFromRaw(raw, spec);
@@ -217,15 +286,30 @@ export async function runScenarios(
       const own = await ownSims.get(raw)!;
       const dead = whileDead(raw, own, paces);
       const aliveSim = own.avg - dead.simDps;
-      // The same setup on your kill time splits "setup" into gear and buffs vs kill length.
-      const [luck, bare, onYourTime, yours] = await Promise.all([
-        luckOf(raw, own, spec.caster, (bonus) => sim(setup, withBonusStats(env, bonus), raw.fight.durationSec, encounterOf(raw), iterationsOf(raw)), own.avg ? aliveSim / own.avg : 1),
+      // The same setup on your kill splits it from the kill; in your raid on your kill, gear from raid buffs; and on
+      // their own kill length with your adds, the length from the adds. With your cooldown times and weaves too, gear from
+      // how they play it.
+      const theirs = raw !== you;
+      const addsDiffer = theirs && !!(simAdds(raw) || simAdds(you));
+      const inYourRaid = theirs ? forDamageOf(spec, environmentInRaidOf(raw, you, spec)) : env;
+      const sameBuffs = sameEnvironment(inYourRaid, env);
+      const inYourKill = theirs ? sim(setup, env, durationSec, unhit(encounter), stepIterations) : bareSims.get(you)!;
+      const yourPlay = theirs ? withYourPlay(setup, you, spec) : undefined;
+      // Their luck is a small difference with a wide range of its own (what chance alone gives), so half of the iterations do.
+      const luckIterations = theirs ? stepIterations : iterations;
+      const [{ luck, noise: luckNoise }, bare, onYourTime, yourBuffs, yourAdds, yours, yourCooldowns] = await Promise.all([
+        luckOf(raw, own, spec.caster, (bonus) => sim(setup, withBonusStats(env, bonus), raw.fight.durationSec, encounterOf(raw), luckIterations, iterationsOf(raw)), own.avg ? aliveSim / own.avg : 1),
         bareSims.get(raw)!,
-        raw === you ? bareSims.get(you)! : sim(setup, env, durationSec, unhit(encounter), groupIterations),
+        inYourKill,
+        // The same raid (another player of your own kill): nothing to sim twice.
+        theirs ? (sameBuffs ? inYourKill : sim(setup, inYourRaid, durationSec, unhit(encounter), stepIterations)) : undefined,
+        addsDiffer ? sim(setup, env, raw.fight.durationSec, { ...unhit(encounterOf(raw)), adds: addsAsIn(raw, you) }, stepIterations) : undefined,
         bareSims.get(you)!,
+        yourPlay ? sim(yourPlay, inYourRaid, durationSec, unhit(encounter), stepIterations) : undefined,
       ]);
       const gaps = unsimmed(raw);
-      if (raw !== you && !gaps.partial) groupValues.push({ own: own.values, onYourTime: onYourTime.values, bare: bare.values });
+      if (theirs && !gaps.partial) groupLuck.push(luckNoise);
+      if (theirs && !gaps.partial) groupValues.push({ own: own.values, onYourTime: onYourTime.values, bare: bare.values, yourCooldowns: yourCooldowns?.values, yourBuffs: yourBuffs?.values, yourAdds: yourAdds?.values });
       return {
         name: raw.fight.name,
         rank: raw.fight.rank,
@@ -234,6 +318,9 @@ export async function runScenarios(
         actualDps: raw.fight.simComparableDps,
         simDps: own.avg,
         simDpsOnYourTime: onYourTime.avg,
+        ...(yourBuffs ? { simDpsYourBuffs: yourBuffs.avg } : {}),
+        ...(yourCooldowns ? { simDpsYourCooldowns: yourCooldowns.avg } : {}),
+        ...(yourAdds ? { simDpsYourAdds: yourAdds.avg } : {}),
         ...(bare !== own ? { hitsSimDps: own.avg - bare.avg } : {}),
         durationSec: raw.fight.durationSec,
         ...(dead.sec > 0 ? { deadSec: dead.sec, deadSimDps: dead.simDps } : {}),
@@ -246,8 +333,11 @@ export async function runScenarios(
               noise: {
                 simSe: meanSe(own.values) ?? 0,
                 // Your own row: both differences are of a sim with itself.
-                gearSe: raw === you ? 0 : pairedSe(yours.values, onYourTime.values),
-                killSe: raw === you ? 0 : pairedSe(onYourTime.values, bare.values),
+                gearSe: theirs ? pairedSe(yours.values, (yourCooldowns ?? yourBuffs)!.values) : 0,
+                ...(yourCooldowns ? { cooldownsSe: pairedSe(yourCooldowns.values, yourBuffs!.values) } : {}),
+                ...(yourBuffs ? { buffsSe: pairedSe(yourBuffs.values, onYourTime.values) } : {}),
+                killSe: theirs ? pairedSe(onYourTime.values, (yourAdds ?? bare).values) : 0,
+                ...(yourAdds ? { addsSe: pairedSe(yourAdds.values, bare.values) } : {}),
                 ...(bare !== own ? { hitsSe: pairedSe(bare.values, own.values) } : {}),
               },
             }
@@ -262,7 +352,7 @@ export async function runScenarios(
   // The sims' noise in the tiles' group averages goes on your row (the tiles are against you).
   const groupSe = groupGapSe(baselineSim.values, groupValues, (await bareSims.get(you))?.values);
   const yourRow = execution.find((e) => !e.rank);
-  if (groupSe && yourRow?.noise) yourRow.noise.group = groupSe;
+  if (groupSe && yourRow?.noise) yourRow.noise.group = { ...groupSe, luckSe: seedSe(groupLuck) };
   const results: SimScenarioResult[] = scenarios.flatMap((s, i) => {
     const got = scenarioSims[i];
     if (!got) return [];
@@ -315,7 +405,9 @@ export async function runScenarios(
             `Left out of ${e.name}'s sim (not in WoWSims yet): ${e.unsimmed!.join(', ')}.` +
             (e.partialSim ? (e.rank ? ' Too much to compare their sim, so they are left out of the group’s medians and scale.' : ' Your sim reads too low, so your execution and gaps are off.') : ''),
         ),
-      `Boss armor ${bossArmor(encounter.id)}; execute phase ${Math.round((encounter.executeProportion ?? 0.2) * 100)}% of the fight${encounter.executeProportion ? ' (from your first Execute)' : ' (assumed)'}.`,
+      `Boss armor ${bossOf(encounter).armor}; execute phase ${Math.round((encounter.executeProportion ?? 0.2) * 100)}% of the fight${encounter.executeProportion ? ' (from your Executes)' : ' (assumed)'}.`,
+      ...(encounter.windows ?? []).map((w) => `${w.name}, ${Math.round(w.from)}–${Math.round(w.to)} s: ${w.multiplier ? `the boss takes ${Math.round((w.multiplier - 1) * 100)}% more damage${w.speed ? ` and everyone attacks and casts ${Math.round((w.speed - 1) * 100)}% faster` : ''}` : 'the boss can’t be damaged'}, in the sim too.`),
+      ...(you.fight.severalBossesSec ? [`You hit more than one boss at once for ${you.fight.severalBossesSec} s: your sims have the others as extra targets then, with the armor and debuffs they had.`] : []),
       "No crit adjustment: the sim's crit matches real kills on average. Ranked parses are each player's best kill out of many, so they usually rolled well; the luck columns show how much.",
       'Luck includes knock-on effects: each player is simmed again with crit and hit set to what they actually rolled, and again with their trinket and enchant procs up as long as they were in the log.',
     ],
@@ -383,6 +475,9 @@ export function whileDead(raw: PlayerFightRaw, own: Pick<SimDps, 'avg'>, paces: 
   };
 }
 
+/** Whether two environments are the same to the sim, whatever the page calls what's in them. */
+const sameEnvironment = (a: SimEnvironment, b: SimEnvironment) => JSON.stringify({ ...a, detected: [] }) === JSON.stringify({ ...b, detected: [] });
+
 function withBonusStats(env: SimEnvironment, bonus: Record<number, number>): SimEnvironment {
   return { ...structuredClone(env), bonusStats: addStats(env.bonusStats, bonus) };
 }
@@ -408,7 +503,7 @@ async function luckOf(
   caster: boolean,
   simWith: (bonus: Record<number, number>) => Promise<SimDps>,
   aliveShare: number,
-): Promise<LuckSummary> {
+): Promise<{ luck: LuckSummary; noise: SeedNoise }> {
   const direct = computeLuck(raw, base.player);
   const summary = direct.summary;
   const roll = ROLL_STATS[caster ? 'caster' : 'melee'];
@@ -423,8 +518,9 @@ async function luckOf(
 
   const directRolls = direct.critDps + direct.avoidDps;
   let rollDps = directRolls;
-  // Sim noise in the parts that come from differences of sims (paired by iteration).
-  let rollSe = 0;
+  // Sim noise in the parts that come from differences of sims, by the random numbers they share.
+  const noise: SeedNoise[] = [];
+  const more = (from: SimDps, to: SimDps) => seededDelta(from, to) ?? { dps: to.avg - from.avg, noise: new Map() };
   if (rolled) {
     // Rating can't push past caps (spell hit, crit vs. glancing blows), so check how much of each
     // gap the sim reproduced and add the direct value of the part it couldn't.
@@ -433,26 +529,30 @@ async function luckOf(
     const share = (got: number, wanted: number) => (Math.abs(wanted) < 0.5 ? 1 : Math.min(1, Math.max(0, got / wanted)));
     const critShare = share(after.critPct - before.critPct, critGap);
     const avoidShare = share(before.avoidPct - after.avoidPct, avoidGap);
-    const simmed = (rolled.avg - base.avg) * aliveShare + direct.critDps * (1 - critShare) + direct.avoidDps * (1 - avoidShare);
+    const delta = more(base, rolled);
+    const simmed = delta.dps * aliveShare + direct.critDps * (1 - critShare) + direct.avoidDps * (1 - avoidShare);
     // Knock-on effects point the same way as the rolls that cause them; if not, it's sim noise.
     if (Math.sign(simmed) === Math.sign(directRolls) || Math.abs(directRolls) < 5) {
       rollDps = simmed;
-      rollSe = (pairedSe(base.values, rolled.values) ?? 0) * aliveShare;
+      noise.push(delta.noise);
     }
   }
-  const procSe = procced ? (pairedSe(procBase.values, procced.values) ?? 0) * aliveShare : 0;
+  const proc = procced && more(procBase, procced);
+  if (proc) noise.push(proc.noise);
   const knockOnDps = rollDps - directRolls;
-  const procLuckDps = procced ? (procced.avg - procBase.avg) * aliveShare : 0;
+  const procLuckDps = proc ? proc.dps * aliveShare : 0;
   const luckDps = summary.directDps + knockOnDps + procLuckDps;
-  return {
+  const all: SeedNoise = new Map([...sumSeeds(noise)].map(([seed, v]) => [seed, v * aliveShare]));
+  const luck = {
     ...summary,
     luckDps,
     luckPct: raw.fight.simComparableDps ? (luckDps / raw.fight.simComparableDps) * 100 : 0,
     knockOnDps,
     procLuckDps,
     procs: procs.procs,
-    ...(base.values ? { estimateSeDps: Math.sqrt(rollSe ** 2 + procSe ** 2) } : {}),
+    ...(base.values ? { estimateSeDps: seedSe([all]) } : {}),
   };
+  return { luck, noise: all };
 }
 
 /** Categories where one consume doesn't replace another. */

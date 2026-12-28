@@ -2,6 +2,7 @@
 import { type OwnDeath, deadSec, ownDeathOf } from '../../shared/death.ts';
 import { BadRequest } from '../errors.ts';
 import { addsOf, type AbilityOnAdds, type SimAdd } from './adds.ts';
+import { bossTurns, debuffsPerBoss, mainBossArmor, mainBossDebuffs, secondBosses } from './severalBosses.ts';
 import { coveredLength } from './auraSlots.ts';
 import { onBossBands, onBossTime } from './bossDebuffs.ts';
 import { debuffCastsFilter, debuffCastsOf, type DebuffCast, type TankDebuff } from './debuffCasts.ts';
@@ -11,16 +12,21 @@ import { FLASK_BUFF_IDS, PET_SCROLL_IDS, detectConsumes, tempEnchantName, type D
 import { enchantInfo, enchantLabel, enchantable, fixedSpellName, itemInfo, spellName } from '../data/db.ts';
 import { talentRank } from '../data/talents.ts';
 import { GEAR_SLOT, bonusSkill, bossDodgePct, dualWields, gearHitRating, specialMissPct, spellMissPct } from './weaponSkill.ts';
-import { bossInfo } from '../game.ts';
+import { BOSS_FEARS, BOSS_PHASES, bossInfo, npcArmor } from '../game.ts';
 import { closestTalentPreset } from '../sim/request.ts';
+import { abilityDamage } from './abilityDamage.ts';
 import { damagePace, type DamagePace } from './pace.ts';
 import { bossHpTimeline, type BossHpPoint } from './gaps.ts';
+import { addsInPhases, damageWindows, executeShare, lostControl, type LostControl } from './phases.ts';
+import { WINDFURY_HITS, WINDFURY_TOTEM, raidTotems, windfuryBands, windfuryUptime } from './totems.ts';
 import { castLabel, type SpecConfig } from '../specs/types.ts';
-import { WINDFURY_PER_SWING, weaponTotemUp, type WeaponTotemHits } from '../sim/environment.ts';
+import { SIM_DEBUFF_IDS, type WeaponTotemHits } from '../sim/environment.ts';
 import { armoryRace } from '../armory/race.ts';
 import type { WclClient } from '../wcl/client.ts';
+import { debuffsOnFilter } from '../wcl/fetchCore.ts';
 import { wclV2 } from '../wcl/v2.ts';
 import { FREE_MANA_DEBUFFS, freeManaOf, isBossEnemy, isPullInfo, normalizeCombatantInfo } from '../wcl/forever.ts';
+import { oldChiliDamage } from './chili.ts';
 import { flasksAtPulls, pullsOf } from './flasks.ts';
 import { assumedClassBuffs, longBuffEvents, longBuffUptimes, withAssumedBuffs, withLongBuffs } from './longBuffs.ts';
 import { DEBUFF_EVENT_TYPES, auraTable } from './auraEvents.ts';
@@ -50,8 +56,7 @@ export const WCL_SLOTS: Record<number, string> = {
 /** WoWSims equipment order, as WCL gear indexes. */
 export const SIM_SLOT_ORDER = [0, 1, 2, 14, 4, 8, 9, 5, 6, 7, 10, 11, 12, 13, 15, 16, 17];
 
-/** Weapon totems show as damage rows of the player's, not buffs: Windfury Totem's extra attack (any rank), Flametongue Totem's hit. */
-const WINDFURY_TOTEM = 'Windfury Totem';
+/** Weapon totems show as damage of the player's, not buffs: Windfury Totem's extra attack (totems.ts), Flametongue Totem's hit. */
 const FLAMETONGUE_TOTEM_HIT = 16368;
 
 export const RACIALS: Record<string, string> = {
@@ -81,7 +86,7 @@ export interface PlayerFightRaw {
   /** The raid's casts of the tank's own debuffs (spec.tankDebuffs). */
   debuffCasts?: DebuffCast[];
   raceProto: string;
-  /** Share of the fight the boss spent below 20% health (from the first Execute), if known. */
+  /** Share of the fight the boss spent below 20% health (from the first Execute, or from its health and the adds' where it healed up again), if known. */
   executeProportion?: number;
   /** Whether the player had a pet out during the fight. */
   hasPet: boolean;
@@ -96,7 +101,7 @@ export interface PlayerFightRaw {
   outcomes: AbilityOutcome[];
   encounterId: number;
   encounterName: string;
-  /** Weapon totems' hits the player did, and their melee swings: the totems have no buff in the log. */
+  /** Weapon totems' hits the player did, and their melee swings: the totems have no buff in the log. Windfury Totem has a row in `buffs` from its hits (totems.ts); without one this says whether it was up. */
   weaponTotems?: WeaponTotemHits;
   /** Every idle gap; `fight.gaps` keeps only the 25 longest. */
   allGaps: { start: number; duration: number }[];
@@ -108,8 +113,14 @@ export interface PlayerFightRaw {
   freeMana?: { name: string; uptimePct: number; mana: number; mp5: number; hastePct: number };
   /** The adds the player hit, as their sims fight them (adds.ts). Older stored analyses have none. */
   adds?: SimAdd[];
+  /** Bosses the player hit at the same time as the first, as more targets for their sims (severalBosses.ts). */
+  secondBosses?: SimAdd[];
+  /** In a fight with several bosses: the armor of the one the player was on, before debuffs. */
+  bossArmor?: number;
   /** Rage and Enrage from the hits a warrior took, as their sims replay them (hits.ts). Older stored analyses have none. */
   hits?: LoggedHit[];
+  /** When a boss had the player feared, which their sims sit out too (phases.ts). Older stored analyses have none. */
+  feared?: LostControl[];
   /** Each ability's damage on those adds, for Play by ability (outcomes are on the boss alone). */
   addAbilities?: Record<string, AbilityOnAdds>;
   /** When in the kill each ability's damage came, for the sims of a player who died (pace.ts). Older stored analyses have none. */
@@ -205,7 +216,8 @@ const hitTypeOf = (e: WclEvent) => (typeof e.hitType === 'number' ? e.hitType : 
  * did it. The sim has one target, and adds (lower level, no resistances) miss, resist and crit
  * differently, so the luck analysis only counts hits on the boss. Full spell misses have no event;
  * those keep the table's count, scaled to the targets' share of the hits. Without events for the
- * ability (or without targets), the table's outcome is kept.
+ * ability (or without targets), the table's outcome is kept. The damage and ticks on the adds are counted on their own
+ * (adds.ts), so none of them may stay in here, for abilities that only tick too.
  */
 export function outcomeOn(o: AbilityOutcome, events: WclEvent[], targets: Set<number>): AbilityOutcome {
   if (!targets.size) return o;
@@ -215,12 +227,17 @@ export function outcomeOn(o: AbilityOutcome, events: WclEvent[], targets: Set<nu
   const avg = (xs: WclEvent[]) => (xs.length ? xs.reduce((s, e) => s + dmg(e), 0) / xs.length : 0);
   const ticks = landed(events.filter((e) => e.type === 'damage' && e.tick && targets.has(e.targetID!)));
   const tickCrits = ticks.filter((e) => CRIT_HIT.has(hitTypeOf(e)));
+  const damaging = events.filter((e) => e.type === 'damage');
+  // DoT ticks on the targets count towards the ability's damage, as in the table.
+  const total = damaging.filter((e) => targets.has(e.targetID!)).reduce((s, e) => s + dmg(e), 0);
   const withTicks = (x: AbilityOutcome): AbilityOutcome =>
     ticks.length
       ? { ...x, tickRolls: { landed: ticks.length, crits: tickCrits.length, normalAvg: avg(ticks.filter((e) => !CRIT_HIT.has(hitTypeOf(e)))), critAvg: avg(tickCrits) } }
       : x;
-  const direct = events.filter((e) => e.type === 'damage' && !e.tick);
-  if (!direct.length) return withTicks(o);
+  if (!damaging.length) return o;
+  const direct = damaging.filter((e) => !e.tick);
+  const tickCount = o.ticks ? { ticks: ticks.length } : {};
+  if (!direct.length) return withTicks({ ...o, total, ...tickCount });
   const on = direct.filter((e) => targets.has(e.targetID!));
   const landedAll = landed(direct).length;
   const hits = landed(on);
@@ -228,8 +245,8 @@ export function outcomeOn(o: AbilityOutcome, events: WclEvent[], targets: Set<nu
   const potential = hits.reduce((s, e) => s + Number(e.amount ?? 0), 0) + resisted;
   return withTicks({
     ...o,
-    // DoT ticks on the targets count towards the ability's damage, as in the table.
-    total: events.filter((e) => e.type === 'damage' && targets.has(e.targetID!)).reduce((s, e) => s + dmg(e), 0),
+    total,
+    ...tickCount,
     landed: hits.length,
     crits: hits.filter((e) => CRIT_HIT.has(hitTypeOf(e))).length,
     avoided: avoided(direct) ? avoided(on) : landedAll ? Math.round((o.avoided * hits.length) / landedAll) : o.avoided,
@@ -237,55 +254,6 @@ export function outcomeOn(o: AbilityOutcome, events: WclEvent[], targets: Set<nu
     critAvg: avg(hits.filter((e) => CRIT_HIT.has(hitTypeOf(e)))),
     ...(o.resists ? { resists: potential ? { resisted, potential } : undefined } : {}),
   });
-}
-
-// WoW Forever's buffs and totems reach the whole raid, not a party (only a shadow priest's Dark Inspiration and Tremor
-// Totem stay in the party, and neither matters to the sims). Totem buffs aren't in the log's buff table, and casts before
-// the pull often aren't logged, so every shaman in the raid is assumed to keep the usual totems up all fight: one per
-// element, for everyone. Windfury Totem is left out of them: its hits show in the log (10610), so it's found from those.
-const TOTEM_BUFFS: Record<string, string> = {
-  'Mana Spring Totem': 'Mana Spring',
-  'Strength of Earth Totem': 'Strength of Earth',
-  'Grace of Air Totem': 'Grace of Air',
-};
-// Grace of Air shares the air slot with Windfury: with Windfury's hits and one shaman, it isn't assumed.
-// for: who it does anything for (the sim ignores the rest, and the buff list stays clean).
-const USUAL_TOTEMS: { name: string; id: number; icon: string; air?: boolean; for: 'physical' | 'mana' }[] = [
-  { name: 'Strength of Earth', id: 25362, icon: 'spell_nature_earthbindtotem', for: 'physical' },
-  { name: 'Grace of Air', id: 25360, icon: 'spell_nature_invisibilitytotem', air: true, for: 'physical' },
-  { name: 'Mana Spring', id: 10494, icon: 'spell_nature_manaregentotem', for: 'mana' },
-];
-
-/**
- * The totems the raid's shamans (not the player) gave: the usual ones, assumed up all fight, plus any of those the
- * log shows them casting; only those that do something for the player (`wants`). `windfury`: Windfury Totem's hits
- * on the player.
- */
-export function raidTotems(
-  fights: WclFightsResponse,
-  fight: WclFight,
-  source: number,
-  events: WclEvent[],
-  windfury: boolean,
-  wants: { physical: boolean; mana: boolean },
-): AuraUptime[] {
-  // A shaman's own totems are part of their own rotation (the sim drops them), not a raid buff.
-  const shamans = fights.friendlies.filter((a) => a.id !== source && a.icon.startsWith('Shaman') && a.fights.some((f) => f.id === fight.id));
-  const totems = new Map<string, AuraUptime>();
-  const wanted = (name: string) => USUAL_TOTEMS.some((t) => t.name === name && wants[t.for]);
-  for (const t of USUAL_TOTEMS) {
-    if (!shamans.length || !wanted(t.name) || (t.air && windfury && shamans.length === 1)) continue;
-    totems.set(t.name, { id: t.id, name: t.name, icon: t.icon, uptimePct: 100, uses: 0, fromShaman: true, assumed: true });
-  }
-  const ids = new Set(shamans.map((a) => a.id));
-  for (const e of events) {
-    const name = e.ability && e.type === 'cast' && e.sourceID !== undefined && ids.has(e.sourceID) ? TOTEM_BUFFS[spellName(e.ability.guid, e.ability.name)] : undefined;
-    if (!name || !wanted(name)) continue;
-    const t = totems.get(name);
-    if (t) t.uses++;
-    else totems.set(name, { id: e.ability!.guid, name, icon: e.ability!.abilityIcon, uptimePct: 100, uses: 1, fromShaman: true });
-  }
-  return [...totems.values()];
 }
 
 /**
@@ -467,6 +435,7 @@ function petsOf(
 ) {
   const pets: (PetSummary & { actor?: number })[] = [];
   const outcomes: AbilityOutcome[] = [];
+  const totems = new Map<number, string>();
   for (const e of entries) {
     if (!e.composite || !e.subentries?.length) continue;
     // Fire and Earth Elementals come from a "totem" too, but they're guardians the sim summons.
@@ -486,6 +455,7 @@ function petsOf(
       abilities,
     });
     if (kind === 'totem') {
+      for (const s of e.subentries) if (s.actor !== undefined) totems.set(s.actor, summon);
       e.subentries.forEach((s) => outcomes.push(onBoss(outcomeOf(summon, s), s.actor, s.guid)));
       continue;
     }
@@ -493,12 +463,12 @@ function petsOf(
     if (unmodeled.includes(spellName(e.guid, e.name))) continue;
     e.subentries.forEach((s, i) => outcomes.push(onBoss({ ...outcomeOf(`Pet: ${abilities[i]}`, s), pet: true }, s.actor, s.guid)));
   }
-  return { pets: pets.sort((a, b) => b.damage - a.damage), outcomes };
+  return { pets: pets.sort((a, b) => b.damage - a.damage), outcomes, totems };
 }
 
 const SCROLL_MS = 30 * 60_000;
-// Totems are dropped before the pull.
-const TOTEM_LEAD_MS = 120_000;
+// The combatant info can come just before the pull.
+const PULL_LEAD_MS = 5000;
 
 /**
  * How far before the pull a resource reading still counts. Warcraft Logs graphs a resource only when
@@ -518,26 +488,32 @@ export async function resourceAt(client: Pick<WclClient, 'table'>, report: strin
   return before.at(-1)?.[1] ?? 0;
 }
 
+/** When the sims' debuffs came and went on each of several bosses. */
+const debuffsOnEachFilter = (npcs: number[]) =>
+  `type in ("applydebuff", "removedebuff") and ability.id in (${[...SIM_DEBUFF_IDS].sort((a, b) => a - b).join(', ')}) and ${debuffsOnFilter(npcs)}`;
+
 /**
- * One request for what would take several: everyone's combatant info, the player's casts and the raid's shaman
- * totems, and what the spec reads of the player's own debuffs, debuffs on them and damage taken. Filtered by name, as
+ * One request for what would take several: everyone's combatant info, the player's casts, the raid's shaman totems and
+ * Windfury Totem's hits, and what the spec reads of the player's own debuffs, debuffs on them and damage taken. Filtered by name, as
  * source.id doesn't work in a filter. The player's damage isn't in here: this view lacks some hits.
  */
-function fightEventsFilter(name: string, shamans: WclActor[], reads: { ownDebuffs: boolean; selfDebuffs: boolean; damageTaken: boolean; tankDebuffs: TankDebuff[] }) {
+function fightEventsFilter(name: string, shamans: WclActor[], reads: { ownDebuffs: boolean; selfDebuffs: boolean; damageTaken: boolean; windfury: boolean; tankDebuffs: TankDebuff[]; fears: number[] }) {
   const debuffs = `type in (${DEBUFF_EVENT_TYPES.map((t) => `"${t}"`).join(', ')})`;
   const quoted = (n: string) => `"${n.replace(/"/g, '\\"')}"`;
   return [
     'type="combatantinfo"',
     `(source.name=${quoted(name)} and type in ("cast", "begincast"))`,
-    `(target.name=${quoted(name)} and type="death")`,
-    // Adds' deaths, for the adds the sim fights (adds.ts).
-    '(target.disposition="enemy" and type="death")',
-    `(target.name=${quoted(name)} and type in ("applydebuff", "applydebuffstack", "removedebuff") and ability.id in (${Object.keys(FREE_MANA_DEBUFFS).join(', ')}))`,
-    `(target.name=${quoted(name)} and type="resourcechange" and ability.id in (${[...WISDOM_IDS, MANA_TIDE].join(', ')}))`,
+    // The player's own deaths, and the adds' for the adds the sim fights (adds.ts). Everyone's, as target.disposition is
+    // missing for some bosses and adds (Nythus in most logs): with it, neither their debuffs nor deaths came back.
+    'type="death"',
+    `(target.name=${quoted(name)} and type in ("applydebuff", "applydebuffstack", "removedebuff") and ability.id in (${[...Object.keys(FREE_MANA_DEBUFFS), ...reads.fears].join(', ')}))`,
+    `(target.name=${quoted(name)} and type="resourcechange" and ability.id in (${[...WISDOM_IDS, MANA_TIDE, ...MANA_SPRING_IDS].join(', ')}))`,
     ...(shamans.length ? [`(source.name in (${shamans.map((a) => quoted(a.name)).join(', ')}) and type="cast")`] : []),
-    ...(reads.ownDebuffs ? [`(source.name=${quoted(name)} and target.disposition="enemy" and ${debuffs})`] : []),
+    ...(reads.ownDebuffs ? [`(source.name=${quoted(name)} and ${debuffs})`] : []),
     ...(reads.selfDebuffs ? [`(target.name=${quoted(name)} and ${debuffs})`] : []),
     ...(reads.damageTaken ? [`(target.name=${quoted(name)} and type="damage")`] : []),
+    // Windfury Totem's hits by everyone: they show when it was up (totems.ts).
+    ...(reads.windfury ? [`(type="damage" and ability.id in (${WINDFURY_HITS.join(', ')}))`] : []),
     ...debuffCastsFilter(reads.tankDebuffs),
   ].join(' or ');
 }
@@ -550,10 +526,25 @@ const WISDOM_TICK_MS = 5000;
 // Mana Tide ticks four times, 3 s apart: ticks further apart than this are another totem.
 const MANA_TIDE_GAP_MS = 10_000;
 const MANA_TIDE_MS = 12_000;
+/** Mana Spring Totem's mana, by rank, and Mana Tide's own Mana Spring: a tick every 2 s to the shaman's group, at full mana too. */
+export const MANA_SPRING_IDS = [5677, 10491, 10493, 10494, 24853];
+export const MANA_SPRING_TICK_SEC = 2;
+
+/** Ticks of a totem as the time it was up: each stands for the interval before it, with one lost in between allowed. */
+export function tickBands(ticks: number[], everySec: number, durationSec: number): [number, number][] {
+  const bands: [number, number][] = [];
+  for (const t of [...ticks].sort((a, b) => a - b)) {
+    const last = bands.at(-1);
+    if (last && t - last[1] <= everySec * 2.2) last[1] = t;
+    else bands.push([Math.max(0, t - everySec), t]);
+  }
+  return bands.map(([a, b]): [number, number] => [a, Math.min(durationSec, b)]).filter(([a, b]) => b > a);
+}
 
 /**
  * Raid mana that WoW Forever logs only as mana gains on the player, never as a buff: Blessing of Wisdom (a tick
- * every 5 s) and Mana Tide Totem (four ticks per totem). Made into buffs, so the sim's environment finds them.
+ * every 5 s), Mana Tide Totem (four ticks per totem) and another shaman's Mana Spring Totem. Made into buffs, so the sim's
+ * environment finds them.
  */
 export function manaTicksAsBuffs(events: WclEvent[], source: number, start: number, end: number): AuraUptime[] {
   const ticks = events.filter((e) => e.type === 'resourcechange' && e.targetID === source && e.timestamp >= start && e.timestamp <= end && e.ability);
@@ -575,6 +566,12 @@ export function manaTicksAsBuffs(events: WclEvent[], source: number, start: numb
     const uses = tide.filter((t, i) => i === 0 || t - tide[i - 1] > MANA_TIDE_GAP_MS).length;
     const first = ticks.find((e) => e.ability!.guid === MANA_TIDE)!;
     out.push({ id: MANA_TIDE, name: 'Mana Tide', icon: first.ability!.abilityIcon, uptimePct: Math.min(100, ((uses * MANA_TIDE_MS) / (end - start)) * 100), uses });
+  }
+  const spring = ticks.filter((e) => MANA_SPRING_IDS.includes(e.ability!.guid) && e.sourceID !== source);
+  if (spring.length) {
+    const durationSec = (end - start) / 1000;
+    const bands = tickBands(spring.map((e) => (e.timestamp - start) / 1000), MANA_SPRING_TICK_SEC, durationSec);
+    out.push({ id: 10494, name: 'Mana Spring', icon: 'spell_nature_manaregentotem', uptimePct: Math.min(100, (100 * coveredLength(bands)) / durationSec), uses: 0, bands, fromShaman: true });
   }
   return out;
 }
@@ -873,8 +870,8 @@ async function collectFight(
   const inFight = (fights.enemies ?? []).filter((a) => a.fights?.some((f) => f.id === fightId));
   const bossNpcs = inFight.filter((a) => isBossEnemy(a, fight.boss)).flatMap((a) => (a.guid ? [a.guid] : []));
   const withAdds = bossNpcs.length > 0 && inFight.some((a) => !isBossEnemy(a, fight.boss));
-  const reads = { ownDebuffs: !!(spec.debuffUptimes || spec.sim.selfProvided), selfDebuffs: !!spec.selfDebuffs, damageTaken: !!spec.rageFromDamageTaken, tankDebuffs: spec.tankDebuffs ?? [] };
-  const logEventsPromise = client.events('summary', report, Math.max(0, start - TOTEM_LEAD_MS), end, { filter: fightEventsFilter(actor.name, shamans, reads) });
+  const reads = { ownDebuffs: !!(spec.debuffUptimes || spec.sim.selfProvided), selfDebuffs: !!spec.selfDebuffs, damageTaken: !!spec.rageFromDamageTaken, windfury: !spec.caster && shamans.length > 0, tankDebuffs: spec.tankDebuffs ?? [], fears: BOSS_FEARS[fight.boss] ?? [] };
+  const logEventsPromise = client.events('summary', report, Math.max(0, start - PULL_LEAD_MS), end, { filter: fightEventsFilter(actor.name, shamans, reads) });
   const damagePromise = client.table('damage-done', report, { start, end, sourceid: source });
   // No racial in the log: the official armory, in the report's region (a ranked player's own region). Its page takes
   // seconds, so it starts as soon as the casts and damage are in (the racial is read from those), alongside the
@@ -886,7 +883,7 @@ async function collectFight(
   });
   // Awaited below; until then a failure (or one after another request already failed) mustn't count as unhandled.
   armoryPromise.catch(() => {});
-  const [logEvents, damageFetched, buffsFetched, bossDebuffsFetched, damageEvents, resourceAtPull, longEvents] = await Promise.all([
+  const [logEvents, damageFetched, buffsFetched, bossDebuffsFetched, damageEvents, resourceAtPull, longEvents, enemyBuffs, debuffsOnEach] = await Promise.all([
     logEventsPromise,
     damagePromise,
     client.buffs(report, start, end, source),
@@ -897,7 +894,12 @@ async function collectFight(
     spec.resourceAtPull ? resourceAt(client, report, start, source, spec.resourceAtPull) : Promise.resolve(undefined),
     // Long class buffs over the whole log: see longBuffs.ts.
     longBuffEvents(client, report, fights, actor.name),
+    // The boss's own buffs, on the bosses where they change the damage it takes.
+    BOSS_PHASES[fight.boss] ? client.table<WclTableAuras>('buffs', report, { start, end, hostility: 1 }) : Promise.resolve(undefined),
+    // With several bosses, which of them the raid's debuffs were on: the table has them together.
+    new Set(bossNpcs).size > 1 ? client.events('debuffs', report, start, end, { hostility: 1, filter: debuffsOnEachFilter(bossNpcs) }) : Promise.resolve(undefined),
   ]);
+  const feared = lostControl(fight.boss, logEvents, source, start, end);
   const freeMana = freeManaOf(logEvents as Parameters<typeof freeManaOf>[0], source, start, end);
   const infos = (logEvents.filter((e) => isPullInfo(e, start)) as unknown as (WclCombatantInfo & { sourceID: number })[]).map(
     normalizeCombatantInfo,
@@ -909,7 +911,7 @@ async function collectFight(
   const buffsTable = named(buffsFetched);
   const bossDebuffsTable = named(bossDebuffsFetched);
   const debuffEvents = logEvents.filter((e) => DEBUFF_EVENT_TYPES.includes(e.type));
-  const ownDebuffsTable = reads.ownDebuffs ? named(auraTable(debuffEvents.filter((e) => e.sourceID === source && e.targetID !== source), start, end)) : undefined;
+  const ownDebuffsTable = reads.ownDebuffs ? named(auraTable(debuffEvents.filter((e) => e.sourceID === source && e.targetID !== source && !e.targetIsFriendly), start, end)) : undefined;
   const selfDebuffsTable = reads.selfDebuffs ? named(auraTable(debuffEvents.filter((e) => e.targetID === source), start, end)) : undefined;
   // The combined request also has melee swings, which the casts view leaves out.
   const castEvents = castEventsOf(logEvents, source, start);
@@ -945,10 +947,6 @@ async function collectFight(
   const TEMP_PET_ICON = /summon(infernal|doomguard)/i;
   const ownPets = (fights.friendlyPets ?? []).filter((p) => p.petOwner === source && !TEMP_PET_ICON.test(p.icon) && p.fights.some((f) => f.id === fightId));
   const hasPet = ownPets.length > 0;
-  // The first Execute marks when the boss dropped below 20% health.
-  const firstExecute = executeHits.find((e) => e.type === 'damage')?.timestamp;
-  const executeProportion = firstExecute ? Math.min(0.5, Math.max(0.05, (end - firstExecute) / durationMs)) : undefined;
-
   // Self-debuffs that act as buffs join the buffs (same fight window, so the same total time).
   for (const a of selfDebuffsTable?.auras ?? []) if (spec.selfDebuffs?.includes(a.name) && !buffsTable.auras.some((b) => b.name === a.name)) buffsTable.auras.push(a);
   // Only the real cast of abilities that log more (Stormstrike's two weapon hits, Seal of Command's procs).
@@ -963,6 +961,12 @@ async function collectFight(
   const bosses = new Set(bossActors.map((a) => a.id));
   // By NPC ID, so fights in different reports (other actor IDs) and languages (localized names) line up.
   const bossHp = bossHpTimeline(damageEvents, new Map(bossActors.map((a) => [a.id, a.guid ? `npc:${a.guid}` : a.name])), start);
+  const bossWindows = damageWindows(fight.boss, enemyBuffs?.auras ?? [], damageEvents, bosses, start, end);
+  // The first Execute on a boss marks when it dropped below 20% health, for good on most bosses.
+  const firstExecute = executeHits.find((e) => e.type === 'damage' && bosses.has(e.targetID!))?.timestamp;
+  const addHp = bossHpTimeline(damageEvents, new Map((fights.enemies ?? []).filter((a) => !bosses.has(a.id)).map((a) => [a.id, a.name])), start);
+  const executable = spec.executeSpellId ? (executeShare(bossHp, addHp, bossWindows, durationSec) ?? (firstExecute && (end - firstExecute) / durationMs)) : undefined;
+  const executeProportion = executable ? Math.min(0.5, Math.max(0.05, executable)) : undefined;
   // Damage events by who did them and the ability, for each ability's outcome on the boss.
   const abilityKey = (actor: number | undefined, guid: number) => `${actor}:${guid === 1 || guid < 0 ? 1 : guid}`;
   const eventsBy = new Map<string, WclEvent[]>();
@@ -984,8 +988,10 @@ async function collectFight(
   const mainPet = pets.pets.find((p) => p.kind === 'pet');
   if (spec.petUptime && mainPet?.actor !== undefined) mainPet.uptimePct = petUptimePct(damageEvents, start, end, mainPet.actor);
   const unmodeled = damage.entries.filter((e) => spec.sim.unmodeledDamage?.includes(spellName(e.guid, e.name))).reduce((sum, e) => sum + e.total, 0);
+  const oldChili = oldChiliDamage(damageEvents, source);
   const bossDamage = damageEvents.filter((e) => e.type === 'damage' && bosses.has(e.targetID!)).reduce((sum, e) => sum + Number(e.amount ?? 0) + Number(e.absorbed ?? 0), 0);
   const unmodeledNames = spec.sim.unmodeledDamage ?? [];
+  const names = { source, aliases: spec.outcomeAliases, totems: pets.totems };
   const adds = addsOf({
     damageEvents,
     unmodeled: { names: unmodeledNames, actors: pets.pets.filter((p) => unmodeledNames.includes(p.summon ?? '')).map((p) => p.actor) },
@@ -996,8 +1002,14 @@ async function collectFight(
     start,
     end,
     totalDamage,
-    aliases: spec.outcomeAliases,
+    aliases: names.aliases,
+    totems: names.totems,
   });
+  const turns = bossTurns({ damageEvents, bosses, start, end });
+  const perBoss = debuffsOnEach && debuffsPerBoss(debuffsOnEach, start, end);
+  const otherBosses = secondBosses({ damageEvents, bosses, start, end, turns, perBoss });
+  const npcOf = new Map(bossActors.map((a) => [a.id, a.guid]));
+  const armorOnBosses = perBoss && mainBossArmor(turns, (actor) => npcArmor(fight.boss, npcOf.get(actor)));
   // Rage from the hits they took, and for a warrior's sims the Enrages those started.
   const hitsTaken = reads.damageTaken ? hitsOn(logEvents, source, start, end).map((e) => ({ ...e, ability: { ...e.ability!, name: spellName(e.ability!.guid, e.ability!.name) } })) : [];
   const taken = reads.damageTaken ? rageFromHits(hitsTaken) : undefined;
@@ -1013,7 +1025,15 @@ async function collectFight(
     uses: a.totalUses,
     starts: a.bands?.map((b) => Math.max(0, (b.startTime - start) / 1000)),
   });
-  const windfuryHits = !actor.icon.startsWith('Shaman') && weaponTotemUp(swingsOf(damage.entries.filter((e) => e.name === WINDFURY_TOTEM)), swingsOf(damage.entries.filter((e) => e.guid === 1)), WINDFURY_PER_SWING);
+  // Windfury Totem: nobody has a buff for it, so when it was up is read from its hits, the raid's and their own.
+  const at = (e: WclEvent) => (e.timestamp - start) / 1000;
+  const raidWindfury = logEvents.filter((e) => e.type === 'damage' && WINDFURY_HITS.includes(e.ability?.guid ?? 0) && e.timestamp >= start);
+  const own = damageEvents.filter((e) => e.type === 'damage' && e.sourceID === source && !e.tick);
+  const ownWindfury = own.filter((e) => WINDFURY_HITS.includes(e.ability?.guid ?? 0));
+  const attacks = own.filter((e) => e.ability?.type === 1 && !WINDFURY_HITS.includes(e.ability.guid) && Number(e.amount ?? 0) > 0);
+  const takesWindfury = reads.windfury && !actor.icon.startsWith('Shaman');
+  const windfury = takesWindfury ? windfuryUptime(windfuryBands(raidWindfury.map(at), ownWindfury.map(at), attacks.map(at), durationSec), ownWindfury.length, durationSec) : undefined;
+  const raidHadWindfury = raidWindfury.filter((e) => e.sourceID !== source || takesWindfury).map(at);
   const longBuffs = longBuffUptimes(longEvents, source, start, end).map((a) => ({ ...a, name: spellName(a.id, a.name) }));
   // Class buffs from a mage, priest, druid or paladin in the kill count as up all fight: the log loses them.
   const raidIcons = fights.friendlies.filter((a) => a.fights.some((f) => f.id === fightId)).map((a) => a.icon);
@@ -1031,12 +1051,16 @@ async function collectFight(
     ? undefined
     : await pullsOf(client, report, fights, source, actor.name).then((own) => flasksAtPulls(own.pulls, longEvents, source, `${spec.className}-${spec.specName}`)[own.fightIds.indexOf(fight.id)]);
   const flaskBuff: AuraUptime[] = logFlask?.id ? [{ id: logFlask.id, name: logFlask.name, icon: logFlask.icon, uptimePct: 100, uses: 0, bands: [[0, (end - start) / 1000]] }] : [];
-  const buffs = [...tableBuffs, ...flaskBuff, ...fromTicks, ...raidTotems(fights, fight, source, logEvents, windfuryHits, { physical: !spec.caster, mana: !/^(Warrior|Rogue)/.test(actor.icon) })]
+  const buffs = [...tableBuffs, ...flaskBuff, ...fromTicks, ...(windfury ? [windfury] : []), ...raidTotems(fights, fight, source, logEvents, windfury?.bands ?? windfuryBands(raidHadWindfury, raidHadWindfury, [], durationSec), { physical: !spec.caster })]
     .sort((a, b) => b.uptimePct - a.uptimePct);
   // Boss debuffs keep when they were up, for the sim's debuff windows: of the time the player was on the boss.
   const bossIds = new Set(bossActors.map((a) => a.id));
   const bossTime = onBossBands(damageEvents.filter((e) => e.type === 'damage' && e.targetID !== undefined && bossIds.has(e.targetID)).map((e) => (e.timestamp - start) / 1000), durationSec);
-  const debuffTimes = bossDebuffsTable.auras.map((a): AuraUptime => {
+  // With several bosses only what was on the one the player was on.
+  const onMain = perBoss && turns.length ? mainBossDebuffs(turns, perBoss, start, end) : undefined;
+  const debuffTimes = bossDebuffsTable.auras.map((aura): AuraUptime => {
+    const mine = onMain?.get(aura.guid)?.map(([startTime, endTime]) => ({ startTime, endTime }));
+    const a = mine ? { ...aura, bands: mine } : aura;
     const uptime = toUptime(a, bossDebuffsTable.totalTime);
     return a.bands ? { ...uptime, bands: a.bands.map((b): [number, number] => [Math.max(0, (b.startTime - start) / 1000), Math.max(0, (b.endTime - start) / 1000)]) } : uptime;
   });
@@ -1139,9 +1163,12 @@ async function collectFight(
     },
     allGaps: gaps,
     bossHp,
-    pace: damagePace(damageEvents, { source, start, end, aliases: spec.outcomeAliases }),
-    ...(adds.adds.length ? { adds: adds.adds, ...(adds.byAbility ? { addAbilities: adds.byAbility } : {}) } : {}),
+    pace: damagePace(damageEvents, { ...names, start, end }),
+    ...(adds.adds.length ? { adds: addsInPhases(adds.adds, bossWindows, durationSec), ...(adds.byAbility ? { addAbilities: adds.byAbility } : {}) } : {}),
+    ...(otherBosses.length ? { secondBosses: otherBosses } : {}),
+    ...(armorOnBosses ? { bossArmor: armorOnBosses } : {}),
     ...(hits.length ? { hits } : {}),
+    ...(feared.length ? { feared } : {}),
     ...(freeMana ? { freeMana } : {}),
     fight: {
       name: actor.name,
@@ -1158,10 +1185,12 @@ async function collectFight(
       ...(death ? { diedAtSec: death.atSec, ...(death.backAtSec !== undefined ? { backAtSec: death.backAtSec } : {}) } : {}),
       totalDamage,
       dps: durationSec ? totalDamage / durationSec : 0,
-      // All damage, adds included, as Warcraft Logs ranks it, less what the sim can't model (e.g. an Infernal).
-      simComparableDps: durationSec && totalDamage ? (totalDamage - unmodeled) / durationSec : 0,
+      // All damage, adds included, as Warcraft Logs ranks it, less what the sim can't model (e.g. an Infernal, or the Chili of before its hotfix).
+      simComparableDps: durationSec && totalDamage ? (totalDamage - unmodeled - oldChili) / durationSec : 0,
+      ...(oldChili && durationSec ? { oldChiliDps: oldChili / durationSec } : {}),
       ...(durationSec && bossDamage ? { bossDps: bossDamage / durationSec } : {}),
       ...(adds.damage ? { adds: adds.damage } : {}),
+      abilityDamage: abilityDamage(damageEvents, { ...names, bosses, channels: new Set([...Object.keys(spec.channels ?? {}), ...Object.keys(spec.tickedChannels ?? {})]) }),
       avgItemLevel,
       talentSplit,
       talents,
@@ -1182,6 +1211,8 @@ async function collectFight(
       ...(taken && alive > 0 ? { rageFromDamageTaken: { perMinute: taken.total / (alive / 60), mainSource: taken.main } } : {}),
       abilityEfficiency,
       bossDebuffs,
+      ...(bossWindows.length ? { bossWindows } : {}),
+      ...(otherBosses.length ? { severalBossesSec: Math.round(coveredLength(otherBosses.map((b) => [b.spawnSec, b.diesSec ?? durationSec]))) } : {}),
       ownDebuffs,
     },
     ...(spec.tankOpener ? { debuffTimes } : {}),

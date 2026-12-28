@@ -67,7 +67,7 @@ export function infernalWorth(you: PlayerFight, top: PlayerFight[]) {
     const out = Math.min(LASTS_SEC, p.durationSec - at);
     if (!pet || out <= 0) return [];
     // Everything of Inferno's is what's left out of the DPS the sims are compared with (spec.sim.unmodeledDamage).
-    const total = Math.max(pet.damage, (p.dps - p.simComparableDps) * p.durationSec);
+    const total = Math.max(pet.damage, (p.dps - p.simComparableDps - (p.oldChiliDps ?? 0)) * p.durationSec);
     return [{ at, landing: total - pet.damage, perSec: pet.damage / out, dps: total / p.durationSec }];
   });
   if (!users.length || !you.durationSec) return undefined;

@@ -47,6 +47,18 @@ test('time dead lowers no uptime, and brings no advice about what came after it'
   assert.ok(titles(fight({ ...without, diedAtSec: 50, backAtSec: 60 })).includes('Death Wish not used'));
 });
 
+test('an enchant is only called missing when most of the group have one there', () => {
+  const spec = specs.find((s) => s.className === 'Warrior' && s.specName === 'Fury')!;
+  const base = (JSON.parse(readFileSync('tests/fixtures/fury-fight.json', 'utf8')) as { fight: PlayerFight }).fight;
+  const shoulder = (enchantId?: number) => ({ ...base, gear: [{ ...base.gear[0], slot: 'Shoulder', name: 'Pauldrons', enchantId }] }) as PlayerFight;
+  const missing = (enchanted: number) => {
+    const you = shoulder();
+    const top = Array.from({ length: 10 }, (_, i) => ({ ...shoulder(i < enchanted ? 2606 : undefined), rank: i + 1 }));
+    return buildFindings(spec, you, top, buildMetrics(spec, you, top)).some((f) => f.group?.key === 'enchants');
+  };
+  assert.deepEqual([1, 5, 6, 10].map(missing), [false, false, true, true]);
+});
+
 test('the reason for an ability gap reads right when it is more or less than the gap', () => {
   const detail = (castsPart: number) =>
     abilityFindingText(
@@ -56,4 +68,29 @@ test('the reason for an ability gap reads right when it is more or less than the
   assert.match(detail(-40), /that's about 40 of the 71 DPS\./);
   assert.match(detail(-177), /that's about 177 DPS against your sim, 71 once compared with the top 10\./);
   assert.match(detail(-70), /that's about 70 DPS\./);
+});
+
+test('a totem melee live on that stood too little of the kill is said, as the log shows it', () => {
+  const spec = (c: string, n: string) => specs.find((s) => s.className === c && s.specName === n)!;
+  const base = (JSON.parse(readFileSync('tests/fixtures/fury-fight.json', 'utf8')) as { fight: PlayerFight }).fight;
+  type Totem = [name: string, uptimePct: number, assumed?: true];
+  const fight = (totems: Totem[], rank?: number): PlayerFight => ({
+    ...base,
+    ...(rank ? { rank } : {}),
+    durationSec: 100,
+    buffs: totems.map(([name, uptimePct, assumed]) => ({ id: 1, name, icon: '', uptimePct, uses: 0, bands: [[0, uptimePct]] as [number, number][], ...(assumed ? { assumed } : {}) })),
+  });
+  const titles = (yours: Totem[], theirs: Totem[], s = spec('Warrior', 'Fury')) => {
+    const [you, top] = [fight(yours), [1, 2, 3].map((r) => fight(theirs, r))];
+    return buildFindings(s, you, top, buildMetrics(s, you, top)).map((f) => f.title).filter((t) => /Totem/.test(t));
+  };
+  const all: Totem[] = [['Windfury Totem', 100], ['Strength of Earth', 95], ['Grace of Air', 90]];
+  assert.deepEqual(titles([['Windfury Totem', 90], ['Strength of Earth', 28]], all), ['Strength of Earth Totem up for 28% of your kill', 'No Grace of Air Totem']);
+  assert.deepEqual(titles(all, all), []);
+  // Guessed on either side: nothing to hold against each other.
+  assert.deepEqual(titles([['Windfury Totem', 100], ['Strength of Earth', 40, true], ['Grace of Air', 90]], all), []);
+  assert.deepEqual(titles([['Windfury Totem', 100]], [['Windfury Totem', 100], ['Strength of Earth', 95, true]]), []);
+  // Only what helps them: Grace of Air for a hunter, none for a mage.
+  assert.deepEqual(titles([], all, spec('Hunter', 'Marksmanship')), ['No Grace of Air Totem']);
+  assert.deepEqual(titles([], all, spec('Mage', 'Fire')), []);
 });

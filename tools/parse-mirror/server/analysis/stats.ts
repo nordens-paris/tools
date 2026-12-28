@@ -44,3 +44,9 @@ export function mostCommon<T>(values: T[], key: (v: T) => string = String): T | 
   }
   return [...counts.values()].sort((a, b) => b.count - a.count)[0]?.value;
 }
+
+/** Seconds as "1:27". */
+export const fmtClock = (sec: number) => {
+  const s = Math.round(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};

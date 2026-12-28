@@ -46,8 +46,8 @@ export const warriorArms: SpecConfig = {
     // Groups that switch rotation lines on and off by what the player did (see aplGroupsFor in request.ts). An Arms
     // warrior who went into Berserker Stance was stance dancing; Recklessness needs it too.
     aplGroupsByCast: {
-      'Recklessness ON/OFF': 'Recklessness',
-      'Stance Dance ON/OFF': 'Berserker Stance',
+      'Recklessness ON/OFF': { cast: 'Recklessness', once: true },
+      'Stance Dance ON/OFF': { cast: 'Berserker Stance', once: true },
       'Hamstring Weave ON/OFF': 'Hamstring',
       'Sunder Armor': 'Sunder Armor',
     },

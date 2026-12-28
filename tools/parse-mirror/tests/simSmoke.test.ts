@@ -8,7 +8,12 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { gunzipSync } from 'node:zlib';
 
+import { buildEnvironment } from '../server/sim/environment.ts';
 import { simRatesByName } from '../server/sim/luck.ts';
+import { buildRequest } from '../server/sim/request.ts';
+import { specs } from '../server/specs/index.ts';
+
+const CONSECRATION = 20924;
 
 const g = globalThis as unknown as { Go: new () => { importObject: WebAssembly.Imports; run(i: WebAssembly.Instance): Promise<void> }; wasmready?: () => void; raidSimJson?: (req: string) => string | null };
 
@@ -111,6 +116,29 @@ test('logged hits (wowsims-patches/logged-hits.patch) give their rage and Enrage
   assert.ok(crit.dps > enraged.dps && enraged.dps > alone.dps, `${crit.dps}, ${enraged.dps}, ${alone.dps}`);
 });
 
+test('logged fears (wowsims-patches/logged-fears.patch) keep the player from acting for as long as they last', async () => {
+  const sim = await loadSim();
+  // Only swings: Death Wish, Recklessness and Berserker Rage make a warrior immune, here as in the game.
+  const swings = [{ action: { waitUntil: { condition: { const: { val: 'false' } } } } }];
+  const immune = [{ action: { autocastOtherCooldowns: {} } }];
+  const run = (priorityList: object[], loggedFears?: object[]) => {
+    const [party, ...parties] = request.raid.parties;
+    const [player, ...players] = party.players;
+    const rotation = { type: 'TypeAPL', priorityList };
+    const req = { ...request, raid: { ...request.raid, parties: [{ ...party, players: [{ ...player, rotation, ...(loggedFears ? { loggedFears } : {}) }, ...players] }, ...parties] } };
+    const out = JSON.parse(sim(JSON.stringify(req))!);
+    assert.equal(out.error?.message, undefined);
+    return out.raidMetrics.parties[0].players[0].dps.avg as number;
+  };
+  const fears = [{ fromSec: 10, toSec: 15 }, { fromSec: 20, toSec: 25 }];
+  const alone = run(swings);
+  const share = 10 / request.encounter.duration;
+  const lost = 1 - run(swings, fears) / alone;
+  assert.ok(lost > share * 0.6 && lost < share * 1.4, `10 s of fear cost ${(lost * 100).toFixed(1)}% of the DPS, ${(share * 100).toFixed(1)}% of the time`);
+  assert.equal(run(swings, []), alone);
+  assert.equal(run(immune, fears), run(immune));
+});
+
 test('logged Sunders (wowsims-patches/logged-sunders.patch) land when they did and run out', async () => {
   const sim = await loadSim();
   // Without the player's own abilities: only swings, and what the raid brings.
@@ -146,7 +174,7 @@ test("the worker's upload stays small with many adds and keeps every ability's t
       { inputType: 'Number', label: 'Dies at', numberValue: 25 + i },
     ],
   });
-  // MAX_SIM_ADDS adds: a row per ability and add was 0.7 MB for Fury and 2.3 MB for Retribution, over the server's 1 MB.
+  // MAX_ADD_TARGETS adds: a row per ability and add was 0.7 MB for Fury and 2.3 MB for Retribution, over the server's 1 MB.
   const targets = [boss, ...Array.from({ length: 40 }, (_, i) => add(i))];
   const out = JSON.parse(sim(JSON.stringify({ ...request, encounter: { ...request.encounter, targets }, simOptions: { ...request.simOptions, iterations: 50 } }))!);
   assert.equal(out.error?.message, undefined);
@@ -163,4 +191,64 @@ test("the worker's upload stays small with many adds and keeps every ability's t
       const got = (slim.get(name) as unknown as Record<string, number>)[key];
       assert.ok(Math.abs(got - value) <= 1e-9 * Math.max(1, Math.abs(value)), `${name} ${key}: ${got} vs ${value}`);
     }
+});
+
+test('a second boss has debuffs of its own (wowsims-patches/timed-adds.patch)', async () => {
+  const sim = await loadSim();
+  const spec = specs.find((x) => x.className === 'Paladin' && x.specName === 'Retribution')!;
+  const player = { name: 'X', race: 'RaceHuman', gear: [], consumes: [], flags: {}, talents: '', specOptions: { options: { classOptions: {} } }, aplFile: 'paladin-retribution-holy-shock.apl.json', timing: { cooldowns: [] } } as never;
+  // Consecration's Holy damage on both bosses; Curse of the Elements raises it.
+  const damage = (onFirst: boolean, debuffs?: number[]) => {
+    const env = buildEnvironment([], onFirst ? [{ id: 1311680, name: 'Curse of the Elements', uptimePct: 100, uses: 1 }] : [], { durationSec: 40 });
+    const req = buildRequest({ spec, player, env, durationSec: 40, encounter: { id: 1, name: 'Boss', adds: [{ name: 'Boss 2', boss: true, spawnSec: 0, ...(debuffs ? { debuffs } : {}) }] }, iterations: 50 });
+    Object.assign(req.raid!.parties![0].players![0], { rotation: { type: 'TypeAPL', priorityList: [{ action: { castSpell: { spellId: { spellId: CONSECRATION, rank: 5 } } } }] } });
+    const out = JSON.parse(sim(JSON.stringify(req))!);
+    assert.equal(out.error?.message, undefined);
+    const actions = out.raidMetrics.parties[0].players[0].actions as { id: { spellId?: number }; targets: { damage?: number }[] }[];
+    const holy = actions.filter((a) => a.id.spellId);
+    return [0, 1].map((i) => holy.reduce((s, a) => s + (a.targets[i]?.damage ?? 0), 0));
+  };
+  const [none, first, second] = [damage(false), damage(true), damage(false, [1311680])];
+  assert.ok(none[0] > 0 && none[1] > 0);
+  assert.ok(first[0] > none[0] * 1.05 && Math.abs(first[1] / none[1] - 1) < 0.03, `first: ${first} against ${none}`);
+  assert.ok(second[1] > none[1] * 1.05 && Math.abs(second[0] / none[0] - 1) < 0.03, `second: ${second} against ${none}`);
+});
+
+test('a phase that makes the raid faster (wowsims-patches/damage-windows.patch) speeds up its swings, and only then', async () => {
+  const sim = await loadSim();
+  const spec = specs.find((x) => x.className === 'Paladin' && x.specName === 'Retribution')!;
+  const player = { name: 'X', race: 'RaceHuman', gear: [], consumes: [], flags: {}, talents: '', specOptions: { options: { classOptions: {} } }, aplFile: 'paladin-retribution.apl.json', timing: { cooldowns: [] } } as never;
+  const swings = (windows: { name: string; from: number; to: number; multiplier: number; speed?: number }[]) => {
+    const req = buildRequest({ spec, player, env: buildEnvironment([], [], { durationSec: 200 }), durationSec: 200, encounter: { id: 1, name: 'Boss', windows }, iterations: 20 });
+    Object.assign(req.raid!.parties![0].players![0], { rotation: { type: 'TypeAPL', priorityList: [] } });
+    const out = JSON.parse(sim(JSON.stringify(req))!);
+    assert.equal(out.error?.message, undefined);
+    const actions = out.raidMetrics.parties[0].players[0].actions as { id: { otherId?: string }; targets: { casts?: number }[] }[];
+    return actions.filter((a) => a.id.otherId === 'OtherActionAttack').flatMap((a) => a.targets).reduce((n, t) => n + (t.casts ?? 0), 0);
+  };
+  const usual = swings([]);
+  assert.ok(usual > 0);
+  const near = (got: number, want: number) => assert.ok(Math.abs(got / usual - want) < 0.02, `${got / usual} times the swings, not ${want}`);
+  near(swings([{ name: 'a', from: 50, to: 150, multiplier: 1.15 }]), 1);
+  near(swings([{ name: 'a', from: 50, to: 150, multiplier: 1.15, speed: 1.2 }]), 1.1);
+  // One still going when the fight ends leaves nothing behind for the next iteration.
+  near(swings([{ name: 'a', from: 100, to: 200, multiplier: 1.15, speed: 1.2 }]), 1.1);
+});
+
+test("Consecration's bonus (wowsims-patches/consecration-bonus.patch) is on up to 16 enemies", async () => {
+  const sim = await loadSim();
+  const spec = specs.find((x) => x.className === 'Paladin' && x.specName === 'Retribution')!;
+  const player = { name: 'X', race: 'RaceHuman', gear: [], consumes: [], flags: {}, talents: '', specOptions: { options: { classOptions: {} } }, aplFile: 'paladin-retribution-holy-shock.apl.json', timing: { cooldowns: [] } } as never;
+  const adds = Array.from({ length: 24 }, () => ({ name: 'Add', spawnSec: 0 }));
+  const req = buildRequest({ spec, player, env: buildEnvironment([], [], { durationSec: 20 }), durationSec: 20, encounter: { id: 1, name: 'Boss', adds }, iterations: 1 });
+  const priorityList = [{ action: { castSpell: { spellId: { spellId: CONSECRATION, rank: 5 } } } }];
+  const [party] = req.raid!.parties!;
+  Object.assign(party.players![0], { rotation: { type: 'TypeAPL', priorityList } });
+  const out = JSON.parse(sim(JSON.stringify(req))!);
+  assert.equal(out.error?.message, undefined);
+  const done = (out.raidMetrics.parties[0].players[0].actions as { id: { spellId?: number }; targets: { damage?: number; hits?: number; ticks?: number }[] }[]).filter((a) => a.targets.some((t) => t.damage));
+  const each = done.find((a) => a.id.spellId === 1280349)!.targets.flatMap((t) => t.damage || []);
+  const least = Math.min(...each);
+  assert.equal(each.length, 25);
+  assert.equal(each.filter((d) => d > 2 * least).length, 16);
 });

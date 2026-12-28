@@ -4,7 +4,7 @@
 
 Parse Mirror takes a boss kill from Warcraft Logs and compares it with the best parses in your
 spec on the same boss. WoWSims works out how much of the difference is gear, raid buffs,
-kill time, play and luck, and what you should fix first.
+kill length, adds, play and luck, and what you should fix first.
 
 Made by Nordens Paris for **WoW Forever** (forever.warcraftlogs.com), with WoWSims Forever as
 the sim: Hyjal Summit, Barrow Deeps and Onyxia. You're compared with the top 10 on the boss, or, for a boss nobody
@@ -59,15 +59,26 @@ how much of the kill that was, and when a resurrection brought you back. Your DP
 you were dead pulls it down; **Time dead** in the DPS gap shows by how much. Execution, idle time, casts per minute, cast
 efficiency and uptimes only count the time you were alive. The healer and tank pages show the same bar.
 
-When the sims are done, a panel splits the difference between your DPS and the top 10's average into gear and buffs,
-kill time, play and luck, hits taken for warriors, and time dead when someone died. Each has its own row: a bar to the
+When the sims are done, a panel splits the difference between your DPS and the top 10's average into gear and consumes, cooldowns and weaves,
+raid buffs, kill length, play and luck, the adds they hit on a boss with adds, hits taken for warriors, and time dead when someone died. Each has its own row: a bar to the
 right is DPS they did more than you because of it, a bar to the left is DPS you did more, and **Together** is what it
 adds up to. **Full breakdown** opens the Sim tab, where each player has a bar.
 
-**Fix first** is the three things most likely to raise your DPS: the top 10's consumables, if
-the sim measures a real gain, the ability you lose most play on, and then the biggest findings. Each has its DPS
-from the sim, or measured from the logs when it says so (a warlock's Infernal, [section 4](#4-cooldowns-and-consumables)),
-and a link to the tab with the details.
+**Fix first** is the three changes worth most DPS, biggest first: the top 10's consumables when the sim measures a real
+gain, the damage they do on adds, the ability they cast more often or on more targets than you, a warlock's missing Infernal
+([section 4](#4-cooldowns-and-consumables)). A card says where its number is from: **DPS in the sim** is what the change adds,
+**DPS behind** is how far the top 10 are ahead on it, in the logs or in how you played it (Play, [section 5](#5-sim-what-is-the-difference-worth)). They overlap, so they don't add up. What's worth under
+2 % of your DPS is left out, and findings without a number fill what's left. Each links to the tab with the details. Missing enchants, the top 10's
+talents, using your big cooldowns when they did, what they weave into the rotation (a warrior's Overpower, Rend and Hamstring) and Windfury Totem have
+cards too, when the sim says they are worth it, and a line under the cards names what comes next.
+
+A note above the DPS gap tells you when most of it is damage on adds, which is partly your raid's plan, and when the boss
+takes more damage or none (Nythus, Gharalis).
+
+**What the top 10 do differently** compares every ability straight from the logs, without a sim: casts a minute, targets per hit for
+what hits several, DPS on adds, and DPS, you against their median, biggest difference first. The last column says what
+to look at: fewer casts, fewer targets, or less damage per cast. Their gear and buffs are in the DPS, not in the casts. An ability few of
+them use is there too, when you spend casts on it.
 
 ![Findings](docs/images/03-findings.png)
 
@@ -101,7 +112,8 @@ starts with what you're furthest behind on, and abilities the top 10 rarely use 
 **Cooldown timing** shows each player's cooldowns as bars on their own fight. Cooldowns
 used together share a bar. If you used your cooldowns well before the top 10 (instead of stacking them, often with
 a potion and the execute phase) or well after them, that's also a finding. It counts only when it's so both in seconds and
-as a share of the kill, since a longer kill moves everything back.
+as a share of the kill, since a longer kill moves everything back. Shaded green is when the boss took more damage, hatched when it couldn't be
+damaged, and for melee the line under a row is Windfury Totem, with gaps where it was down or out of range.
 
 **A warlock's Infernal** is checked too. If the top 10 summoned one on the boss and you didn't, a finding says how many
 did and what it would have added to your DPS. The sim can't summon one, so that's measured from their logs: the landing,
@@ -143,10 +155,15 @@ your kill, **Debuffs up all fight** shows what the gaps cost you. That is mostly
 **Where the DPS difference comes from** splits each top player's difference to you into parts that
 add up exactly:
 
-- **Gear & buffs** (blue): what their gear, talents, consumables and raid buffs are worth over yours,
-  at your kill time. Boss debuffs like Sunder Armor are in here too, each for as long as it was up.
-- **Kill time** (yellow): how much their kill, in place of yours, changes the sim's number: its length, the adds they hit
-  and, for warriors, how much of it was the execute phase. Short kills give higher DPS, because cooldowns cover more of the fight.
+- **Gear & consumes** (blue): what their gear, talents and consumables are worth over yours, on your kill with your raid's buffs.
+- **Cooldowns & weaves** (pink, only when it's a real number): what using the big cooldowns when they did adds in the sim over when you did,
+  and for warriors the abilities they weave in and you don't. Yours to change.
+- **Raid buffs** (teal): what their raid's buffs, totems and boss debuffs like Sunder Armor add over your raid's, each for as
+  long as it was up. That's your raid's to change, not yours.
+- **Kill length** (yellow): how much the length of their kill, in place of yours, changes the sim's number and, for warriors, how much of it was the execute phase. Short kills give higher DPS, because cooldowns cover more of the fight.
+- **Adds** (orange, only when someone hit adds): what the adds they hit give in the sim over the ones you hit. The sims only have the
+  adds a player hit, so adds you left alone count here; how well you hit the others is in Play. Whether you should have
+  been on them can be your raid's plan.
 - **Hits taken** (purple, only for warriors): what the rage from the hits they took (Thorns on the adds, boss AoE, swings), and
   the Enrages some of those started, add in the sim, minus the same for you. The sims get both at the times in the log.
   Taking more damage is a choice of yours or your raid's, so it's kept out of Play.
@@ -262,8 +279,8 @@ their healing parses.
   one. **On the warrior** is how much of the kill the warrior had their own shout. Trueshot Aura gives only ranged attack power, so it's on
   each hunter's own analysis, under the same rule. WoW Forever's log loses the long class buffs, so Arcane
   Intellect, Fortitude, Mark of the Wild and the blessings are marked **assumed**: up all fight when a mage, priest,
-  druid or paladin was in the kill, one blessing per paladin (Kings, then Might or Wisdom by role). Shaman totems
-  aren't in the log, so they aren't listed.
+  druid or paladin was in the kill, one blessing per paladin (Kings, then Might or Wisdom by role). Totems
+  are on the Recap tab.
 - **Potions:** drunk during the kill, or just before the pull: Warcraft Logs has no events before the pull, but a
   potion's buff in the player's auras at the pull counts, marked "(pre-pull)".
 - **Gear check:** missing enchants and hit under the cap (for the
@@ -279,6 +296,9 @@ The **Recap** tab at the top is the short version, for officers after the raid:
   when several died close together), and everyone's first death with its time. A hunter's Feign Death isn't a death.
 - **Biggest raid gaps:** up to three boss debuffs and two raid buffs that were low, with every kill. A kill only counts when
   someone there could bring it (one paladin isn't expected to keep up two judgements).
+- **Totems:** how much of each kill each one stood, and how much of it the players it helps had it. Windfury is read from its extra attacks, Strength of
+  Earth and Grace of Air from the stats on everyone's casts, Mana Spring and Healing Stream from their ticks. Mana Tide has a long cooldown, so it shows how often it was used (2×). The others only show as casts, so
+  their number is the least they stood (≥).
 - **Consumables at the pull:** who lacked a flask, food, weapon oil or an elixir for the spec they played on the kill. A flask and
   elixirs stack in WoW Forever, so one doesn't stand in for the other. Elixirs hardly anyone drinks aren't asked for.
 - **Potions and runes:** on how many kills each player had one, and which ones they used. Thistle Tea, healthstones, mana gems,
@@ -477,15 +497,15 @@ particular to each class, and what the sim assumes. Every DPS spec is ported to 
 
 | Class | Specs | Particular |
 |---|---|---|
-| Warrior | Fury, Arms | Rage from damage taken (standing in boss AoE is a strategy), which the sims replay from the log with the Enrages it started. Recklessness, Death Wish and Retaliation are simmed at your own times, or not at all if you didn't use them. Fury: APL by weapon (two one-handers or a two-hander). Arms: Mortal Strike, Slam, Overpower, Rend and Spearing Strike in Battle Stance. Sunder Armor, Hamstring and stance dance are only simmed if you did them. Weapon skill is shown (race and gear count). The sim starts with the rage you had at the pull (from the log's rage graph; 0 if you had waited). If you took at least a third of the boss's melee damage, the page says you tanked, and doesn't judge your rotation. |
+| Warrior | Fury, Arms | Rage from damage taken (standing in boss AoE is a strategy), which the sims replay from the log with the Enrages it started. Recklessness, Death Wish and Retaliation are simmed at your own times, or not at all if you didn't use them. Fury: APL by weapon (two one-handers or a two-hander). Arms: Mortal Strike, Slam, Overpower, Rend and Spearing Strike in Battle Stance. Sunder Armor, Hamstring and stance dance are only simmed if you did them more than in passing. Weapon skill is shown (race and gear count). The sim starts with the rage you had at the pull (from the log's rage graph; 0 if you had waited). If you took at least a third of the boss's melee damage, the page says you tanked, and doesn't judge your rotation. |
 | Warlock | Affliction, Demonology, Destruction | The sim's build is picked from your talents: Affliction with Wrack (or SM/Ruin without), Demonology with Searing Pain (Fire Brand) or Shadow Bolt (Shadow Brand), or Destruction (Incinerate, Conflagrate, Shadowburn). Your demon, Demon Armor and your curse (Elements, Recklessness or Weakness) come from the log. The log almost never shows Demonic Sacrifice, so with the talent you're simmed with the build's sacrifice (Imp for Affliction and Shadow Brand, Succubus for Fire Brand), unless your DoTs ticked about 13 % smaller than on your other boss fights in the log with the same consumables: then it's a finding and a what-if; Banes are cast by the rotation, Bane of Doom only when the fight is long enough for it to tick. An Imp that did no damage (phase shift for Blood Pact) isn't counted as out. Suppression gives 1 % hit per rank. An Infernal isn't in the sim: its damage is left out where your DPS is compared with a sim, and a missing one is a finding with its DPS measured from the top 10's logs. |
 | Mage | Arcane, Fire, Frost | The sim's rotation is picked from your talents: Arcane (Arcane Wrath, Missile Barrage, Arcane Blast), Arcane with Fire fill (Pyroblast on Heating Up), Fire (Scorch to five stacks, Fire Blast, Fireball), Frostfire Bolt if you cast it from a Fire or Arcane build, or Frost (Frostbolt, Cone of Cold on Winter's Chill, Ice Lance, Ice Barrier for Frigid Power) when Frost is your deepest tree, Frostfire Bolt or not. Your armor comes from the log; Arcane Power and Combustion are used when you used them. Arcane Missiles is logged as one cast per missile and counted as one cast per channel. The hit cap is 17 % against a raid boss; Precision gives 2 % per rank. |
 | Priest | Shadow | The sim's rotation: Shadow Word: Pain and Devouring Plague kept up, Mind Blast and Shadow Word: Death on cooldown, Starshards when it beats Mind Flay, Inner Focus with Mind Flay, Mind Flay clipped after the third tick. Adds get Shadow Word: Pain. The sim doesn't cast Vampiric Embrace (it heals the party). Your race's own spells (Elune's Light, Eureka!, Shadowguard) are used when you have them. Shadow Focus gives 1 % Shadow hit per rank. |
 | Shaman | Enhancement, Elemental | Enhancement: the sim's rotation: Stormstrike, Flame Shock, Earth Shock, Lightning Bolt at five Maelstrom Weapon stacks and Fire Nova. The sim drops Windfury, Strength of Earth, Mana Spring and Magma Totem itself, so other shamans' totems of those kinds don't count on top, and it keeps Water Shield up. Your imbue is found from your damage (Windfury Weapon when the log doesn't show one). Rage of the Farseer is used when you used it. Elemental: the sim's rotation with Flame Shock kept up, Lightning Mastery (Forever's Elemental Mastery) at your own time, Chain Lightning outside Lightning Mastery, otherwise Lightning Bolt, and Searing Totem kept down; Mana Tide under half mana when you have the talent. Both specs drop Strength of Earth, Windfury and Mana Spring Totem themselves, so other shamans' totems of those kinds don't count on top. Tidal Focus gives 1 % hit per rank. |
 | Druid | Feral, Balance | Feral: the sim's adaptive cat rotation: Shred (or Claw), Rake, Rip, Ferocious Bite with Predatory Discipline and Shifting Power, opening from Prowl. Faerie Fire is only kept up if you cast it, and Innervate only if you cast it on yourself. A cat's weapon skill follows level, so weapon skill from gear doesn't count in the hit check; Nature's Reach gives 2 % hit per rank. Bears have the same "Druid-Feral" icon in the log: if you were in bear form longer than in Cat Form, you get the tank page. Balance: the sim's rotation with Moonfire and Insect Swarm kept up, Starfire while Eclipse has charges and otherwise Wrath. Innervate goes where yours went in the log: on yourself, or on someone else, so you only get Dreamstate's share. The hit cap is 17 %; Nature's Reach gives 2 % per rank. |
 | Paladin | Retribution | The sim's rotation is picked from your talents: Unsealed Wrath, twisting Seal of Command and Seal of Righteousness on Echo stacks; Holy Shock with that talent; Seal of Fury in the twist if you cast it. The judgement you kept on the boss for the raid, and your aura, come from the log. Which seal and which judgement you kept up isn't compared with others' (it follows build and raid assignment). |
-| Rogue | Assassination, Combat, Subtlety | One APL from WoWSims Forever, which picks Mutilate, Hemorrhage or Sinister Strike from your talents. Poisons are found from your damage (Instant Poison VI, Deadly Poison IV) and sit next to stones and oils; the log doesn't say which hand, so with two, Instant goes on the main hand and Deadly on the off hand. Slice and Dice, Backstab, your own Expose Armor, an opener from stealth, Ambush and Vanish are only simmed if you used them; Adrenaline Rush and Blade Flurry when you used them. Weapon Expertise counts in the boss's dodge. |
-| Hunter | Beast Mastery, Marksmanship, Survival | The sim's turret at range (with Summon Hawk first if you called hawks), its weave if you walked in for melee swings between Auto Shots, or its melee rotation with Raptor Strike, Mongoose Bite and Strider Kick if you stayed in melee. A weaver weaves as often as in the log: the share of your Auto Shots followed by a melee swing (or Raptor Strike). Weavers get two what-ifs: **Full melee weave** (a swing after every Auto Shot) and **No weaving** (the turret). Aimed Shot, Arcane Shot, Multi-Shot, Sniper Shot and Summon Hawk are only simmed if you used them; Rapid Fire and Bestial Wrath when you used them. The pet's family comes from its abilities, and how long it attacked goes into the sim. Arrows and quiver aren't in the log: Thorium Headed Arrow and Ancient Sinew Wrapped Lamina are assumed. The hit cap is 8 %; Surefooted gives 1 % per rank. |
+| Rogue | Assassination, Combat, Subtlety | One APL from WoWSims Forever, which picks Mutilate, Hemorrhage or Sinister Strike from your talents. Poisons are found from your damage (Instant Poison VI, Deadly Poison IV) and sit next to stones and oils; the log doesn't say which hand, so with two, Instant goes on the main hand and Deadly on the off hand. Slice and Dice, Backstab, your own Expose Armor, an opener from stealth, Ambush and Vanish are only simmed if you used them more than in passing; Adrenaline Rush and Blade Flurry when you used them. Weapon Expertise counts in the boss's dodge. |
+| Hunter | Beast Mastery, Marksmanship, Survival | The sim's turret at range (with Summon Hawk first if you called hawks), its weave if you walked in for melee swings between Auto Shots, or its melee rotation with Raptor Strike, Mongoose Bite and Strider Kick if you stayed in melee. A weaver weaves as often as in the log: the share of your Auto Shots followed by a melee swing (or Raptor Strike). Weavers get two what-ifs: **Full melee weave** (a swing after every Auto Shot) and **No weaving** (the turret). Aimed Shot, Arcane Shot, Multi-Shot, Sniper Shot and Summon Hawk are only simmed if you used them, the shots more than in passing; Rapid Fire and Bestial Wrath when you used them. The pet's family comes from its abilities, and how long it attacked goes into the sim. Arrows and quiver aren't in the log: Thorium Headed Arrow and Ancient Sinew Wrapped Lamina are assumed. The hit cap is 8 %; Surefooted gives 1 % per rank. |
 
 ![A hunter with a pet](docs/images/32-hunter.png)
 
@@ -506,12 +526,17 @@ everyone alike doesn't count against you.
 
 ### Good to know
 
-- Bosses with adds: every sim fights the adds its player hit, each from their first hit on it to its death, and
+- Bosses with adds: every sim fights the adds its player hit, each from their first hit on it to their last, and
   switches to its AoE spells (Blizzard, Multi-Shot, Whirlwind...) while three or more targets are up. The sims of
   Rogues, Feral druids and Retribution paladins have no AoE and stay on the boss, and the page
   says so. Fire mages get Flamestrike, Blast Wave and Arcane Explosion, each if they cast it in the log, and Arcane mages Arcane Explosion. Shadow priests put Shadow Word: Pain on the adds. Warlocks Hellfire them if they cast Hellfire in the log;
-  Affliction with Wrack keeps its DoTs on the boss, SM/Ruin puts them on the adds too. Pauses, when the boss can't be hit, aren't simmed.
-- Totems and self-buffs (Demon Armor, Shadowform, Mage Armor) aren't in the logs and are therefore assumed, and so
+  Affliction with Wrack keeps its DoTs on the boss, SM/Ruin puts them on the adds too. Pauses, when the boss can't be hit, are only simmed on Gharalis.
+- Several bosses at once (Council of Thorns, Time-Lost Battalion, Khalith...): the sim's boss is the one you did most of your damage to at each moment, and the
+  others you hit are extra targets. Each has the armor and debuffs it had in the log, so being sent to a boss without the raid's debuffs doesn't count against you.
+- On Nythus and Gharalis the sims have the times the boss takes more damage, and on Onyxia the fear.
+- Windfury Totem has no buff in the logs, so when you had it is read from its extra attacks: down when the whole raid's stop, out of range when only
+  yours do. Strength of Earth and Grace of Air are read from the attack power and armor on everyone's casts, and Mana Spring from its mana ticks.
+- Self-buffs (Demon Armor, Shadowform, Mage Armor) aren't in the logs and are therefore assumed, and so
   are the long class buffs and Demonic Sacrifice, which WoW Forever's log loses. What the sim got is under "How the
   sim was set up" at the bottom of the Sim tab.
 - Warcraft Logs ranks adds' damage on some bosses, and so does Parse Mirror. The Rotation tab compares your damage on

@@ -168,6 +168,9 @@ test("DoT ticks' crits count in the luck (WoW Forever's DoTs crit)", () => {
   const table = { name: 'Corruption', total: 5500, landed: 0, crits: 0, avoided: 0, normalAvg: 0, critAvg: 0 };
   const o = outcomeOn(table, events, new Set([10]));
   assert.deepEqual(o.tickRolls, { landed: 8, crits: 0, normalAvg: 500, critAvg: 0 });
+  // Its damage and ticks are the boss's alone: what it did to the add is counted with the adds (addsOf), not here too.
+  assert.equal(o.total, 4000);
+  assert.equal(outcomeOn({ ...table, ticks: 10 }, events, new Set([10])).ticks, 8);
   // The sim: 15 normal ticks and 5 crit ticks (25 %), crit ticks for 1.5x.
   const sim = {
     actions: [{ id: { spellId: 11672 }, targets: [{ ticks: 15, critTicks: 5, damage: 11250, tickDamage: 11250, critDamage: 3750, critTickDamage: 3750 }] }],

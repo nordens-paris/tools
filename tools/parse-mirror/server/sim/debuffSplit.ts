@@ -1,6 +1,7 @@
 // Boss debuffs that were up for part of the kill (or of a tank's opener). WoWSims has a debuff up all fight or not at all, so a sim splits
 // its iterations over the sets of debuffs the log shows, each set by the share of the kill it was up: with Sunder Armor
-// down for a third of the kill, a third of the iterations fight a boss without it.
+// down for a third of the kill, a third of the iterations fight a boss without it. The same for the raid's totems
+// (partialBuffs): Windfury Totem dropped for half the kill is up in half of the iterations.
 import type { SpecConfig } from '../specs/types.ts';
 import type { SimEnvironment } from './environment.ts';
 import { buildRequest } from './request.ts';
@@ -27,7 +28,8 @@ function matters(field: string, spec: Pick<SpecConfig, 'caster' | 'wcl'>): boole
 /** The environment with only the partly-up debuffs that change this spec's damage; the rest go by the 40% rule. */
 export function forDamageOf(spec: Pick<SpecConfig, 'caster' | 'wcl'>, env: SimEnvironment): SimEnvironment {
   const kept = Object.entries(env.partialDebuffs ?? {}).filter(([field]) => matters(field, spec));
-  return { ...env, partialDebuffs: Object.fromEntries(kept) };
+  // The totems with times (Windfury, Strength of Earth, Grace of Air) do nothing for a caster.
+  return { ...env, partialDebuffs: Object.fromEntries(kept), partialBuffs: spec.caster ? {} : env.partialBuffs };
 }
 
 /** For warriors and bears tanking, these are worth 0.1% of their threat (measured on 15 of the guild's kills): not worth more sims. */
@@ -40,12 +42,16 @@ export function forTank(spec: Pick<SpecConfig, 'caster' | 'wcl'>, env: SimEnviro
     return matters(field, spec) || (NOT_DAMAGE.includes(field) && field !== 'judgementOfLight');
   };
   const kept = Object.entries(env.partialDebuffs ?? {}).filter(([field]) => splits(field));
-  return { ...env, partialDebuffs: Object.fromEntries(kept) };
+  return { ...env, partialDebuffs: Object.fromEntries(kept), partialBuffs: {} };
 }
 
-/** The sets of debuffs in the kill, longest first, with the iterations each gets (at least one, `iterations` in all). */
-export function debuffSets(env: Pick<SimEnvironment, 'debuffs' | 'partialDebuffs'>, iterations: number): { debuffs: SimEnvironment['debuffs']; iterations: number }[] {
-  const partial = Object.entries(env.partialDebuffs ?? {});
+/** The sets of debuffs (and totems) in the kill, longest first, with the iterations each gets (at least one, `iterations` in all). */
+export function debuffSets(
+  env: Pick<SimEnvironment, 'debuffs' | 'partialDebuffs'> & Partial<Pick<SimEnvironment, 'raidBuffs' | 'partialBuffs'>>,
+  iterations: number,
+): { debuffs: SimEnvironment['debuffs']; raidBuffs?: SimEnvironment['raidBuffs']; iterations: number }[] {
+  // A field is a debuff or a raid buff, never both.
+  const partial = [...Object.entries(env.partialDebuffs ?? {}), ...Object.entries(env.partialBuffs ?? {})];
   if (!partial.length) return [{ debuffs: env.debuffs, iterations }];
   const cuts = [...new Set([0, 1, ...partial.flatMap(([, d]) => d.bands.flat())])].sort((a, b) => a - b);
   const shares = new Map<string, number>();
@@ -63,10 +69,15 @@ export function debuffSets(env: Pick<SimEnvironment, 'debuffs' | 'partialDebuffs
   const byRemainder = exact.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]);
   const left = iterations - counts.reduce((s, n) => s + n, 0);
   for (const [, i] of byRemainder.slice(0, left)) counts[i]++;
-  const always = Object.fromEntries(Object.entries(env.debuffs).filter(([field]) => !env.partialDebuffs?.[field]));
+  /** What's up in a set: what was up all kill, and those of the partly-up ones that are in it. */
+  const upIn = (all: Record<string, unknown> = {}, partly: SimEnvironment['partialDebuffs'] = {}, set: string[]) => ({
+    ...Object.fromEntries(Object.entries(all).filter(([field]) => !partly[field])),
+    ...Object.fromEntries(set.flatMap((field) => (partly[field] ? [[field, partly[field].value]] : []))),
+  });
+  const hasBuffs = Object.keys(env.partialBuffs ?? {}).length > 0;
   return sets.flatMap(([key], i) => {
     const up = key ? key.split(',') : [];
-    return counts[i] ? [{ debuffs: { ...always, ...Object.fromEntries(up.map((field) => [field, env.partialDebuffs![field].value])) }, iterations: counts[i] }] : [];
+    return counts[i] ? [{ debuffs: upIn(env.debuffs, env.partialDebuffs, up), ...(hasBuffs ? { raidBuffs: upIn(env.raidBuffs, env.partialBuffs, up) } : {}), iterations: counts[i] }] : [];
   });
 }
 
@@ -123,21 +134,26 @@ export function mergeSims(parts: { result: SimDps; iterations: number }[]): SimD
 /**
  * Runs a sim with its iterations split over the debuff sets. Each set takes over the random numbers where the one
  * before stopped, so iteration i starts from the same ones in every sim, split or not, and they still pair (noise.ts).
+ * `within`: a shorter sim to hold against one with that many iterations. It takes the first of each of that one's sets,
+ * so every iteration has its twin there.
  */
-export async function simWithDebuffs(run: (request: unknown) => Promise<SimDps>, opts: Parameters<typeof buildRequest>[0]): Promise<SimDps> {
+export async function simWithDebuffs(run: (request: unknown) => Promise<SimDps>, opts: Parameters<typeof buildRequest>[0] & { within?: number }): Promise<SimDps> {
+  const { within = opts.iterations, ...request } = opts;
+  const share = opts.iterations / within;
   let done = 0;
-  const jobs = debuffSets(opts.env, opts.iterations).map(({ debuffs, iterations }) => {
-    const request = buildRequest({ ...opts, env: { ...opts.env, debuffs }, iterations, firstIteration: done });
-    done += iterations;
-    return run(request).then((result) => ({ result, iterations }));
+  const jobs = debuffSets(opts.env, within).map(({ debuffs, raidBuffs = opts.env.raidBuffs, iterations: all }) => {
+    const [first, iterations] = [done, Math.max(1, Math.round(all * share))];
+    done += all;
+    return run(buildRequest({ ...request, env: { ...opts.env, debuffs, raidBuffs }, iterations, firstIteration: first })).then((result) => ({ result, iterations, first }));
   });
-  return mergeSims(await Promise.all(jobs));
+  const parts = await Promise.all(jobs);
+  return { ...mergeSims(parts), seeds: parts.map((p) => [p.first, p.iterations]) };
 }
 
-/** What was detected, for the page: a partly-up debuff with its uptime. */
+/** What was detected, for the page: a partly-up debuff or totem with its uptime. */
 export function detectedWithUptimes(env: SimEnvironment): string[] {
-  const partial = Object.values(env.partialDebuffs ?? {});
-  return [...env.detected.filter((d) => !partial.some((p) => p.label === d)), ...partial.map((p) => `${p.label} (${Math.round(uptimeOf(p) * 100)}% of the kill)`)];
+  const partial = [...Object.values(env.partialBuffs ?? {}), ...Object.values(env.partialDebuffs ?? {})];
+  return [...env.detected.filter((d) => !partial.some((p) => p.label === d.replace(/ \(rank \d\)$/, ''))), ...partial.map((p) => `${p.label} (${Math.round(uptimeOf(p) * 100)}% of the kill)`)];
 }
 
 /** The share of the kill (0-1) a partly-up debuff was up; its bands don't overlap. */

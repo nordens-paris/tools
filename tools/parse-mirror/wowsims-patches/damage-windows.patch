@@ -1,0 +1,183 @@
+diff --git a/proto/common.proto b/proto/common.proto
+index 2cc6a42..7189913 100644
+--- a/proto/common.proto
++++ b/proto/common.proto
+@@ -685,6 +685,18 @@ message Target {
+         // The content's creature melee damage mod (ExpectedStatMod.CreatureAutoAttackDPSMod) that min_base_damage and
+         // the attack power already include. 0 means the swing takes the attack power share of a target with no stated mod.
+         double creature_melee_damage_mod = 22;
++
++        // Parse Mirror: when the target takes more damage, or none, as in a log.
++        repeated DamageWindow damage_windows = 9991;
++}
++
++message DamageWindow {
++        double from_sec = 1;
++        double to_sec = 2;
++        // What the damage it takes is multiplied by. 0: it can't be hit, and the raid turns to the other targets.
++        double multiplier = 3;
++        // What the players' attack and cast speed is multiplied by meanwhile. 0: as usual.
++        double raid_speed = 4;
+ }
+ 
+ message Encounter {
+diff --git a/sim/core/damage_phases.go b/sim/core/damage_phases.go
+new file mode 100644
+index 0000000..8d6703e
+--- /dev/null
++++ b/sim/core/damage_phases.go
+@@ -0,0 +1,104 @@
++package core
++
++import (
++	"fmt"
++
++	"github.com/wowsims/forever/sim/core/proto"
++)
++
++// Parse Mirror: a boss that takes more damage for part of the fight, or can't be hit at all, at the times a log had it.
++// Out of reach it leaves the fight as a despawned add does, so the raid turns to the targets that are up. Its debuffs
++// stay on, without doing damage, and the raid turns to it again when it's back.
++func (target *Target) scheduleDamageWindows(sim *Simulation) {
++	if len(target.damageWindows) == 0 {
++		return
++	}
++	taken := target.PseudoStats.DamageTakenMultiplier
++	update := func() {
++		target.PseudoStats.DamageTakenMultiplier = taken
++		if target.awayInWindow {
++			target.PseudoStats.DamageTakenMultiplier = 0
++		}
++	}
++	for i, window := range target.damageWindows {
++		at := func(sec float64, action func(sim *Simulation)) {
++			pa := sim.GetConsumedPendingActionFromPool()
++			pa.NextActionAt = DurationFromSeconds(sec)
++			pa.Priority = ActionPriorityDOT
++			pa.OnAction = action
++			sim.AddPendingAction(pa)
++		}
++		if window.Multiplier <= 0 {
++			at(window.FromSec, func(sim *Simulation) {
++				if target.IsEnabled() {
++					target.awayInWindow = true
++					update()
++					target.Disable(sim, false)
++				}
++			})
++			at(window.ToSec, func(sim *Simulation) {
++				if target.awayInWindow {
++					target.awayInWindow = false
++					update()
++					target.Enable(sim)
++					target.raidTurnsBack(sim)
++				}
++			})
++			continue
++		}
++		if window.RaidSpeed > 0 {
++			label := raidSpeedLabel(i)
++			at(window.FromSec, func(sim *Simulation) {
++				for _, player := range sim.Raid.AllPlayerUnits {
++					player.GetAura(label).Activate(sim)
++				}
++			})
++		}
++		multiplier := window.Multiplier
++		at(window.FromSec, func(_ *Simulation) { taken *= multiplier; update() })
++		at(window.ToSec, func(_ *Simulation) { taken /= multiplier; update() })
++	}
++}
++
++// Points everyone who went for another target at the boss again.
++func (target *Target) raidTurnsBack(sim *Simulation) {
++	for _, unit := range sim.Raid.AllUnits {
++		if unit.CurrentTarget != nil && unit.CurrentTarget.Type == EnemyUnit && unit.CurrentTarget != &target.Unit {
++			unit.CurrentTarget = &target.Unit
++			wakeRotation(sim, unit)
++		}
++	}
++}
++
++// An iteration that ended with the boss out of reach: the next one starts with it back, first in line as before.
++func (target *Target) returnFromWindow() {
++	if !target.awayInWindow {
++		return
++	}
++	target.awayInWindow = false
++	target.enabled = true
++	encounter := &target.Env.Encounter
++	encounter.addActiveTarget(target)
++	last := len(encounter.ActiveTargets) - 1
++	encounter.ActiveTargets[0], encounter.ActiveTargets[last] = encounter.ActiveTargets[last], encounter.ActiveTargets[0]
++	encounter.ActiveTargetUnits[0], encounter.ActiveTargetUnits[last] = encounter.ActiveTargetUnits[last], encounter.ActiveTargetUnits[0]
++}
++
++func raidSpeedLabel(window int) string {
++	return fmt.Sprintf("Boss Phase Speed %d", window)
++}
++
++// The players' own aura for each phase that speeds them up. Pets get what they take from their owner.
++func (env *Environment) registerPhaseSpeeds(windows []*proto.DamageWindow) {
++	for i, window := range windows {
++		if window.RaidSpeed <= 0 || window.Multiplier <= 0 {
++			continue
++		}
++		for _, player := range env.Raid.AllPlayerUnits {
++			player.RegisterAura(Aura{
++				Label:    raidSpeedLabel(i),
++				Duration: DurationFromSeconds(window.ToSec - window.FromSec),
++			}).AttachMultiplyAttackSpeed(window.RaidSpeed).AttachMultiplyCastSpeed(window.RaidSpeed)
++		}
++	}
++}
+diff --git a/sim/core/environment.go b/sim/core/environment.go
+index 093c2e4..c213ffe 100644
+--- a/sim/core/environment.go
++++ b/sim/core/environment.go
+@@ -133,6 +133,7 @@ func (env *Environment) construct(raidProto *proto.Raid, encounterProto *proto.E
+ // The initialization phase.
+ func (env *Environment) initialize(raidProto *proto.Raid, encounterProto *proto.Encounter) *proto.RaidStats {
+ 	for _, target := range env.Encounter.AllTargets {
++		env.registerPhaseSpeeds(target.damageWindows)
+ 		if target.Index < int32(len(encounterProto.Targets)) {
+ 			target.initialize(encounterProto.Targets[target.Index])
+ 		} else {
+diff --git a/sim/core/target.go b/sim/core/target.go
+index 49026b0..907f811 100644
+--- a/sim/core/target.go
++++ b/sim/core/target.go
+@@ -178,6 +178,9 @@ type Target struct {
+ 	raidDebuffsLanding PendingAction // Puts the raid's debuffs on at the time ApplyRaidDebuffsAt gave.
+ 	raidDebuffs        []*Aura       // The target's auras with SourceExternalDebuff, gathered at their first hold or landing.
+ 	aurasReset         bool          // Whether the target's reset has run in this iteration.
++
++	damageWindows []*proto.DamageWindow // Parse Mirror: see damage_phases.go.
++	awayInWindow  bool
+ }
+ 
+ func NewTarget(options *proto.Target, targetIndex int32) *Target {
+@@ -207,6 +210,7 @@ func NewTarget(options *proto.Target, targetIndex int32) *Target {
+ 			enabled:               !options.DisabledAtStart,
+ 		},
+ 	}
++	target.damageWindows = options.DamageWindows
+ 	target.raidDebuffsLanding = PendingAction{Priority: ActionPriorityDOT, OnAction: target.landRaidDebuffs, consumed: true}
+ 	defaultRaidBossLevel := int32(CharacterLevel + 3)
+ 	target.GCD = target.NewTimer()
+@@ -246,6 +250,7 @@ func NewTarget(options *proto.Target, targetIndex int32) *Target {
+ }
+ 
+ func (target *Target) Reset(sim *Simulation) {
++	target.returnFromWindow()
+ 	target.Unit.reset(sim, nil)
+ 	target.aurasReset = true
+ 	target.CurrentTarget = target.defaultTarget
+@@ -259,6 +264,7 @@ func (target *Target) Reset(sim *Simulation) {
+ 	if target.AI != nil {
+ 		target.AI.Reset(sim)
+ 	}
++	target.scheduleDamageWindows(sim)
+ }
+ 
+ func (target *Target) Enable(sim *Simulation) {

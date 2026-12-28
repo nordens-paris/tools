@@ -87,7 +87,7 @@ test('hits taken are a part of the gap of their own, out of gear, kill time and 
   near(both.split[0].gear, 0);
   near(both.split[0].kill, both.k * -20);
   assert.ok(both.noise.parts.hits.se >= 0);
-  assert.deepEqual(shownParts(both.split), ['gear', 'kill', 'hits', 'play', 'luck']);
+  assert.deepEqual(shownParts(both.split), ['gear', 'buffs', 'kill', 'hits', 'play', 'luck']);
   // Your kill time is simmed without anyone's hits: yours aren't theirs.
   assert.ok(requests.some((r) => r.hits === 0 && r.sec === Math.round(you.fight.durationSec)));
 
@@ -99,7 +99,7 @@ test('hits taken are a part of the gap of their own, out of gear, kill time and 
 
   // Nobody was: no such part, and no sims for it.
   const none = await sims(undefined, undefined);
-  assert.deepEqual(shownParts(none.split), ['gear', 'kill', 'play', 'luck']);
+  assert.deepEqual(shownParts(none.split), ['gear', 'buffs', 'kill', 'play', 'luck']);
   assert.equal(none.noise.parts.hits.se, 0);
   const count = requests.length;
   await sims([{ atSec: 5, rage: 50 }], [{ atSec: 5, rage: 100 }]);

@@ -31,8 +31,17 @@ export interface GameProfile {
   bosses: Record<number, Partial<BossInfo> & { name: string }>;
 }
 
-// Neither the logs nor WoWSims' database give a creature's level, armor or type. Raid bosses are level 63 with the
-// sim's default 3731 armor. Add each raid boss here by encounter ID once
+/**
+ * The bosses with less armor than the others. Every hit in the log carries the target's armor at that moment; before the
+ * first debuff it was 3731 or 3022 on every raid boss (67 pulls, December 2026). In fights with several bosses Vaelorian
+ * and Lady Starsong have 3022 too, and the others there 3731.
+ */
+const CASTER_ARMOR = 3022;
+/** The same by NPC ID, for the bosses that aren't their encounter's first: Vaelorian, Lady Starsong. */
+const CASTER_NPCS = [250081, 250083];
+
+// Neither the logs nor WoWSims' database give a creature's level or type. Raid bosses are level 63, with the
+// sim's default 3731 armor unless their own entry says less. Add each raid boss here by encounter ID once
 // Warcraft Logs lists it (scripts/dev/raid-encounters.ts prints them), with its mob type: the sim's bonuses against
 // undead, demons and other types (Mark of the Champion, Seal of the Dawn) only count when the target's type is set.
 // Its creature family too, for the items that only work on some (40 of them, Prism of Duality and Rotcleaver among them):
@@ -54,7 +63,7 @@ const FOREVER: GameProfile = {
     // family where it changes with the boss's form (the Wild King) or no item shows one.
     3337: { name: 'Bandalar, Summit Guardian', mobType: 'MobTypeHumanoid' },
     3338: { name: 'Old Gloomlurker', mobType: 'MobTypeElemental', creatureFamily: 'CreatureFamilyPlant' },
-    3341: { name: 'Anara Chillwind', mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
+    3341: { name: 'Anara Chillwind', armor: CASTER_ARMOR, mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
     3342: { name: 'Elder Minderel', mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
     3343: { name: 'Tracker Stillwind', mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
     3344: { name: 'Ancient of Decay', mobType: 'MobTypeElemental', creatureFamily: 'CreatureFamilyPlant' },
@@ -62,19 +71,46 @@ const FOREVER: GameProfile = {
     3346: { name: 'Kathris the Haunted', mobType: 'MobTypeUndead' },
     // Mave, Starsong and Sendariel are Elves all fight; Baelin only in caster form.
     3347: { name: 'Council of Thorns', mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
-    3348: { name: 'Nythus the Dreambound', mobType: 'MobTypeDragonkin', creatureFamily: 'CreatureFamilyPlant' },
-    3349: { name: 'The Wild King', mobType: 'MobTypeHumanoid' },
-    3483: { name: 'Well of Sorrow', mobType: 'MobTypeElemental', creatureFamily: 'CreatureFamilyAquatic' },
+    3348: { name: 'Nythus the Dreambound', armor: CASTER_ARMOR, mobType: 'MobTypeDragonkin', creatureFamily: 'CreatureFamilyPlant' },
+    3349: { name: 'The Wild King', armor: CASTER_ARMOR, mobType: 'MobTypeHumanoid' },
+    3483: { name: 'Well of Sorrow', armor: CASTER_ARMOR, mobType: 'MobTypeElemental', creatureFamily: 'CreatureFamilyAquatic' },
     3484: { name: 'Amethrax', mobType: 'MobTypeGiant', creatureFamily: 'CreatureFamilyEarthElemental' },
     3485: { name: 'Ravus and Darlissa', mobType: 'MobTypeDemon', creatureFamily: 'CreatureFamilyWinged' },
     3486: { name: 'Elder Tangleclaw', mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyFurbolg' },
-    3487: { name: "Del'lynar Songwood", mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
+    3487: { name: "Del'lynar Songwood", armor: CASTER_ARMOR, mobType: 'MobTypeHumanoid', creatureFamily: 'CreatureFamilyElf' },
     3488: { name: 'Umbrinoth', mobType: 'MobTypeDemon', creatureFamily: 'CreatureFamilyWinged' },
     3489: { name: 'Khalith the Dreadspinner', mobType: 'MobTypeBeast' },
-    3490: { name: 'Sonya Darkhallow', mobType: 'MobTypeHumanoid' },
+    3490: { name: 'Sonya Darkhallow', armor: CASTER_ARMOR, mobType: 'MobTypeHumanoid' },
     3491: { name: 'Chillhowl', mobType: 'MobTypeBeast' },
   },
 };
+
+/** What changes the damage a boss takes, or how fast the raid is, in its log. */
+export interface BossPhases {
+  /** Its own buffs, by spell ID, and what they do to the damage it takes and to everyone's attack and cast speed. */
+  buffs: { id: number; name: string; multiplier: number; speed?: number }[];
+  /** A phase in which hits do 1 damage: it ends when the boss gets this buff, or the kill does. The buff table doesn't show it. */
+  awayUntil?: { name: string; buff: number };
+}
+
+/**
+ * By encounter ID. The multipliers are measured: the same ability's normal hits on the boss inside the buff against
+ * those outside it (December 2026; Unstable Dream 1.15 and Dreamless Waking 2.00 on 14 players, Unstable Possession 1.19
+ * on 7). The other bosses' own buffs changed nothing measurable. Unstable Dream also makes the whole raid 20% faster, which no
+ * buff in the log shows: swings, Auto Shots and every cast time are 1.20 times as fast in it, and as usual in Dreamless Waking.
+ */
+export const BOSS_PHASES: Record<number, BossPhases> = {
+  // Nythus: 30 s of Unstable Dream from about 0:55, then 10 s of Dreamless Waking.
+  3348: { buffs: [{ id: 1270643, name: 'Unstable Dream', multiplier: 1.15, speed: 1.2 }, { id: 1270648, name: 'Dreamless Waking', multiplier: 2 }] },
+  // Gharalis: immune while Kathris is out, then Unstable Possession to the end of the kill.
+  3345: { buffs: [{ id: 1287664, name: 'Unstable Possession', multiplier: 1.2 }], awayUntil: { name: 'Immune', buff: 1287664 } },
+};
+
+/**
+ * Debuffs with which a boss takes a player out of the fight, by encounter ID: they can't cast or shoot while it lasts, so their
+ * sims can't either (wowsims-patches/logged-fears.patch). Onyxia's Bellowing Roar, 2 to 3% of a top 10 kill.
+ */
+export const BOSS_FEARS: Record<number, number[]> = { 251084: [22686] };
 
 /**
  * The guild whose characters the front page finds by name and whose logs ship with a release
@@ -96,6 +132,9 @@ const ENCOUNTER_ZONES: { from: number; to: number; zoneId: number }[] = [
   { from: 3337, to: 3349, zoneId: 16597 }, // Hyjal Summit
   { from: 3483, to: 3491, zoneId: 16871 }, // The Barrow Deeps
 ];
+
+/** A boss's own armor in a fight with several. */
+export const npcArmor = (encounterId: number, npc: number | undefined) => (npc !== undefined && CASTER_NPCS.includes(npc) ? CASTER_ARMOR : bossInfo(encounterId).armor);
 
 /** Level, armor, creature type, family and zone of a boss, for the sim. */
 export const bossInfo = (encounterId: number): BossInfo => ({
