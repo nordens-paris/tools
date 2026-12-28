@@ -158,6 +158,7 @@ Every ± in the UI is a 95 % interval (1.96 standard errors). There are three ki
   they still pair; `pairedSe` adds the noise of your remaining iterations. At 500 and 250 iterations on six specs, the ± on
   Gear & buffs grew from 2.6–5.8 to 3.0–6.5 DPS, Kill time from 1.1–3.1 to 1.5–4.1 and Play from 2.6–5.9 to 3.0–6.9 (sim noise only,
   unscaled). The group's average sim moved by at most 2 DPS and your relative execution by at most 0.2 points.
+  The sims that split their gap into parts (their gear on your kill, your adds on theirs...) get half of that again, at least 125.
 - **Boss debuffs up for part of the kill** split a DPS sim's iterations over the sets of debuffs in the log (`debuffSplit.ts`). Sunder
   Armor is worth 13–16 % to Fury, Marksmanship and Subtlety, Faerie Fire or Curse of Recklessness 4–5 %, Curse of the Elements 5–9 % to
   casters. Against separate sims of every set, over 58 players' kills: median 0.1 % and at most 1.1 % off; counting 40 % as all of
@@ -178,18 +179,25 @@ Every ± in the UI is a 95 % interval (1.96 standard errors). There are three ki
   97–104 % of it, where a plain share of the kill gives 60–81 % for Fury and 84–100 % for Fire. One player's own pace can be far
   from the group's, so an early death leaves Execution uncertain: 73–138 % at 30 % of the kill, 82–119 % at 75 %.
 - **Hits taken** (warriors) is the difference between a player's sim with and without the rage and Enrages the log's hits gave
-  them (`analysis/hits.ts`, `wowsims-patches/logged-hits.patch`), less the same for you. Gear & buffs and Kill time compare sims
+  them (`analysis/hits.ts`, `wowsims-patches/logged-hits.patch`), less the same for you. The gear, raid buffs, kill length and adds parts compare sims
   without them; Execution and Play use the full sim. Rage follows WoWSims' own rules: a melee swing counts its damage before
   armor, everything else twice what it did, both times 0.6 × 2.5 / 243.6. The rage bars in the logs agree: Thorns hits on
   Bandalar gave 1.25 times the plain 2.5 / 243.6 where the rule says 1.2 (median of 114), and Berserker Rage doesn't change it. A simmed
   boss that swings at the player was the wrong way: Enrage was up 80–86 % of the kill against 0–51 % in the logs, and Retaliation hit back.
   On one Bandalar kill it took the group's scale from 116 % to 105 % (500 iterations), and Hits taken was 66 ± 7 of the group's DPS lead.
-- **The tiles** (Gear & buffs, Kill time, Hits taken, Time dead, Play, Luck) are averages over the group. The group is
+- **One step at a time from your sim to theirs** (`gapParts`): your setup on your kill → theirs in your raid, played with your cooldown
+  times and weaves (Gear & consumes: `simDpsYourCooldowns`) → with their own (Cooldowns & weaves: `simDpsYourBuffs`) → in their own raid (Raid buffs: `simDpsOnYourTime`) → on their kill's length with your adds, moved to the same points
+  of the kill (Kill length: `simDpsYourAdds`) → with the adds they hit (Adds: their own sim). Two parts that boost each other,
+  like better gear under more raid buffs, share that by the order: it goes to the later step. The first two were one part, "Gear & buffs", and the last two "Kill time", until
+  v0.9.30; the measurements above are from then.
+  Cooldowns & weaves was in the gear part too: the sims use the big cooldowns when the log did and weave in Overpower, Rend and Hamstring only for a
+  warrior who did. On two Fury kills, taking both out of the top four's setups cost 93–116 (Nythus) and 52–88 DPS (Gharalis), more than their
+  gear did on Nythus (51–71); for the other six specs tried it was 12 DPS or less, but for one Retribution Paladin with another seal (−65).
+- **The tiles** (Gear & consumes, Cooldowns & weaves, Raid buffs, Kill length, Adds, Hits taken, Time dead, Play, Luck) are averages over the group. The group is
   the comparison, not a sample: the question is how you did against exactly those players,
   not what another top 10 would say. So the tiles' ± only comes from what's measured with noise.
   The server computes the sim's noise in the group's average paired iteration by iteration
-  (`groupGapSe`): for each iteration the group's average difference to you (gear: their setup at
-  your kill time − yours; kill: their kill time − yours; hits: what theirs add − what yours add; play: their own sim − yours), and the standard error of
+  (`groupGapSe`): for each iteration the group's average difference to you (each step above; hits: what theirs add − what yours add; play: their own sim − yours), and the standard error of
   that. It's put on your row (`noise.group`) and multiplied by k in the browser. Play and Luck also get
   the noise in the luck numbers (`estimateSeDps`, the group's average and yours added in quadrature). Saved
   results without `noise.group` get an upper bound: the average of the players' standard errors.
@@ -291,6 +299,11 @@ those numbers; counting it in, the boss's armor matches with Improved Expose Arm
 (2,190) within ~30. Players with armor penetration (Warp-Spring Coil, 1,000 for 15 s) see lower
 armor, and WoWSims sims that itself.
 
+In WoW Forever every damage event carries the target's `armor` at that moment. Before the first debuff it was 3731 or 3022 on every raid boss
+(67 pulls, December 2026). 3022: Nythus, The Wild King, Anara Chillwind, Well of Sorrow, Del'lynar Songwood and Sonya Darkhallow, and two that are
+fought with others, Lady Starsong (Council of Thorns) and Vaelorian (Time-Lost Battalion). Until v0.9.30 the sims had 3731 for all of them. With five Sunders and Faerie Fire on, that
+left 976 instead of 267, 11 % too little physical damage. Adds are simmed with 3566, as the Treants and Nythus' Bramble have (Onyxia's whelps 3402, Kathris' imps 3677).
+
 What didn't fit was the timing: WoWSims puts the raid's Expose Armor on after 10 s, while
 raids sunder from the pull until it comes. When the log has Expose Armor and there was also sundering,
 the sim gets both: Sunder builds over the first 6 s, and Expose Armor, the strongest, takes over at
@@ -306,19 +319,31 @@ more, rogues the same.
 
 ## Patches in WoWSims (`wowsims-patches/`)
 
-Four are built into the Forever sim by `scripts/build-wowsims.mjs`:
+Eight are built into the Forever sim by `scripts/build-wowsims.mjs`:
 
 - **`request-error-text.patch`:** `raidSimJson` returns the protobuf error instead of `null`.
 - **`logged-hits.patch`:** a player field, `logged_hits`, with rage at given times and a warrior's Enrage for as long as it was up in
   the log (10 % physical damage at five points, 25 % when a crit started it). Nothing has to attack the player. An Enrage the sim starts itself,
   from a sapper charge, still works. A sim without the field gives exactly what it gave before the patch.
+- **`logged-fears.patch`:** a player field, `logged_fears`, with when a boss had the player feared in the log. They can't cast, swing or shoot for that long, by
+  WoWSims' own fear code, so Death Wish, Recklessness and Berserker Rage still make a warrior immune. Used on Onyxia (`BOSS_FEARS` in `server/game.ts`).
 - **`logged-sunders.patch`:** a debuff field, `logged_sunders`, with when other warriors' Sunder Armor landed in the log. With `sunder_armor` set, each is
   a stack at its time and runs out after 30 s, in place of the raid's usual five that never do. The simmed warrior stacks and refreshes the same debuff.
   A sim without the field gives exactly what it gave before the patch.
 - **`timed-adds.patch`:** a target AI, preset 99990 "Timed Add", that spawns and dies at the times in its target
   inputs (spawn, death, kill share), so a sim can fight the adds a log had, each in its own window. Upstream's
   "Dynamic Adds" AI only repeats one wave on a timer. It uses the sim's own target enabling, so the APLs' target
-  count, the AoE cap and retargeting work as for any add (see [forever.md](forever.md#adds)).
+  count, the AoE cap and retargeting work as for any add (see [forever.md](forever.md#adds)). A raid field, `target_debuffs`, gives a target debuffs of
+  its own in place of the raid's, for a second boss (see [forever.md](forever.md#boss-phases)).
+- **`consecration-bonus.patch`:** Consecration's bonus damage on up to 16 enemies instead of the tooltip's first 4. On ten top Retribution kills of the
+  Council of Thorns a fresh Consecration's bonus was on nearly all of up to 16 enemies, and on a median of 17 when there were 17 to 35, at any distance from the paladin.
+  Why isn't known, so 16 is a measured number. The top 10's own damage from it went from 2.2 times the sim's to about 1.1 times. With six enemies or
+  fewer (Nythus) little changes.
+- **`damage-windows.patch`:** a target field, `damage_windows`, with when the boss takes more damage and how much, and how much faster the players are meanwhile (`raid_speed`). At 0 it can't be hit: it
+  leaves the fight as a dead add does, its debuffs stay on without doing damage, and the raid turns back to it afterwards.
+  See [forever.md](forever.md#boss-phases).
+- **`totals-json.patch`:** `raidSimTotalsJson` for the browser: `raidSimJson` with only what the page uses, every action added up over its
+  targets. The DPS is the same. The fixed cost per sim went from 344 to 53 ms with twenty targets, from 32 to 20 ms with two.
 
 These four were built in on tbc-new `91f869a2c` (26 October 2026). Forever rewrote that code from the game files, so
 they're gone (see [forever.md](forever.md#the-sim)):
@@ -439,8 +464,12 @@ they're gone (see [forever.md](forever.md#the-sim)):
 ## Raid buffs and totems
 
 See [architecture.md](architecture.md#raid-buffs-and-totems). In short: WoW Forever's buffs and totems reach the
-whole raid, so each player's own buff table is used as it is, and any other shaman in the raid is assumed to keep
-the usual totems up.
+whole raid, so each player's own buff table is used as it is. Windfury Totem's times come from its extra attacks, Strength
+of Earth's and Grace of Air's from the stats on everyone's casts, and Mana Spring's from its ticks. A Mana Spring up for 30 % of the kill
+or more counts as up all of it.
+
+Windfury from its hits is an inference: a proc comes on 9 to 20 % of the attacks, so the edges of a gap are a few seconds off,
+and a gap shorter than about 10 s isn't seen. By chance alone a player would look out of range in under 1 of 250 stretches.
 
 ## Known limits
 
@@ -450,10 +479,27 @@ the usual totems up.
   a warlock's base mana). On Hyjal's top kills after the hotfix of 16 December 2026 an Infernal did a median of about
   110 DPS, its landing not counted, on Bandalar (17 of 74 warlocks brought one) and 97–117 on the other bosses with more than one.
   Nobody used one on five of the 13 bosses: with a 1-hour cooldown it's one or two bosses a night.
-- Adds are simmed from the player's own hits (forever.md, Adds); a boss that can't be hit for a while isn't, and
+- Adds are simmed from the player's own hits (forever.md, Adds); a boss that can't be hit for a while is only simmed on Gharalis (forever.md, Boss phases), and
   rotations without AoE in WoWSims (rogues, Feral, Retribution) stay on the boss; Fire and Arcane have none either, but their sims get the AoE spells the player cast (v0.9.23 and v0.9.25). Shadow only puts Shadow Word: Pain on the adds.
 - Real warriors spam Execute under 20 %; WoWSims' APL keeps Bloodthirst/Whirlwind above it.
-- Self-buffs (armor, Shadowform) and totems before the pull are assumed, not measured.
+- Self-buffs (armor, Shadowform) before the pull are assumed, not measured.
+- On Onyxia the sims never stop, and the players do. The top 10 Balance druids are idle for 15 % of the kill and Beast Mastery hunters for 13 %, against
+  2 to 4 % on other bosses: at the pull, when she takes off, around her landing and after it. They do 84 % and 90 % of their sims. The fear is in the sims (`feared`); the rest
+  isn't, as some of the top 10 hardly have it, so it is play. With every idle second taken out of the sims as a test it was 91 % and 94 %. Of what is left, a part is reach:
+  the sim's Hurricane and Volley hit every whelp and Onyxia with each tick, where the logs' reach about nine in ten whelps, and her in a third of the ticks.
+- On Nythus the top 10 Retribution paladins do 108–109 % of their sims. Most of it is luck the sims don't take out: they had more Seal of Command and Windfury
+  hits per swing than their own sims, worth 6–7 % of their DPS. Without it they are at 101–102 % (a test, not in the tool: on the Council it moved the fit by 2 points and
+  the players no closer together). The seal rules hold: on 637 plain swings Seal of Command came at 6.7 a minute, against the sim's 7.
+- A second boss has one armor and one set of debuffs for all the time it's up, the average of the kill: a Sunder Armor that came halfway is half there all along.
+- On the Council of Thorns Frost mages do 85 % of their sims, Affliction warlocks 83 % and Fire mages 84 %. Until v0.9.30 the sims had too few Treants there, which hid that
+  they don't use their area spells as often as the sim does: 11 Cones of Cold a kill against 18, and 30 % fewer Hellfire ticks. Everyone's sim there is just as strict, so
+  the comparison with the top 10 holds.
+- Dragonbreath Chili did 450–770 damage a hit for paladins and Enhancement shamans on every kill looked at up to 20 December 2026, and 64–75 from the 23rd on: it most likely
+  took spell power until a hotfix. The sim does today's 65. What a hit did beyond that is left out of the DPS the sims are compared with (`server/analysis/chili.ts`, read
+  from the hits, not the date), and the Overview says so.
+- Enhancement's sim keeps Flame Shock on the adds (34 casts a kill on the Council of Thorns), which the top 10 hardly do (12).
+- The hunters' rotations at range lay no Explosive Trap, though most top hunters do on packs of adds (about 55 DPS on Onyxia, 140 on the Council of Thorns).
+  Tried with a trap whenever four targets were up: it matched the trap's own damage, but the hunters' totals fit worse (at the time, Council 93 % instead of 100 % and Onyxia 87 % instead of 90 %).
 - Some consumables (unknown Well Fed buffs, rare oils) aren't wired to the sim; they're shown
   but not simmed.
 - Rankings only go 2,000 parses deep, so "a step ahead" can't find groups further down.

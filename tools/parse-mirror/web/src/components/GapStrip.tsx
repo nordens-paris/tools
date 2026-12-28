@@ -6,14 +6,17 @@ import { fmt, fmtSigned } from '../format.ts';
 import { useGroup } from '../group.ts';
 import { Hint } from './Hint.tsx';
 
-const LABEL: Record<GapPart, string> = { gear: 'Gear & buffs', kill: 'Kill time', hits: 'Hits taken', dead: 'Time dead', play: 'Play', luck: 'Luck' };
+const LABEL: Record<GapPart, string> = { gear: 'Gear & consumes', cooldowns: 'Cooldowns & weaves', buffs: 'Raid buffs', kill: 'Kill length', adds: 'Adds', hits: 'Hits taken', dead: 'Time dead', play: 'Play', luck: 'Luck' };
 /** The same parts in a sentence. */
-const IN_TEXT: Record<GapPart, string> = { gear: 'gear and buffs', kill: 'kill time', hits: 'rage from hits taken', dead: 'time dead', play: 'play', luck: 'luck' };
+const IN_TEXT: Record<GapPart, string> = { gear: 'gear and consumes', cooldowns: 'cooldown times and weaves', buffs: 'raid buffs', kill: 'kill length', adds: 'the adds they hit', hits: 'rage from hits taken', dead: 'time dead', play: 'play', luck: 'luck' };
 
 /** What a part means when they did more because of it, and when you did. */
 export const GAP_MEANING: Record<GapPart, [string, string]> = {
-  gear: ['their gear and buffs sim higher', 'your gear and buffs sim higher'],
-  kill: ['their kills gave more DPS in the sim', 'your kill gave more DPS in the sim'],
+  gear: ['their gear, talents and consumes sim higher', 'your gear, talents and consumes sim higher'],
+  cooldowns: ['their cooldown times and weaves sim higher', 'your cooldown times and weaves sim higher'],
+  buffs: ['their raids gave them more', 'your raid gave you more'],
+  kill: ['their kills’ length gives more DPS', 'your kill’s length gives more DPS'],
+  adds: ['they hit more adds, or for longer', 'you hit more adds, or for longer'],
   hits: ['they got more rage from hits taken', 'you got more rage from hits taken'],
   dead: ['you were dead for more of it', 'they were dead for more of it'],
   play: ['they got more out of their setup', 'you got more out of your setup'],
@@ -61,7 +64,7 @@ export function GapStrip({ analysis, sim, loading, onOpen }: { analysis: Analysi
   if (!data) {
     return (
       <section className="panel gap-strip">
-        {head('Where the DPS gap comes from', 'Gear, kill time, play or luck: this fills in when the sims finish.')}
+        {head('Where the DPS gap comes from', 'Gear, raid buffs, kill length, adds, play or luck: this fills in when the sims finish.')}
         <div className="gap-strip-rows">
           <div className="gap-strip-row gap-strip-head" />
           {shownParts([]).map((key) => (
@@ -84,19 +87,26 @@ export function GapStrip({ analysis, sim, loading, onOpen }: { analysis: Analysi
   }
 
   const { you, parts, total } = data;
-  // Damage the sims can't do (a warlock's Infernal) isn't in this bar, but it is in the DPS tile above it.
-  const leftOut = (p: AnalysisResult['you']) => p.dps - p.simComparableDps;
-  const yourLeftOut = leftOut(analysis.you);
-  const theirLeftOut = analysis.top.reduce((s, p) => s + leftOut(p), 0) / analysis.top.length;
+  // Damage the sims can't do (a warlock's Infernal, the Chili of before its hotfix) isn't in this bar, but it is in the DPS tile above it.
+  const chili = (p: AnalysisResult['you']) => p.oldChiliDps ?? 0;
+  const infernal = (p: AnalysisResult['you']) => p.dps - p.simComparableDps - chili(p);
+  const theirs = (of: typeof chili) => analysis.top.reduce((s, p) => s + of(p), 0) / analysis.top.length;
   const end = you + total;
   const biggest = parts.reduce((a, b) => (b.v > a.v ? b : a));
   const play = parts.find((p) => p.key === 'play')!;
+  // Adds you hit less than they did: yours to change too, unless your raid gave them to someone else.
+  const adds = parts.find((p) => p.key === 'adds');
+  const addsBehind = adds?.real && adds.v >= 0.02 * you ? adds.v : 0;
+  // So is when you use your cooldowns.
+  const cooldowns = parts.find((p) => p.key === 'cooldowns');
+  const cooldownsText = cooldowns?.real && cooldowns.v >= 0.02 * you && biggest.key !== 'cooldowns' ? ` ${fmt(cooldowns.v)} is when they used their cooldowns and what they weave in, which is yours to change too.` : '';
   const lead =
     Math.abs(total) < 0.5
       ? 'You did the same DPS.'
       : total <= 0
         ? `You're ${fmt(-total)} DPS ahead.`
         : `${biggest.v >= total / 2 ? 'Most' : 'The biggest part'} of the ${fmt(total)} DPS between you is ${IN_TEXT[biggest.key]}.`;
+  const addsText = addsBehind ? ` ${fmt(addsBehind)} comes from adds they hit and you didn’t, or hit less: change that too, if your raid’s plan has you on them.` : '';
   const playText = !play.real
     ? ' You got about as much out of your setup as they did.'
     : play.v < 0
@@ -120,7 +130,7 @@ export function GapStrip({ analysis, sim, loading, onOpen }: { analysis: Analysi
           You did {fmt(you)}, {G.noun} averaged {fmt(end)}
           {analysis.top.length > 1 && <Hint text="An average here, so the parts add up to the difference exactly. The tiles above show the group's median, the player in the middle, so the two can be a little apart." />}
         </>,
-        lead + playText,
+        lead + playText + cooldownsText + addsText,
       )}
       <div className="gap-strip-rows">
         <div className="gap-strip-row gap-strip-head" aria-hidden="true">
@@ -155,9 +165,14 @@ export function GapStrip({ analysis, sim, loading, onOpen }: { analysis: Analysi
           </span>
         </div>
       </div>
-      {Math.max(yourLeftOut, theirLeftOut) >= 5 && (
+      {Math.max(chili(analysis.you), theirs(chili)) >= 5 && (
         <p className="small muted">
-          Infernals are left out here, because the sim can't summon one: they did {fmt(theirLeftOut)} DPS on average for {G.noun}, {fmt(yourLeftOut)} for you.
+          Most of Dragonbreath Chili’s damage is left out here: on kills up to 20 December 2026 it did up to ten times as much a hit for this spec, and since the 23rd it doesn’t. That was {fmt(theirs(chili))} DPS on average for {G.noun}, {fmt(chili(analysis.you))} for you.
+        </p>
+      )}
+      {Math.max(infernal(analysis.you), theirs(infernal)) >= 5 && (
+        <p className="small muted">
+          Infernals are left out here, because the sim can't summon one: they did {fmt(theirs(infernal))} DPS on average for {G.noun}, {fmt(infernal(analysis.you))} for you.
         </p>
       )}
     </section>

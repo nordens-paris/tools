@@ -16,6 +16,8 @@ export interface SimDps {
    * sims share their seed, so iteration i of each starts from the same random numbers (noise.ts).
    */
   values?: number[];
+  /** Which random numbers those iterations started from: runs of [first, how many], in the order of `values`. */
+  seeds?: [number, number][];
   /** Raw WoWSims player metrics (actions, auras...), for diagnostics. */
   player: SimPlayerMetrics;
 }

@@ -17,6 +17,17 @@ test('the four parts add up to the real difference', () => {
   }
 });
 
+test('gear is split from raid buffs, and kill length from adds, when the sims in between are there', () => {
+  const you = player(undefined, 1000, 1000, 0);
+  // 1500 in their own sim: +70 gear, +30 when they used their cooldowns, +50 their raid, +20 their kill's length, +330 the adds they hit.
+  const them = { ...player(1, 1500, 1500, 0, 1150), simDpsYourCooldowns: 1070, simDpsYourBuffs: 1100, simDpsYourAdds: 1170 };
+  const { gear, cooldowns, buffs, kill, adds, play } = gapParts(them, you, 1);
+  assert.deepEqual([gear, cooldowns, buffs, kill, adds, play], [70, 30, 50, 20, 330, 0]);
+  // Without them (no adds on either kill), each step stays with the one before.
+  const bare = gapParts(player(1, 1500, 1500, 0, 1150), you, 1);
+  assert.deepEqual([bare.gear, bare.cooldowns, bare.buffs, bare.kill, bare.adds], [150, 0, 0, 350, 0]);
+});
+
 test('luck is normal within the player’s own chance range, not a fixed share', () => {
   const luck = (luckDps: number, critSeDps?: number, avoidSeDps?: number) => luckVerdict({ luckDps, luckPct: luckDps / 10, critSeDps, avoidSeDps });
   // 1000 DPS: ±59 by chance alone (1.96 × 30), so 5% is normal and 6% isn't.
@@ -41,9 +52,9 @@ test('time dead is a part of its own, not play', () => {
   const rows = [you, player(1, 1800, 1800, 0, 1700), player(2, 1700, 1700, 0), dead(player(3, 1500, 1600, 0), 100)];
   assert.equal(simScale(rows), 1);
   const [first, , third] = rows.filter((r) => r.rank).map((e) => gapParts(e, you, 1));
-  assert.deepEqual(first, { gear: 200, kill: 100, hits: 0, dead: 600, play: 0, luck: 0 });
+  assert.deepEqual(first, { gear: 200, cooldowns: 0, buffs: 0, kill: 100, adds: 0, hits: 0, dead: 600, play: 0, luck: 0 });
   // They died too: only the difference is time dead, and the parts still add up.
-  assert.deepEqual(third, { gear: 100, kill: 0, hits: 0, dead: 500, play: 0, luck: 0 });
+  assert.deepEqual(third, { gear: 100, cooldowns: 0, buffs: 0, kill: 0, adds: 0, hits: 0, dead: 500, play: 0, luck: 0 });
   assert.equal(Object.values(third).reduce((s, v) => s + v, 0), 1500 - 900);
   assert.equal(gapNoise([player(undefined, 1, 1, 0), ...rows.slice(1, 3)], player(undefined, 1, 1, 0)).parts.dead.se, 0);
   // Play by ability: casts per minute of the 72 s alive, on both sides.

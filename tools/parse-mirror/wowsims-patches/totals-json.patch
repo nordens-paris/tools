@@ -1,0 +1,86 @@
+diff --git b/sim/wasm/totals.go b/sim/wasm/totals.go
+new file mode 100644
+index 0000000..20665bb
+--- /dev/null
++++ b/sim/wasm/totals.go
+@@ -0,0 +1,80 @@
++//go:build wasm
++
++package main
++
++import (
++	"syscall/js"
++
++	"github.com/wowsims/forever/sim/core"
++	proto "github.com/wowsims/forever/sim/core/proto"
++	protojson "google.golang.org/protobuf/encoding/protojson"
++	"google.golang.org/protobuf/reflect/protoreflect"
++)
++
++// Parse Mirror: raidSimJson with only what the page keeps of a result: the player's DPS, threat and damage taken, and
++// their and their pets' actions with the targets added up. A row per ability and target is over 2 MB of JSON in a fight
++// with twenty adds, which took longer to write than 30 iterations.
++func init() {
++	js.Global().Set("raidSimTotalsJson", js.FuncOf(raidSimTotalsJson))
++}
++
++func raidSimTotalsJson(_ js.Value, args []js.Value) any {
++	rsr := &proto.RaidSimRequest{}
++	if err := protojson.Unmarshal(getArgsJson(args[0]), rsr); err != nil {
++		failed, _ := protojson.Marshal(&proto.RaidSimResult{Error: &proto.ErrorOutcome{Message: "could not read the request: " + err.Error()}})
++		return js.ValueOf(string(failed))
++	}
++	result := core.RunRaidSim(rsr)
++	kept := &proto.RaidSimResult{Error: result.Error}
++	if result.Error == nil {
++		kept.RaidMetrics = &proto.RaidMetrics{Parties: []*proto.PartyMetrics{{Players: []*proto.UnitMetrics{unitTotals(result.RaidMetrics.Parties[0].Players[0])}}}}
++	}
++	output, err := protojson.Marshal(kept)
++	if err != nil {
++		return nil
++	}
++	return js.ValueOf(string(output))
++}
++
++func unitTotals(unit *proto.UnitMetrics) *proto.UnitMetrics {
++	spread := func(d *proto.DistributionMetrics) *proto.DistributionMetrics {
++		if d == nil {
++			return nil
++		}
++		return &proto.DistributionMetrics{Avg: d.Avg, Stdev: d.Stdev, AllValues: d.AllValues}
++	}
++	kept := &proto.UnitMetrics{Name: unit.Name, Dps: spread(unit.Dps), Threat: spread(unit.Threat), Dtps: spread(unit.Dtps)}
++	for _, aura := range unit.Auras {
++		kept.Auras = append(kept.Auras, &proto.AuraMetrics{Id: aura.Id, UptimeSecondsAvg: aura.UptimeSecondsAvg, ProcsAvg: aura.ProcsAvg})
++	}
++	for _, action := range unit.Actions {
++		totals := &proto.ActionMetrics{Id: action.Id}
++		if len(action.Targets) > 0 {
++			totals.Targets = []*proto.TargetedActionMetrics{targetTotals(action.Targets)}
++		}
++		kept.Actions = append(kept.Actions, totals)
++	}
++	for _, pet := range unit.Pets {
++		kept.Pets = append(kept.Pets, unitTotals(pet))
++	}
++	return kept
++}
++
++// Every count and every damage field, added up over the targets.
++func targetTotals(targets []*proto.TargetedActionMetrics) *proto.TargetedActionMetrics {
++	sum := &proto.TargetedActionMetrics{}
++	into := sum.ProtoReflect()
++	for _, target := range targets {
++		target.ProtoReflect().Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
++			switch {
++			case field.IsList() || field.IsMap() || field.Name() == "unit_index":
++			case field.Kind() == protoreflect.DoubleKind:
++				into.Set(field, protoreflect.ValueOfFloat64(into.Get(field).Float()+value.Float()))
++			case field.Kind() == protoreflect.Int32Kind:
++				into.Set(field, protoreflect.ValueOfInt32(int32(into.Get(field).Int()+value.Int())))
++			}
++			return true
++		})
++	}
++	return sum
++}

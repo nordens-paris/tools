@@ -2,12 +2,14 @@ import type { AnalysisResult, PlayerFight } from '../../../shared/types.ts';
 import { abilityIcon, fmt, fmtTime } from '../format.ts';
 import { tickEvery, useWidth } from '../useWidth.ts';
 import { Hint } from './Hint.tsx';
+import { windowText } from './FightNote.tsx';
 
 const BLOODLUST = ['Bloodlust', 'Heroism'];
 // How long each cooldown lasts when the log has no buff for it.
 const DEFAULT_SEC: Record<string, number> = { 'Death Wish': 30, Recklessness: 15, 'Blood Fury': 15, Berserking: 10, Bloodlust: 40, Heroism: 40, Inferno: 300 };
 const LANE_PX = 26;
 const ICON_PX = 20;
+const WINDFURY_PX = 5;
 
 /** How long a cooldown's buff lasted on average, from the player's buff uptime. */
 function durationOf(p: PlayerFight, name: string) {
@@ -70,6 +72,12 @@ export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
   const medianLust = topLust.length ? [...topLust].sort((a, b) => a - b)[Math.floor(topLust.length / 2)] : undefined;
   const anyLust = players.some((p) => bloodlustAt(p) !== undefined);
 
+  const windows = players.flatMap((p) => p.bossWindows ?? []);
+  const more = windows.some((w) => w.multiplier > 1);
+  const away = windows.some((w) => w.multiplier === 0);
+  const melee = !analysis.spec.caster && !['Hunter', 'Shaman'].includes(analysis.spec.className);
+  const windfury = melee && players.some((p) => windfuryBands(p).length > 0);
+
   // Lanes depend on how many pixels a second gets, so measure the track.
   const [axisRef, trackPx] = useWidth(800);
   const pxPerSec = trackPx / maxDur;
@@ -83,6 +91,8 @@ export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
           <h2>Cooldown timing</h2>
           <p className="sub">
             Each bar is a cooldown while it was active, on that player's kill timeline (grey = kill length). Cooldowns popped together share a bar, one icon each.{medianLust !== undefined && ' The red band is Bloodlust.'} Hover a bar for exact times.
+            {more && ' Green: the boss took more damage, so cooldowns are worth more there.'}{away && ' Hatched: the boss couldn’t be damaged.'}
+            {windfury && ' The line under a row is Windfury Totem: gaps are when it was down or out of range.'}
             {medianLust !== undefined && ` Top players got Bloodlust at ${fmtTime(medianLust)} (median).`}
           </p>
         </div>
@@ -92,6 +102,24 @@ export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
           <span>
             <i className="sw lust" />
             Bloodlust
+          </span>
+        )}
+        {more && (
+          <span>
+            <i className="sw window" />
+            Boss takes more damage
+          </span>
+        )}
+        {away && (
+          <span>
+            <i className="sw away" />
+            Boss can’t be damaged
+          </span>
+        )}
+        {windfury && (
+          <span>
+            <i className="sw windfury" />
+            Windfury Totem
           </span>
         )}
         {names.map((n, i) => (
@@ -119,14 +147,17 @@ export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
           )}
         </div>
         {players.map((p) => (
-          <CooldownRow key={`${p.report}-${p.source}`} player={p} isYou={p === analysis.you} maxDur={maxDur} showLust={anyLust} {...layout(p, names, icons, pxPerSec, trackPx)} />
+          <CooldownRow key={`${p.report}-${p.source}`} player={p} isYou={p === analysis.you} maxDur={maxDur} showLust={anyLust} showWindfury={windfury} {...layout(p, names, icons, pxPerSec, trackPx)} />
         ))}
       </div>
     </section>
   );
 }
 
-function CooldownRow({ player, isYou, maxDur, showLust, bars, lanes }: { player: PlayerFight; isYou: boolean; maxDur: number; showLust: boolean; bars: Bar[]; lanes: number }) {
+/** When a player had Windfury Totem, from its extra attacks (server/analysis/totems.ts). */
+const windfuryBands = (p: PlayerFight) => p.buffs.find((b) => b.name === 'Windfury Totem')?.bands ?? [];
+
+function CooldownRow({ player, isYou, maxDur, showLust, showWindfury, bars, lanes }: { player: PlayerFight; isYou: boolean; maxDur: number; showLust: boolean; showWindfury: boolean; bars: Bar[]; lanes: number }) {
   const lust = bloodlustAt(player);
   const lustDur = durationOf(player, player.buffs.find((b) => BLOODLUST.includes(b.name))?.name ?? 'Bloodlust');
   const pct = (t: number) => `${(t / maxDur) * 100}%`;
@@ -136,8 +167,12 @@ function CooldownRow({ player, isYou, maxDur, showLust, bars, lanes }: { player:
         {player.rank ? <span className="rank">#{player.rank}</span> : <span className="you-tag">You</span>}
         {player.name}
       </div>
-      <div className="cd-track" style={{ height: lanes * LANE_PX }}>
+      <div className="cd-track" style={{ height: lanes * LANE_PX + (showWindfury ? WINDFURY_PX : 0) }}>
         <div className="cd-fight" style={{ width: pct(player.durationSec) }} />
+        {(player.bossWindows ?? []).map((w, i) => (
+          <div key={`w${i}`} className={w.multiplier ? 'cd-window' : 'cd-away'} style={{ left: pct(w.from), width: pct(w.to - w.from), ...(w.multiplier ? { opacity: Math.min(1, 0.45 + (w.multiplier - 1) * 0.55) } : {}) }} title={windowText(w)} />
+        ))}
+        {showWindfury && windfuryBands(player).map(([from, to], i) => <div key={`f${i}`} className="cd-windfury" style={{ left: pct(from), width: pct(to - from) }} title={`Windfury Totem ${fmtTime(from)}–${fmtTime(to)}`} />)}
         {lust !== undefined && (
           <div className="cd-lust" style={{ left: pct(lust), width: pct(Math.min(lustDur, player.durationSec - lust)) }} title={`Bloodlust at ${fmtTime(lust)}`} />
         )}

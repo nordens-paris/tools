@@ -133,9 +133,11 @@ need to change.
    Private or broken reports are skipped and replaced by the next.
 2. **`collect.ts`** fetches one player's fight: gear and stats (combatant info), buffs, debuffs on
    the boss, casts, damage (on every target, adds included, as Warcraft Logs ranks it; `adds.ts` turns the adds the
-   player hit into timed targets for the sim and sums their damage on adds by ability), consumables,
+   player hit, told apart by `enemies.ts`, into timed targets for the sim and sums their damage on adds by ability), consumables,
    cooldowns, active time and gaps between casts (channels like Mind Flay count), hit chance,
-   expertise (melee), Power Infusion, Improved Shadow Bolt share of own hits, and the raid's totems.
+   expertise (melee), Power Infusion, Improved Shadow Bolt share of own hits, the raid's totems (`totems.ts`) and the boss's
+   damage windows (`phases.ts`: when it takes more damage, or none). With several bosses, `severalBosses.ts` says which one the player was on
+   and which had the raid's debuffs, from one more request.
    The player's own debuffs, a warrior's Death Wish and damage taken come with the request for the casts
    (`fightEventsFilter`). On a fight with adds the debuffs are asked for on the bosses' NPC ids only (`debuffsOn`), and `bossDebuffs.ts`
    counts them over the time the player was hitting the boss. `auraEvents.ts` reads uptimes from events exactly as Warcraft Logs' tables do, and the damage
@@ -219,15 +221,32 @@ need to change.
 
 ### Raid buffs and totems
 
-In WoW Forever buffs and totems reach the whole raid, not a party; only a shadow priest's Dark Inspiration and
-Tremor Totem stay in the party, and neither matters to the sims. Each player's own buff table says which buffs
+In WoW Forever buffs and totems reach the whole raid, not a party; only a shadow priest's Dark Inspiration, Mana Spring's
+ticks and Tremor Totem stay in the party. Each player's own buff table says which buffs
 they had (auras still have a range, so a player out of range misses them), and that goes to the sim as it is.
 
-Totem buffs aren't logged (Windfury Totem is only seen as the damage row 10610). Casts before the pull are rarely
-logged either, so any shaman in the raid (not the player) is assumed to keep the usual totems up all fight:
-Strength of Earth and Grace of Air for physical DPS, Mana Spring for those who use mana (`raidTotems` in
-`collect.ts`), plus any of those the log shows a shaman casting. Windfury is found from its hits; it shares the air
-slot with Grace of Air, so with Windfury's hits and a single shaman, Grace of Air isn't assumed. Elemental and
+Totem buffs aren't logged, and neither are casts before the pull. `analysis/totems.ts` works out when they were up:
+
+- **Windfury Totem** from its extra attacks (damage 8516, 10608, 10610), which are asked for for the whole raid. It counts as
+  down when the raid's stop for 10 s or 11 times their usual gap, whichever is longer, while the player kept attacking, and as out of range when the
+  player attacked 60 times without one while the raid had them. A player with fewer than three never had it. The finding and card
+  (`totemFindings`), the Cooldowns timeline and the `windfury` what-if use the same times.
+- **Strength of Earth and Grace of Air** from stats (`analysis/totemStats.ts`). Every cast in the log carries the caster's own armor and
+  attack power, and the totems change those by exact amounts: 154 or 168-170 armor, 42 or 46 attack power (twice that for warriors, paladins,
+  shamans and druids). A value counts as with the totem when the same player also had exactly the step less, and as without it when they
+  had the step more, so procs that come and go in both states don't matter. At the pull, cloth wearers' strength and agility in the combatant
+  info say whether it stood. On 42 kills all 57 of the shamans' casts in the log agreed, and the two ways agreed on 151 of 158 pulls. Only when neither
+  says anything do the casts below count, with the usual totem assumed before a shaman's first (`assumed` on the row). The rank comes from
+  the casts too (`totemRank`), the trainer's best when there are none.
+- **Mana Spring, Mana Tide and Healing Stream** from their ticks. Mana Spring ticks every 2 s, at full mana too; Healing Stream only on
+  someone hurt, so it is a minimum. The Recap shows Mana Tide's uses instead of its share of the kill (`RaidTotemKill.uses`): its casts, plus one
+  that ticks before the first of them, set down before the pull.
+- **All others** from the shamans' casts (`totemCastsOf`): a totem stands until the same shaman sets down another of its element, dies, recalls it, or it runs
+  out. One set down before the pull isn't in the log, so that is a minimum too.
+
+The raid's Recap has a row per totem (`analysis/raidTotems.ts`, `GuildSummary.totems`), from one more request a kill with only the fields it reads.
+
+The sims have them for that long: `debuffSplit.ts` splits the iterations over them as for the boss's debuffs. Elemental and
 Enhancement drop their own totems in the sim, so other shamans' totems don't count on top (`sim.excludeBuffs`).
 
 ## Healers (`server/analysis/healer/`)
@@ -399,11 +418,16 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   `game.ts`). The spec's `timedCooldowns` (e.g. Recklessness, Arcane Power) are used at
   the time the player used them, and not at all if they didn't. The adds the player hit follow the boss as targets
   of `wowsims-patches/timed-adds.patch` (preset 99990, "Timed Add"): each spawns and dies at its own target inputs,
-  deals no damage and gets none of the raid's debuffs. Tank sims leave them out; `rotationAdds` says whether the
+  deals no damage and gets none of the raid's debuffs. A second boss is such a target too, with its own armor and debuffs from the log
+  (`analysis/severalBosses.ts`; `raid.targetDebuffs`). Tank sims leave them out; `rotationAdds` says whether the
   player's rotation, after the spec's edits, switches to AoE for them (a shown action counts the targets) or only puts its DoTs on them. A spec's
   `aplRewrite` can change the whole APL, groups and variables too: `warlockAdds` adds Hellfire for warlocks who cast it.
   Warriors' sims also get the rage and Enrages from the hits they took (`raw.hits`, made by `analysis/hits.ts`) as `loggedHits`
   (`wowsims-patches/logged-hits.patch`), and one more sim without them for Hits taken in the DPS gap. Tank sims don't: their boss swings.
+  When Onyxia had the player feared (`raw.feared`, from `lostControl` in `analysis/phases.ts`), their sim sits it out as `loggedFears`
+  (`wowsims-patches/logged-fears.patch`); its request for a player's events asks for that debuff only on bosses in `BOSS_FEARS`.
+  A boss with phases gets the log's `damageWindows` (`wowsims-patches/damage-windows.patch`). When it's away for one of them,
+  `onCurrentTarget` has the rotation check its DoTs on the target it's on, not on the boss.
 - **`environment.ts`** translates buffs and debuffs from the log into WoWSims' raid/party/individual
   buffs and debuffs, plus mana from others (Innervate, Mana Tide). Buffs WoWSims doesn't
   know (world buffs like Rallying Cry...) are added as stats weighted by uptime. Trinkets' on-use buffs
@@ -419,12 +443,16 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   - *Your setup* (your own), *consumes* (the group's most used, swapped in per category; a mana potion of yours
     isn't traded for a damage one),
     *raid buffs* (what most of the group had; nothing you had is ever
-    removed), *gear* (rank 1's gear) and *all of the above*. A spec can add its own (`sim.whatIfs`): the
+    removed), *gear* (rank 1's gear) and *all of the above*. *Missing enchants* and *Top 10 talents* (`whatIfs.ts`): the group's usual enchant on
+    slots you left empty and most of them enchant, and the build among theirs closest to all of them, when it's at least three
+    DPS points from yours. *Top 10 cooldown times* and *weaves*: the cooldowns the sims use when the log did (`timedCooldowns`) at the
+    group's median first use, and the abilities most of them weave in (`aplGroupsByCast`, warriors). *Windfury all fight* for melee who had it under 90 % of the kill. A spec can add its own (`sim.whatIfs`): the
     hunter's full melee weave, the warlock's missing Demonic Sacrifice.
   - *Execution:* real DPS ÷ the sim of the player's own setup on their own kill (length and, for
     warriors, the execute phase from their first Execute), scaled so the group's median is 100 %
     (not with fewer than three players in it, as in the gap tiles). Each
-    player is also simmed on your kill, so the difference can be split into gear & buffs, kill time, play and luck.
+    player is also simmed on your kill, so the difference can be split into gear, cooldowns and weaves, raid buffs, kill length, adds, play and luck: once with
+    their raid buffs, once with yours, once with your cooldown times and weaves too (`withYourPlay`, only when they differ), and on their own kill length with your adds when either of you hit any (`simDpsYourAdds`).
     For a player who died, the sim is cut to the time they were alive (`whileDead`): it loses the share of
     the damage that the players who lived did in that part of the kill (`analysis/pace.ts`, `PlayerFightRaw.pace`), or the
     share of the time with fewer than three of them. The abilities go by their own pace, scaled to that total. The rest is `deadSimDps` on the row. Proc uptimes and the luck sims
@@ -444,7 +472,10 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
     the browser's IndexedDB with the report data (`sim:<sim build>:<SHA-256 of the request>`): with the fixed seed the
     same request gives the same result, so a top player's sims come back from it in the next analysis of that boss and
     spec (20 of 36 sims in a test). The hosted site runs 500 iterations, other installs 1000 (`SIM_ITERATIONS`).
-    The compared players' sims get half of that, but at least 250 (`groupIterationsFor`).
+    The compared players' sims get half of that, but at least 250 (`groupIterationsFor`), and the sims that only split
+    their gap into parts half again, at least 125 (`stepIterationsFor`).
+  - **Small answers:** the worker calls `raidSimTotalsJson` (`wowsims-patches/totals-json.patch`), which adds each action up over its
+    targets and leaves out what the page doesn't use. With twenty adds the full answer is over 2 MB of JSON.
   - **The sim download:** `wowsim.wasm.gz`, 6.8 MB. The hosted site's build also writes a brotli copy (4.9 MB,
     `vite.config.ts`), which the server sends to browsers that take brotli (only over HTTPS).
     The page fetches and compiles it while the server makes the analysis (`preloadSim`); the workers start with the sims.
@@ -459,9 +490,9 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
 - **`luck.ts`** and **`procs.ts`**: luck in three parts, see [sim-accuracy.md](sim-accuracy.md).
 - **`noise.ts`**: standard errors on sim numbers. Every DPS sim asks for each iteration's DPS
   (`saveAllValues`, `SimDps.values`); two sims are paired iteration by iteration (same seed), so
-  `deltaSe` on what-ifs and `noise` (gear, kill time) on each player get the small shared noise, and
-  `groupGapSe` gives the sim's noise in the tiles' group average (`noise.group` on your row). Gear, kill time and hits taken
-  are paired against the sims without hits, where a player has any.
+  `deltaSe` on what-ifs and `noise` (gear, raid buffs, kill length, adds) on each player get the small shared noise, and
+  `groupGapSe` gives the sim's noise in the tiles' group average (`noise.group` on your row). Everything but play
+  is paired against the sims without hits, where a player has any.
   The values are only used on the server and aren't stored in the result. The browser's worker rounds them to
   0.1 DPS to keep the upload small (about 6 KB per sim at the browser's 1,000 iterations).
 - **`abilities.ts`**: per ability real DPS on the boss, the sim's DPS and casts (or hits for Melee,
@@ -469,10 +500,14 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   sides count them: the sim's actions sum every target, and the log's damage and hits on the adds
   (`addAbilities`, from `adds.ts`) join its boss outcomes, which stay boss-only for the luck analysis.
 
-`shared/dpsGap.ts` splits the difference to each top player into gear & buffs, kill time, time dead,
+`shared/dpsGap.ts` splits the difference to each top player into gear, cooldowns and weaves, raid buffs, kill length, adds, hits taken, time dead,
 play and luck (`gapParts`), gives the tiles' ± (`gapNoise`: only what's measured, the sim's noise and the luck numbers') and splits
 Play per ability (`playByAbility`). It runs in the browser, so it's tested
 without sims (`tests/dpsGap.test.ts`).
+
+`shared/abilityCompare.ts` compares abilities from the logs alone, for "What the top 10 do differently" and Fix first: each
+player's `abilityDamage` (`analysis/abilityDamage.ts`: damage, the part on adds, hits and targets per hit) and casts, yours against the group's
+median. Tested in `tests/abilityCompare.test.ts`.
 
 ## The web UI (`web/src/`)
 
@@ -480,8 +515,10 @@ without sims (`tests/dpsGap.test.ts`).
   doesn't run the analysis again. If the server has forgotten an analysis (restart), it's run again
   automatically.
 - `group.ts` gives every panel the same words for the comparison group.
-- The components in `components/` match the tabs: Overview (`GapStrip.tsx`, Fix first, findings), Rotation,
+- The components in `components/` match the tabs: Overview (`GapStrip.tsx`, Fix first, `TopDifferences.tsx`, findings), Rotation,
   Cooldowns, Consumes, Gear (incl. hit), Sim (luck, what-ifs, where the difference comes from), Players.
+- `fixFirst.ts` picks the three Fix first cards and their order, by DPS, and what's named under them.
+- `FightNote.tsx` is the note above the DPS gap: most of it is damage on adds, or the boss has phases.
 - `findingGroups.ts` merges findings of one kind (`group` on a finding) for the overview; `fix` on a finding is its
   short wording for a Fix first card. The healer and tank pages use the same panels through `FixAndFindings`.
 - `useWidth.ts` measures an element, for charts whose layout or labels depend on the room they have.

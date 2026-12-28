@@ -1,6 +1,6 @@
 // The whole raid at a glance: every player on every boss kill, with parse, consumes and potions,
 // plus the officer checks in raidAudit.ts (gear, raid buffs, boss debuffs). Built from two calls per boss (damage
-// table and debuff table), one event request over the whole log and one for everyone's percentiles (cached for
+// table and debuff table), one more per kill for the totems, one event request over the whole log and one for everyone's percentiles (cached for
 // hours), so it stays cheap on the Warcraft Logs quota.
 import type { GuildSummary } from '../../shared/types.ts';
 import { mayHeal } from '../specs/healers.ts';
@@ -11,6 +11,7 @@ import { isPlayer, type WclActor, type WclEvent } from '../wcl/types.ts';
 import { raidPercentiles } from './characters.ts';
 import { NOT_DPS, consumesAt, fetchRaidLog, iconByTalents, gearIssues, killEvents, latestPull, othersUsed, potionsUsed, raidBuffCoverage, raidBuffRows, raidDeaths, raidDebuffs, shoutDetails, withKillSpecs } from './raidAudit.ts';
 import { flasksAtPulls } from './flasks.ts';
+import { raidTotemRows, totemEvents } from './raidTotems.ts';
 import { buffEventsIn } from './longBuffs.ts';
 
 export async function guildSummary(client: WclClient, report: string): Promise<GuildSummary> {
@@ -21,6 +22,9 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
   const logEvents = kills.length ? fetchRaidLog(client, report, fights) : Promise.resolve([]);
   // Players who don't parse on DPS get no parse on the page. Gear and spec are read from their latest kill.
   const isDps = (p: WclActor, log: WclEvent[]) => !NOT_DPS.has(iconByTalents(p.icon, latestPull(log, kills, p.id)));
+  // For the totems: only kills with a shaman. The rest of the page doesn't need them, so it goes on without.
+  const shamanOn = (f: (typeof kills)[number]) => players.some((p) => p.icon.startsWith('Shaman') && p.fights.some((x) => x.id === f.id));
+  const totems = Promise.all(kills.map((f) => (shamanOn(f) ? totemEvents(client, report, f) : []))).catch(() => undefined);
   const [log, tables, parses] = await Promise.all([
     logEvents,
     Promise.all(
@@ -36,6 +40,7 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
     const inFight = withKillSpecs(players.filter((p) => p.fights.some((x) => x.id === f.id)), damage);
     return { fight: f, damage, debuffs, inFight, ...killEvents(log, f), buffCoverage: raidBuffCoverage(log, f, inFight), shouts: shoutDetails(log, f, inFight) };
   });
+  const totemLogs = await totems;
   // Flask events from the whole log, for the new flasks combatant info doesn't list (see flasksAtPulls).
   const flaskEvents = buffEventsIn(log);
   // Each player's flask per kill, from all their kills together.
@@ -64,6 +69,7 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
     ...(parses.failed ? { parsesFailed: parses.failed } : {}),
     bosses: kills.map((f, i) => ({ fight: f.id, encounterId: f.boss, name: f.name, durationSec: (f.end_time - f.start_time) / 1000, deaths: raidDeaths(perBoss[i].events, f, players) })),
     raidBuffs: raidBuffRows(kills, new Map(perBoss.map((b) => [b.fight.id, b.buffCoverage])), players, new Map(perBoss.map((b) => [b.fight.id, b.shouts]))),
+    ...(totemLogs ? { totems: raidTotemRows(perBoss.map((b, i) => ({ fight: b.fight, events: totemLogs[i], players: b.inFight, infos: b.infos }))) } : {}),
     debuffs: raidDebuffs(kills, new Map(perBoss.map((b) => [b.fight.id, b.debuffs])), players),
     players: players
       .map((p) => ({

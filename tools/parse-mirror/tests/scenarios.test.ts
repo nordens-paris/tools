@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { StoredAnalysis } from '../server/analysis/analyze.ts';
 import type { PlayerFightRaw } from '../server/analysis/collect.ts';
 import type { SimDps } from '../server/sim/runner.ts';
-import { groupIterationsFor, limited, runScenarios } from '../server/sim/scenarios.ts';
+import { groupIterationsFor, stepIterationsFor, limited, runScenarios } from '../server/sim/scenarios.ts';
 import { simScale } from '../shared/dpsGap.ts';
 import { specs } from '../server/specs/index.ts';
 
@@ -43,7 +43,7 @@ test('a compared player whose sims fail is left out, with a note', async () => {
   assert.ok(result.notes.some((n) => /Fury Two.*left out.*WoWSims failed: test/.test(n)), result.notes.join('\n'));
 });
 
-test('compared players get half your iterations, and still a ± and the right sim DPS per ability', async () => {
+test('compared players get half your iterations, the steps to yours half of that, and still a ± and the right sim DPS per ability', async () => {
   const counts = new Map<number, Set<number>>();
   const BLOODTHIRST = 23894;
   const run = async (request: unknown): Promise<SimDps> => {
@@ -60,9 +60,9 @@ test('compared players get half your iterations, and still a ± and the right si
   const s = stored();
   const plain = (p: PlayerFightRaw) => ({ ...p, fight: { ...p.fight, bossDebuffs: [] } });
   const result = await runScenarios({ ...s, you: plain(you), top: [plain(peer)] }, run, 1000);
-  assert.deepEqual([...counts.get(PEER_SEC)!], [500]);
-  // Your kill time: your sims and what-ifs at 1000, the compared player's setup at 500.
-  assert.deepEqual([...counts.get(Math.round(you.fight.durationSec))!].sort((a, b) => a - b), [500, 1000]);
+  assert.deepEqual([...counts.get(PEER_SEC)!].sort((a, b) => a - b), [250, 500]);
+  // Your kill time: your sims and what-ifs at 1000, the compared player's setup at 250.
+  assert.deepEqual([...counts.get(Math.round(you.fight.durationSec))!].sort((a, b) => a - b), [250, 1000]);
   const [mine, theirs] = [result.execution.find((e) => !e.rank)!, result.execution.find((e) => e.rank)!];
   assert.ok(mine.noise!.group!.gearSe > 0 && theirs.noise!.gearSe! > 0);
   const bloodthirst = (e: typeof mine) => e.abilities!.find((a) => a.name === 'Bloodthirst')!;
@@ -71,6 +71,7 @@ test('compared players get half your iterations, and still a ± and the right si
   assert.equal(bloodthirst(theirs).simCasts, bloodthirst(mine).simCasts);
   // Never under 250, and never more than yours.
   assert.deepEqual([2500, 500, 300, 250, 100].map(groupIterationsFor), [1250, 250, 250, 250, 100]);
+  assert.deepEqual([1250, 500, 250, 200, 100].map(stepIterationsFor), [625, 250, 125, 125, 100]);
 });
 
 test('a debuff up for part of the kill splits a sim into parts that add up to its iterations', async () => {
@@ -86,7 +87,7 @@ test('a debuff up for part of the kill splits a sim into parts that add up to it
   const sunder = { id: 11597, name: 'Sunder Armor', uses: 1, uptimePct: 75, bands: [[0, PEER_SEC * 0.75]] as [number, number][] };
   await runScenarios({ ...s, top: [{ ...peer, fight: { ...peer.fight, bossDebuffs: [sunder] } }] }, run, 1000);
   assert.deepEqual(requests.slice(0, 2), [{ seed: 1, n: 375, sunder: true }, { seed: 376, n: 125, sunder: false }]);
-  assert.equal(requests.reduce((sum, r) => sum + r.n, 0) % 500, 0);
+  assert.equal(requests.reduce((sum, r) => sum + r.n, 0) % 250, 0);
 });
 
 test('the limit on sims at once holds when one finishes just as another is asked for', async () => {
@@ -184,6 +185,17 @@ test('debuffs up for part of the kill get a what-if with them up all fight, othe
   };
   assert.deepEqual(await keys([[0, 0.5]]), ['Sunder Armor (50% → 100% of the kill)']);
   assert.equal(await keys([[0, 1]]), undefined);
+});
+
+test('a what-if that changes nothing reuses the sim that has run', async () => {
+  const s = stored();
+  const seen: string[] = [];
+  const run = fakeRun(() => false);
+  const result = await runScenarios({ ...s, top: [{ ...peer, consumes: you.consumes }] }, (r) => (seen.push(JSON.stringify(r)), run(r)), 20);
+  const consumes = result.scenarios.find((x) => x.key === 'consumes')!;
+  assert.equal(consumes.changes?.length ?? 0, 0);
+  assert.equal(consumes.deltaVsBaseline, 0);
+  assert.equal(new Set(seen).size, seen.length);
 });
 
 test('your own sim failing fails the run', async () => {

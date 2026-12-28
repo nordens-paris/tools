@@ -74,6 +74,8 @@ export interface Recap {
   /** Undefined when the raid can bring none. */
   debuffs?: RecapGap[];
   buffs: RecapGap[];
+  /** Windfury, Strength of Earth and Grace of Air where they stood too little, the most lost first. For the text: the page has every totem. */
+  totems: { name: string; text: string }[];
   /** Undefined when the log shows nobody's consumes. */
   prep?: RecapShortage[];
   /** Per elixir, who should have had it at the pull but didn't, the most first. */
@@ -89,6 +91,7 @@ export interface Recap {
 export const MAX_NAMES = 4;
 const MAX_DEBUFFS = 3;
 const MAX_BUFFS = 2;
+const MAX_TOTEMS = 2;
 /** This far under target is a gap, as in "Debuff gaps" on the overview. */
 export const LOW_BY = 25;
 /** Deaths this close are the same moment (one hit on several players). */
@@ -213,6 +216,35 @@ function gapsOf(guild: GuildSummary, rows: RaidUptimeRow[], max: number, debuffs
     .map(({ row, cells }) => ({ row, cells, text: gapText(cells, debuffs ? 'uptime' : 'coverage') + rangeText(row, cells) + casterText(guild, row) }));
 }
 
+/** "Windfury Totem" -> "Windfury". */
+export const shortTotem = (name: string) => name.replace(/ Totem$/, '');
+
+/** What stands in Strength of Earth's place when it's Stoneskin the shaman chose. */
+const STONESKIN = 'Stoneskin Totem';
+/** Stoneskin stood at least this much of the kill: a choice, not a totem forgotten. */
+const INSTEAD_PCT = 50;
+
+/** The totems a raid with a shaman should always have, over the kills where they stood well under their target. */
+function totemGaps(guild: GuildSummary): Recap['totems'] {
+  const rows = guild.totems ?? [];
+  const stoneskin = rows.find((r) => r.name === STONESKIN);
+  return rows
+    .map((row) => {
+      const cells = guild.bosses.map((boss) => {
+        const k = row.kills[boss.fight];
+        return { boss, up: k?.up ?? 0, target: k?.target, low: k?.target !== undefined && k.up < k.target - LOW_BY };
+      });
+      const low = cells.filter((c) => c.low);
+      const instead = row.name === 'Strength of Earth Totem' ? low.filter((c) => (stoneskin?.kills[c.boss.fight]?.up ?? 0) >= INSTEAD_PCT).length : 0;
+      const note = !instead ? '' : low.length === 1 ? ', Stoneskin stood instead' : `, Stoneskin stood instead on ${instead === low.length ? 'all of them' : instead}`;
+      return { name: row.name, lost: low.reduce((s, c) => s + c.target! - c.up, 0), text: low.length ? gapText(cells, 'uptime') + note : '' };
+    })
+    .filter((r) => r.text)
+    .sort((a, b) => b.lost - a.lost)
+    .slice(0, MAX_TOTEMS)
+    .map(({ name, text }) => ({ name, text }));
+}
+
 function gapText(cells: RecapGap['cells'], measure: string): string {
   const counted = cells.filter((c) => c.target !== undefined).length;
   const low = cells.filter((c) => c.low).sort((a, b) => a.up - b.up);
@@ -283,6 +315,7 @@ export function buildRecap(guild: GuildSummary): Recap | undefined {
     debuffs: guild.debuffs.length ? gapsOf(guild, guild.debuffs, MAX_DEBUFFS, true) : undefined,
     // Assumed buffs weren't measured, so they can't have a gap.
     buffs: gapsOf(guild, (guild.raidBuffs ?? []).filter((b) => !b.assumed), MAX_BUFFS, false),
+    totems: totemGaps(guild),
     prep: pulls.length
       ? [
           ...missingAtPull(guild, 'No flask', (c) => !c.flask),
@@ -336,15 +369,20 @@ export function recapText(guild: GuildSummary): string {
     count > 1 && `${recap.deathless} of ${count} kills without a death`,
     recap.preparedPct !== undefined && `${fmt(recap.preparedPct)}% fully prepared`,
   ].filter(Boolean);
-  return [
+  const write = (enchants: { label: string; text: string }[], totems = recap.totems) => [
     [head, summary.join(' · ')].filter(Boolean).join('\n'),
     section('Boss kills', recap.kills.map((k) => ({ label: k.name, text: killText(k) }))),
     recap.debuffs && section('Biggest raid debuff gaps', gaps(recap.debuffs), ALL_GOOD.debuffs),
-    recap.buffs.length > 0 && section('Raid buff gaps', gaps(recap.buffs)),
+    recap.buffs.length + totems.length > 0 && section('Raid buff gaps', [...gaps(recap.buffs), ...totems.map((t) => ({ label: t.name, text: t.text }))]),
     recap.prep && section('Consumables at the pull', [...recap.prep, ...recap.elixirsText], ALL_GOOD.prep),
     recap.potionPct !== undefined && section('Potions and runes', potionLines(recap)),
-    section('Missing enchants', recap.enchants, ALL_GOOD.enchants),
+    section('Missing enchants', enchants, ALL_GOOD.enchants),
   ]
     .filter(Boolean)
     .join('\n\n');
+  const text = write(recap.enchants);
+  // Too long for one message: the enchants by count, then fewer totems. The page has them all.
+  const counted = recap.enchants.length ? [{ label: `${recap.unenchanted} of ${guild.players.length} players`, text: recap.enchants.map((e) => `${e.label} ${e.who.length}`).join(', ') }] : [];
+  const shorter = [text, ...[2, 1, 0].map((n) => write(counted, recap.totems.slice(0, n)))];
+  return shorter.find((t) => t.length <= DISCORD_MAX) ?? shorter.at(-1)!;
 }

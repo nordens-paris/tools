@@ -38,12 +38,12 @@ export const warriorFury: SpecConfig = {
       'Talents come from the log; the rotation is WoWSims Forever’s Fury APL (the two-hander version with a two-handed weapon).',
       'Recklessness, Death Wish and Retaliation are used when you first used them in the log, or never if you didn’t.',
       'Your sim gets the rage from the hits you took, and the Enrages they started, at the times in the log. The compared players’ sims get theirs.',
-      'Sunder Armor, Rend, Hamstring and Overpower weaving are switched on or off by whether you cast them.',
+      'Sunder Armor, Rend, Hamstring and Overpower weaving are switched on or off by whether you cast them (at least once every two minutes).',
     ],
     knockOn: 'extra rage, Flurry and Enrage',
     // Groups that switch rotation lines on and off by what the player did (see aplGroupsFor in request.ts).
     aplGroupsByCast: {
-      'Recklessness ON/OFF': 'Recklessness',
+      'Recklessness ON/OFF': { cast: 'Recklessness', once: true },
       'Rend Weave ON/OFF': 'Rend',
       'Hamstring Weave ON/OFF': 'Hamstring',
       'Sunder Armor': 'Sunder Armor',

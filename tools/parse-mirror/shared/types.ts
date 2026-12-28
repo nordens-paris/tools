@@ -38,8 +38,21 @@ export interface AuraUptime {
   bands?: [number, number][];
   /** Not in the log; a totem from a shaman in the raid (WoW Forever's totems reach the whole raid). */
   fromShaman?: boolean;
-  /** A shaman's usual totem, assumed up all fight because pre-pull casts aren't logged. */
+  /** A shaman's usual totem, assumed up (until their first cast in its element) because pre-pull casts aren't logged. */
   assumed?: boolean;
+}
+
+/** A stretch of the fight when the boss takes more damage than usual, or none. */
+export interface DamageWindow {
+  /** The boss's buff behind it, or what the phase is. */
+  name: string;
+  /** Seconds into the fight. */
+  from: number;
+  to: number;
+  /** Damage taken, 1 = as usual; 0: it can't be damaged. */
+  multiplier: number;
+  /** What everyone's attack and cast speed is multiplied by meanwhile, when the phase changes it. */
+  speed?: number;
 }
 
 export interface AbilityCasts {
@@ -69,6 +82,7 @@ export type ConsumeCategory =
   | 'Elixir'
   | 'Juju & Zanza'
   | 'Food'
+  | 'Chili'
   | 'Scroll'
   | 'Potion'
   | 'Engineering'
@@ -84,6 +98,7 @@ export const CONSUME_CATEGORIES: ConsumeCategory[] = [
   'Elixir',
   'Juju & Zanza',
   'Food',
+  'Chili',
   'Scroll',
   'Potion',
   'Engineering',
@@ -158,6 +173,24 @@ export interface AddDamage {
   abilities: { name: string; damage: number }[];
 }
 
+/** One ability's damage in a kill, from the player's damage events (server/analysis/abilityDamage.ts). */
+export interface AbilityDamage {
+  /** "Fire Nova", "Melee", "Pet: Bite". */
+  name: string;
+  icon?: string;
+  damage: number;
+  /** The part of `damage` on adds. */
+  addDamage: number;
+  /** Hits, ticks and misses. */
+  hits: number;
+  /** Targets hit at the same moment, on average: 1 for a single-target spell, 4 for a Blizzard on four adds. */
+  targets: number;
+  /** A channel's ticks (one for all the targets it hits), or a DoT's. Left out for what doesn't tick. */
+  ticks?: number;
+  /** Channelled: fewer ticks a cast means it was cut short. */
+  channel?: true;
+}
+
 export interface PlayerFight {
   name: string;
   server?: string;
@@ -178,10 +211,14 @@ export interface PlayerFight {
   dps: number;
   /** DPS, adds included as Warcraft Logs ranks it, without damage the sim can't model (e.g. a summoned Infernal). */
   simComparableDps: number;
+  /** Part of `dps` that Dragonbreath Chili did before its hotfix and wouldn't do now: not in `simComparableDps` either. */
+  oldChiliDps?: number;
   /** DPS on the boss alone, for the note on damage that went to adds. */
   bossDps?: number;
   /** Damage on adds (everything but the boss), when the player hit any. */
   adds?: AddDamage;
+  /** Every ability's damage, most first. Older stored analyses have none. */
+  abilityDamage?: AbilityDamage[];
   avgItemLevel: number;
   talentSplit: [number, number, number];
   /** Talent string used for sims, and where it came from. */
@@ -224,6 +261,10 @@ export interface PlayerFight {
   /** Casts / max possible casts for core rotational abilities, 0..100. */
   abilityEfficiency: { name: string; pct: number }[];
   bossDebuffs: AuraUptime[];
+  /** When the boss took more damage or none, on the bosses that have such phases (BOSS_PHASES in server/game.ts). */
+  bossWindows?: DamageWindow[];
+  /** Seconds the player hit more than one boss at once, when the sims have the second one too (server/analysis/adds.ts). */
+  severalBossesSec?: number;
   /** Debuffs this player kept on the boss (curses, DoTs), for specs that track them. */
   ownDebuffs: AuraUptime[];
   /**
@@ -241,8 +282,8 @@ export interface Finding {
   area: 'Rotation' | 'Cooldowns' | 'Consumes' | 'Gear' | 'Talents' | 'Fight' | 'Buffs';
   title: string;
   detail: string;
-  /** Short wording for a Fix first card: what to do, and the numbers behind it. `dps`: what it's worth, when that's measured from logs. */
-  fix?: { title: string; text: string; dps?: number };
+  /** Short wording for a Fix first card: what to do, and the numbers behind it. `dps`: what it's worth, when that's measured from logs. `abilities`: the ones it is about, so no other card repeats them. */
+  fix?: { title: string; text: string; dps?: number; abilities?: string[] };
   /**
    * Findings of the same kind (every missing enchant) show as one. `item` is this finding's part of the merged line,
    * listed under `note` with the others that share it ("10 of 10 enchant these: back, wrist").
@@ -288,6 +329,8 @@ export interface ComparisonGroup {
   players: string;
   /** Short prefix for labels: "Top 10" / "Peer" */
   short: string;
+  /** Top 10 only: how many of them could be read, when Warcraft Logs didn't give them all. */
+  got?: number;
 }
 
 export interface AnalysisResult {
@@ -385,8 +428,14 @@ export interface SimPlayerResult {
   partialSim?: true;
   actualDps: number;
   simDps: number;
-  /** The sim of this player's setup on your kill time, without hits taken (the difference to simDps − hitsSimDps is kill length). */
+  /** The sim of this player's setup on your kill (its length and adds), without hits taken. */
   simDpsOnYourTime?: number;
+  /** As simDpsOnYourTime, with your raid buffs and boss debuffs: what's left to your sim is gear, talents, consumes, cooldown times and weaves. */
+  simDpsYourBuffs?: number;
+  /** As simDpsYourBuffs, with the cooldowns used when you did and, for warriors, the abilities you weave in. Unset when that's no different. */
+  simDpsYourCooldowns?: number;
+  /** This player's setup on their own kill length with the adds you hit, without hits taken: what's left to their own sim is the adds. Unset when neither of you hit any. */
+  simDpsYourAdds?: number;
   /** Warriors: the part of simDps from the rage and Enrage of the hits they took in the log (server/analysis/hits.ts). */
   hitsSimDps?: number;
   durationSec?: number;
@@ -405,19 +454,22 @@ export interface SimPlayerResult {
   luckAdjustedPct: number;
   /**
    * The sims' own noise, in simmed DPS: standard error of simDps, and of the paired differences
-   * behind the gear part (simDpsOnYourTime − your simDps), the kill part (simDps − simDpsOnYourTime), both without
-   * hitsSimDps, and hitsSimDps itself.
+   * behind the gear, cooldowns, raid buffs, kill length and adds parts (shared/dpsGap.ts gapParts), all without hitsSimDps, and
+   * hitsSimDps itself.
    */
   noise?: {
     simSe: number;
     gearSe?: number;
+    cooldownsSe?: number;
+    buffsSe?: number;
     killSe?: number;
+    addsSe?: number;
     hitsSe?: number;
     /**
-     * Your row only: the standard error of the group's average gear, kill, hits and play differences to
+     * Your row only: the standard error of the group's average gear, cooldowns, buffs, kill, adds, hits and play differences to
      * you from the sims' noise, paired by iteration (server/sim/noise.ts groupGapSe). Unscaled.
      */
-    group?: { gearSe: number; killSe: number; playSe: number; hitsSe?: number };
+    group?: { gearSe: number; cooldownsSe?: number; buffsSe?: number; killSe: number; addsSe?: number; playSe: number; hitsSe?: number; luckSe?: number };
   };
   /** Per-ability real and simmed DPS, for Play by ability (shared/dpsGap.ts playByAbility). */
   abilities?: AbilityPlay[];
@@ -507,8 +559,40 @@ export interface GuildSummary {
   }[];
   /** Raid buffs (they reach the whole raid in WoW Forever): uptime per kill (missing before v0.5.0). */
   raidBuffs?: RaidUptimeRow[];
+  /** The raid's totems per kill; missing without a shaman, or when the log's events couldn't be read (before v0.9.30 too). */
+  totems?: RaidTotemRow[];
   /** Raid debuffs on the boss: uptime per kill. Only debuffs someone in the raid can bring. */
   debuffs: RaidUptimeRow[];
+}
+
+/** One totem on one kill. */
+export interface RaidTotemKill {
+  /** Share of the kill one stood, %. */
+  up: number;
+  /**
+   * How that's known: Windfury's extra attacks ('hits'), the stats on everyone's casts ('stats'), mana or healing ticks
+   * ('ticks'), or only the shamans' casts, which miss a totem set down before the pull ('casts').
+   */
+  from: 'hits' | 'stats' | 'ticks' | 'casts';
+  /** The log can't show all of it: it may have stood longer. */
+  atLeast?: boolean;
+  /** Share of the kill the players it helps had it, %, on average (stat totems). */
+  reach?: number;
+  /** Players it did something for (Windfury and the ticking totems). */
+  reached?: number;
+  /** Casts during the kill. */
+  casts: number;
+  /** Mana Tide: how often it was used, shown in place of `up`: a long cooldown can't stand all kill. */
+  uses?: number;
+  /** Uptime % that counts as good; only for totems a raid with a shaman should always have. */
+  target?: number;
+}
+
+/** A totem over a raid's kills, by fight id; no entry where the log shows none of it. */
+export interface RaidTotemRow {
+  name: string;
+  icon: string;
+  kills: Record<number, RaidTotemKill>;
 }
 
 /** A raid buff or boss debuff over a raid's kills. Only ones someone in the raid can bring. */

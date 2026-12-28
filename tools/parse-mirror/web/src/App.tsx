@@ -20,6 +20,7 @@ import { Cooldowns } from './components/Cooldowns.tsx';
 import { DeathBanner } from './components/DeathBanner.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { Findings } from './components/Findings.tsx';
+import { FightNote } from './components/FightNote.tsx';
 import { FixFirst, useFixFirst } from './components/FixFirst.tsx';
 import { GapStrip } from './components/GapStrip.tsx';
 import { Gear } from './components/Gear.tsx';
@@ -31,6 +32,7 @@ import { ReportHeader } from './components/ReportHeader.tsx';
 import { SimPanel } from './components/SimPanel.tsx';
 import { SummaryCards } from './components/SummaryCards.tsx';
 import { ThemeToggle } from './components/ThemeToggle.tsx';
+import { TopDifferences } from './components/TopDifferences.tsx';
 import { TopPlayers } from './components/TopPlayers.tsx';
 import { GroupContext } from './group.ts';
 import { HEALER_TABS, tankTabs } from './roleTabs.ts';
@@ -559,10 +561,12 @@ function Overview(props: { analysis: AnalysisResult; sim?: SimResult; simLoading
   const fix = useFixFirst(a, sim);
   return (
     <>
+      <FightNote analysis={a} sim={sim} />
       <GapStrip analysis={a} sim={sim} loading={simLoading} onOpen={() => onTab('Sim')} />
-      <FixFirst items={fix} sim={sim} onTab={onTab} />
+      <FixFirst items={fix.cards} next={fix.next} sim={sim} onTab={onTab} />
+      <TopDifferences analysis={a} />
       <div className="grid-2">
-        <Findings findings={a.findings} warnings={a.warnings} shown={fix.flatMap((f) => f.titles)} />
+        <Findings findings={a.findings} warnings={a.warnings} shown={fix.cards.flatMap((f) => f.titles)} />
         <div className="stack">
           <MiniSim sim={sim} loading={simLoading} progress={props.simProgress} error={props.simError} onOpen={() => onTab('Sim')} />
           <CastingTimeline analysis={a} compact />

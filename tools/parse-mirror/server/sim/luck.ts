@@ -5,6 +5,7 @@
 // knock-on effects and proc luck by re-running the sim as if it had rolled like the player.
 import type { LuckSummary } from '../../shared/types.ts';
 import type { AbilityOutcome, PlayerFightRaw } from '../analysis/collect.ts';
+import { consumableById } from '../data/consumes.ts';
 import { itemInfo, spellName } from '../data/db.ts';
 import type { SimPlayerMetrics } from './runner.ts';
 
@@ -52,8 +53,14 @@ function simResistShare(r: SimRates): number {
   return lost / (r.resistedDmg + r.unresistedDmg + lost);
 }
 
-/** Damage the sim books under an item ID that isn't gear (so not in the item list), by the log's name. */
-const ITEM_ACTIONS: Record<number, string> = { 10646: 'Goblin Sapper Charge' };
+/**
+ * Damage the sim books under an item ID that isn't gear (so not in the item list), by the log's name: the spell a bomb or
+ * scroll casts (Scroll of Greater Cryoblast's Greater Cryoblast).
+ */
+const itemSpell = (id: number) => {
+  const spell = consumableById(id)?.buffs?.[0];
+  return spell ? spellName(spell, '') || undefined : undefined;
+};
 
 /**
  * Sim actions reported under another spell than the log's: Flametongue Totem's hit is the totem's summon (16387,
@@ -78,7 +85,7 @@ export function simRatesByName(player: SimPlayerMetrics, allDamage = false): Map
     // White MH/OH swings (tags 14 and 15 in the Forever sim) are "Melee" in the log; skip other attack tags here.
     if (isWhite && a.id.tag !== 14 && a.id.tag !== 15 && !allDamage) continue;
     // The ranged auto attack (bow, gun) is "Auto Shot" in the log.
-    const item = allDamage && !a.id.spellId && a.id.itemId ? (ITEM_ACTIONS[a.id.itemId] ?? itemInfo(a.id.itemId)?.n) : undefined;
+    const item = allDamage && !a.id.spellId && a.id.itemId ? (itemSpell(a.id.itemId) ?? itemInfo(a.id.itemId)?.n) : undefined;
     const base = isWhite ? 'Melee' : a.id.otherId === 'OtherActionShoot' ? 'Auto Shot' : (item ?? SIM_ACTION_NAMES[a.id.spellId ?? -1] ?? spellName(a.id.spellId ?? a.id.itemId ?? -1, ''));
     if (!base) continue;
     const name = prefix + base;

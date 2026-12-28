@@ -5,7 +5,7 @@
 // Usage: npx tsx --env-file=.env scripts/armor-check.ts <report> <fight> <source>
 import { collectPlayerFight } from '../server/analysis/collect.ts';
 import { dpsSpecFor } from '../server/analysis/analyze.ts';
-import { bossArmor, buildRequest, encounterOf, environmentOf, setupFromRaw } from '../server/sim/request.ts';
+import { bossOf, buildRequest, encounterOf, environmentOf, setupFromRaw } from '../server/sim/request.ts';
 import { specForIcon } from '../server/specs/index.ts';
 import { WclClient } from '../server/wcl/client.ts';
 
@@ -43,4 +43,4 @@ const env = environmentOf(raw, spec);
 const req = buildRequest({ spec, player: setupFromRaw(raw, spec), env, durationSec: raw.fight.durationSec, encounter: encounterOf(raw), iterations: 1 }) as { raid: { debuffs: Record<string, unknown> } };
 const armorDebuffs = Object.fromEntries(Object.entries(req.raid.debuffs).filter(([k]) => /sunder|expose|faerie|recklessness|annihilator|armor/i.test(k)));
 console.log(`  whole fight: median ${med(all).toFixed(0)}, mean ${(all.reduce((s, x) => s + x, 0) / all.length).toFixed(0)}`);
-console.log(`  sim: boss armor ${bossArmor(encounterOf(raw).id)}, armor debuffs ${JSON.stringify(armorDebuffs)}`);
+console.log(`  sim: boss armor ${bossOf(encounterOf(raw)).armor}, armor debuffs ${JSON.stringify(armorDebuffs)}`);

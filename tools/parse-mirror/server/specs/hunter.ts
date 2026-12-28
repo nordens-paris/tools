@@ -6,7 +6,7 @@
 // rotation's "Use ..." toggles come from what the player cast, as the sim's own simple rotation sets them.
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import type { SimPlayerSetup } from '../sim/request.ts';
-import type { SpecConfig } from './types.ts';
+import { castOften, type SpecConfig } from './types.ts';
 
 const RAPID_FIRE = 3045;
 const BESTIAL_WRATH = 19574;
@@ -179,12 +179,13 @@ const hunterSim: SpecConfig['sim'] = {
   aplFile: hunterAplFile,
   whatIfs: hunterWhatIfs,
   // The rotations' toggles, from what the player cast. Rapid Fire goes when it did in the log (timedCooldowns).
-  aplVariables: (_gear, { used }) => ({
-    'Use Aimed Shot': on(used.includes('Aimed Shot')),
-    'Use Multi-Shot': on(used.includes('Multi-Shot')),
-    'Use Arcane Shot': on(used.includes('Arcane Shot')),
-    'Use Sniper Shot': on(used.includes('Sniper Shot')),
-    'Use Summon Hawk': on(used.includes('Summon Hawk')),
+  aplVariables: (_gear, player) => ({
+    // Aimed and Arcane Shot have a 6 s cooldown, Multi-Shot 10 s.
+    'Use Aimed Shot': on(castOften(player, 'Aimed Shot', 2)),
+    'Use Multi-Shot': on(castOften(player, 'Multi-Shot', 1.2)),
+    'Use Arcane Shot': on(castOften(player, 'Arcane Shot', 2)),
+    'Use Sniper Shot': on(castOften(player, 'Sniper Shot', 0.75)),
+    'Use Summon Hawk': on(player.used.includes('Summon Hawk')),
   }),
   timedCooldowns: [
     { spellId: RAPID_FIRE, name: 'Rapid Fire' },
@@ -194,7 +195,7 @@ const hunterSim: SpecConfig['sim'] = {
   selfProvided: ["Hunter's Mark"],
   notes: [
     'Talents come from the log; the rotation is WoWSims Forever’s turret at range (with hawks first if you summoned them), its weave if you walked in for melee swings between Auto Shots, or its melee rotation if you stayed in melee. A weaver weaves as often as in the log: the share of Auto Shots followed by a melee swing (or Raptor Strike). Weavers get what-ifs for a swing after every Auto Shot and for no weaving at all.',
-    'Aimed Shot, Arcane Shot, Multi-Shot, Sniper Shot and Summon Hawk are used only if you used them. Rapid Fire and Bestial Wrath go when you first used them.',
+    'Aimed Shot, Arcane Shot, Multi-Shot, Sniper Shot and Summon Hawk are used only if they were part of your rotation: a cast or two doesn’t count. Rapid Fire and Bestial Wrath go when you first used them.',
     'Logs don’t show ammo or quiver: Thorium Headed Arrow and Ancient Sinew Wrapped Lamina are assumed, as in the sim’s builds. Your pet’s family comes from its abilities, and its uptime from how long it was attacking in the log.',
   ],
   knockOn: 'Quick Shots, Rapid Killing and mana',

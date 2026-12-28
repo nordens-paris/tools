@@ -248,3 +248,20 @@ test('every shipped log gives a recap that fits in one Discord message and agree
     }
   }
 });
+
+test('a totem that stood too little is a raid gap, and Stoneskin in its place is said', () => {
+  const kill = (up: number, target?: number) => ({ up, from: 'stats' as const, casts: 0, ...(target ? { target } : {}) });
+  const bosses = [boss(1, 'Gharalis the Abyssal'), boss(2, 'Khalith the Unbroken')];
+  const row = (name: string, kills: Record<number, ReturnType<typeof kill>>) => ({ name, icon: 'x', kills });
+  const totems = [
+    row('Windfury Totem', { 1: kill(95, 90), 2: kill(70, 90) }),
+    row('Strength of Earth Totem', { 1: kill(98, 90), 2: kill(0, 90) }),
+    row('Grace of Air Totem', { 1: kill(0), 2: kill(0) }),
+    row('Stoneskin Totem', { 2: kill(97) }),
+  ];
+  // 70% is within the usual margin, and Grace of Air has no target with one shaman.
+  const gaps = lines(raid({ bosses, totems }), 'Raid buff gaps')!;
+  assert.equal(gaps.length, 1);
+  assert.match(gaps[0], /^Strength of Earth Totem: .*Khalith.*, Stoneskin stood instead$/);
+  assert.equal(lines(raid({ bosses, totems: totems.slice(0, 1) }), 'Raid buff gaps'), undefined);
+});

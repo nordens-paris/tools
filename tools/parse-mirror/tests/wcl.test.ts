@@ -3,7 +3,7 @@ import { afterEach, mock, test } from 'node:test';
 
 import { gameNamedAuras, gameNames } from '../server/analysis/healer/data.ts';
 import { iconByTalents } from '../server/analysis/raidAudit.ts';
-import { detectConsumes } from '../server/data/consumes.ts';
+import { detectConsumes, isRum } from '../server/data/consumes.ts';
 import { enchantable } from '../server/data/db.ts';
 import { WclClient, pruneCache } from '../server/wcl/client.ts';
 import type { WclEvent, WclFightsResponse } from '../server/wcl/types.ts';
@@ -118,4 +118,12 @@ test('only slots people enchant count', () => {
 
 test('CSV uses semicolons and decimal commas, and quotes what needs it', () => {
   assert.equal(csvText([['a;b', 1.25, undefined, 'x']]), '﻿"a;b";1,3;;x');
+});
+
+test('Dragonbreath Chili and rum go with the food, not in its place', () => {
+  const found = detectConsumes({ buffs: [{ id: 1249520, name: 'Well Fed' }], casts: [], damage: ['Melee', 'Dragonbreath Chili'] }).list;
+  assert.deepEqual(found.map((c) => [c.category, c.simId]).filter(([k]) => k === 'Chili' || k === 'Food').map(([k]) => k).sort(), ['Chili', 'Food']);
+  assert.equal(found.find((c) => c.category === 'Chili')!.simId, 12217);
+  assert.equal(isRum(21151), true, 'Rumsey Rum Black Label');
+  assert.equal(isRum(12217), false);
 });

@@ -4,6 +4,7 @@ import type { GuildSummary } from '../../../shared/types.ts';
 import { QUALITY_CLASS, fmt, fmtTime, itemIcon, wclUrl, wowheadItem } from '../format.ts';
 import { ALL_GOOD, DISCORD_MAX, LOW_BY, MAX_NAMES, buildRecap, rangeNote, recapText, together, type Player, type Recap, type RecapGap, type RecapPotions, type RecapShortage } from '../recap.ts';
 import { Hint } from './Hint.tsx';
+import { TotemsPanel } from './RaidTotems.tsx';
 import { CasterRow, PlayerName, RangeTag, bossWord, rangeTitle, upClass } from './RaidChecks.tsx';
 
 type OnRaid = (source: number) => void;
@@ -49,6 +50,7 @@ export function RaidRecap({ guild, head, onRaid }: { guild: GuildSummary; head: 
       <Numbers guild={guild} recap={recap} />
       <Kills guild={guild} recap={recap} onRaid={onRaid} />
       <Gaps recap={recap} />
+      <TotemsPanel guild={guild} />
       <div className="recap-pair">
         <Shortages
           title="Consumables at the pull"

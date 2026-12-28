@@ -98,8 +98,11 @@ export const paladinRetribution: SpecConfig = {
     // The seal they kept up without Unsealed Wrath (the rotation ignores this with it) and whether they judged a seal
     // for the raid.
     aplVariables: (_gear, player) => {
-      const command = player.used.includes('Seal of Command');
-      const righteousness = player.used.includes('Seal of Righteousness');
+      // A seal cast less than a fifth as often as the other one was a stray cast, not the seal they fought with.
+      const rate = (seal: string) => (player.used.includes(seal) ? (player.perMinute?.[seal] ?? 1) : 0);
+      const [commands, righteous] = [rate('Seal of Command'), rate('Seal of Righteousness')];
+      const command = commands > 0 && commands >= righteous / 5;
+      const righteousness = righteous > 0 && righteous >= commands / 5;
       return {
         'Has assigned judgement': on(!!assignedJudgement(player)),
         'Use Seal of Command': on(command || !righteousness),

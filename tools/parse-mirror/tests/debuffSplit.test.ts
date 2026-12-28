@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 import { debuffSets, detectedWithUptimes, forDamageOf, forTank, mergeSims, simWithDebuffs } from '../server/sim/debuffSplit.ts';
 import { buildEnvironment, withDebuffsUp, withTopRaidBuffs } from '../server/sim/environment.ts';
-import { meanSe, pairedSe } from '../server/sim/noise.ts';
+import { meanSe, pairedSe, seededDelta } from '../server/sim/noise.ts';
 import { setupFromRaw } from '../server/sim/request.ts';
 import type { SimDps } from '../server/sim/runner.ts';
 import { openerEnvironment } from '../server/sim/tank.ts';
@@ -104,11 +104,20 @@ test('split sims take over the random numbers from each other, so they still pai
     return result(Array.from({ length: simOptions.iterations }, (_, i) => 1000 + (((from + i) * 37) % 101) + (raid.debuffs.sunderArmor ? 200 : 0)), 1);
   };
   const player = setupFromRaw(JSON.parse(readFileSync('tests/fixtures/fury-fight.json', 'utf8')), fury);
-  const sim = (env: ReturnType<typeof envOf>) => simWithDebuffs(run, { spec: fury, player, env, durationSec: 100, encounter: { id: 1, name: 'Boss' }, iterations: 400, allValues: true });
+  const sim = (env: ReturnType<typeof envOf>, iterations = 400, within?: number) => simWithDebuffs(run, { spec: fury, player, env, durationSec: 100, encounter: { id: 1, name: 'Boss' }, iterations, ...(within ? { within } : {}), allValues: true });
   const [whole, part] = [await sim(envOf(sunder([0, 100]))), await sim(envOf(sunder([20, 80])))];
   assert.equal(part.values!.length, 400);
   assert.ok(Math.abs(whole.avg - part.avg - 80) < 1e-9, String(whole.avg - part.avg));
   assert.ok(pairedSe(whole.values, part.values)! < 0.5 * meanSe(whole.values)!);
+  // A shorter sim within one that long takes the first of each debuff set, so every iteration has its twin.
+  const short = await sim(envOf(sunder([20, 80])), 200, 400);
+  assert.equal(short.values!.length, 200);
+  const seeds = (s: SimDps) => s.seeds!.flatMap(([first, n]) => Array.from({ length: n }, (_, i) => first + i));
+  const all = new Set(seeds(part));
+  assert.ok(seeds(short).every((seed) => all.has(seed)));
+  // Of the same setup the two then agree, though their own averages don't.
+  assert.ok(Math.abs(short.avg - part.avg) > 0.01);
+  assert.ok(Math.abs(seededDelta(part, short)!.dps) < 1e-9);
 });
 
 test('a tank sim is split by what lowers the boss’s damage too', () => {

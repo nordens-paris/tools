@@ -1,0 +1,23 @@
+diff --git a/sim/paladin/consecration.go b/sim/paladin/consecration.go
+--- a/sim/paladin/consecration.go
++++ b/sim/paladin/consecration.go
+@@ -10,6 +10,10 @@ import (
+ 
+ var ConsecrationRankMap = spellData.Consecration
+ 
++// Parse Mirror: the tooltip's first 4 enemies aren't what the game does. In logs of December 2026 a fresh Consecration's
++// bonus was on nearly every one of up to 16 enemies, and on a median of 17 when there were 17 to 35.
++const consecrationBonusTargets = 16
++
+ // The mark the ground lays on the first enemies inside it: the bonus tick's dummy, and Consecrated
+ // Ground's Holy damage from caster mod, whose points the server sets from the talent.
+ // The area trigger keeps it up while the ground stands, so it outlives the last tick by the spell's
+@@ -44,7 +48,7 @@ func (paladin *Paladin) registerConsecration(n int32, rank *spelldata.Spell) {
+ 	bonus := tickSpell.EffectN(2)
+ 
+ 	dummy := rank.Effect(dbcenums.A_PERIODIC_DUMMY, 0)
+-	bonusTargets := int(dummy.Average())
++	bonusTargets := max(int(dummy.Average()), consecrationBonusTargets)
+ 	tickLength := dummy.Period()
+ 	numberOfTicks := int32(rank.Duration() / tickLength)
+ 	markTail := spellData.ConsecratedGroundTriggered.Highest().Duration()

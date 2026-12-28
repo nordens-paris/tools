@@ -1156,6 +1156,12 @@ export interface CustomSpell {
   spell?: number;
   castsPerMinute?: number;
 }
+export interface DamageWindow {
+  fromSec?: number;
+  toSec?: number;
+  multiplier?: number;
+  raidSpeed?: number;
+}
 export interface DatabaseFilters {
   armorTypes?: ArmorType[];
   weaponTypes?: WeaponType[];
@@ -1587,6 +1593,10 @@ export interface ItemSwap {
   items?: ItemSpec[];
   prepullBonusStats?: UnitStats;
 }
+export interface LoggedFear {
+  fromSec?: number;
+  toSec?: number;
+}
 export interface LoggedHit {
   atSec?: number;
   rage?: number;
@@ -1798,6 +1808,7 @@ export interface Player {
   enableItemSwap?: boolean;
   itemSwap?: ItemSwap;
   buffs?: IndividualBuffs;
+  loggedFears?: LoggedFear[];
   balanceDruid?: BalanceDruid;
   feralCatDruid?: FeralCatDruid;
   feralBearDruid?: FeralBearDruid;
@@ -2004,6 +2015,7 @@ export interface Raid {
   numActiveParties?: number;
   buffs?: RaidBuffs;
   debuffs?: Debuffs;
+  targetDebuffs?: TargetDebuffs[];
   tanks?: UnitReference[];
   staggerStormstrikes?: boolean;
   targetDummies?: number;
@@ -2804,6 +2816,11 @@ export interface Target {
   disabledAtStart?: boolean;
   targetInputs?: TargetInput[];
   creatureMeleeDamageMod?: number;
+  damageWindows?: DamageWindow[];
+}
+export interface TargetDebuffs {
+  targetIndex?: number;
+  debuffs?: Debuffs;
 }
 export interface TargetedActionMetrics {
   unitIndex?: number;

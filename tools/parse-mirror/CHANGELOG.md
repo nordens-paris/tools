@@ -9,6 +9,76 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.30 (28 December 2026) · Windows package
+
+From a review of 41 of the guild's kills against their top 10s, all nine classes.
+
+- **New on the Overview: What the top 10 do differently.** Every ability straight from the logs, no sim: casts a minute, targets per hit, DPS on adds
+  and DPS, you against their median, biggest difference first, with what to look at in the last column.
+- **Fix first goes by DPS.** The consumes always came first, also when they were worth 7 DPS. Now the change worth most is on top, and what's worth
+  under 2% of your DPS is left out.
+- **Fix first compares you with the top 10, not with your sim.** It could ask for 4.5 Pyroblasts a minute because the sim casts that many, when
+  the top 10 cast 1.9. The ability card now names one they cast more often or on more targets, with both numbers, and never a proc.
+- **The advice about adds has its DPS**, and no longer takes two of the three cards for the same damage.
+- **The DPS gap has more bars.** "Kill time" is now "Kill length" and "Adds": on Council of Thorns nearly all of it was adds. "Gear & buffs" is now
+  "Gear & consumes", which is yours to change, and "Raid buffs", which is your raid's.
+- **"Cooldowns & weaves" is its own part of the gap.** When the top 10 used Death Wish or Recklessness, and that they weave in Overpower, Rend and
+  Hamstring, counted as better gear: 115 of 271 DPS on one Fury kill. Two new what-ifs, each with a card, say what doing the same is worth to you.
+- **DoTs and channels on adds were counted twice** in Play by ability and its card (Shadow Word: Pain, Mind Flay, Corruption, Rupture and others).
+- **Lower ranks and totems on adds have their own ability's name.** Arcane Explosion (Rank 6) counted as another spell than Arcane Explosion, and a
+  shaman's Magma Totem as a pet, so the top 10 looked weaker with them.
+- **Your own debuffs on Nythus are read.** Most rogues had 0% Rupture there, because that boss lacks a mark in the logs that Parse Mirror asked for.
+- **One stray cast no longer changes the rotation in the sim.** A hunter with a single Aimed Shot was simmed as casting it all fight. Hunters, rogues,
+  mages, warlocks, warriors and retribution paladins.
+- **A missing enchant is only pointed out when most of the top 10 have one there.** One of them was enough before.
+- **Boss phases are in the sims and on the page.** Nythus takes 15% more damage for 30 seconds and then double for 10, Gharalis can't be damaged while
+  Kathris is out and takes 20% more afterwards. Read from the boss's own buffs in each log, shown on the Cooldowns timeline, and with a card when the
+  top 10 had a cooldown up for the double damage and you didn't. The sims fit both fights much better.
+- **Nythus makes the whole raid 20% faster, and the sims do too.** For the same 30 seconds as the 15% more damage, everyone attacks and casts 20%
+  faster. No buff in the log shows it, but every swing, shot and cast time does.
+- **Six bosses have less armor than the sims gave them**: Nythus, The Wild King, Anara Chillwind, Well of Sorrow, Del'lynar Songwood and Sonya Darkhallow have 3022, not
+  3731, measured on 67 pulls. With the raid's debuffs up that is 12% more physical damage. The top 10 on Nythus now do 97 to 101% of their sims as Fury, Feral,
+  Marksmanship and Subtlety, where it was 108 to 112%, and Retribution 109% instead of 116%. Adds have their own armor too.
+- **Khalith's second boss is in the sims.** Broodweaver Arrax was left out as a boss, so cleaves hit nothing there and the sims read low.
+- **With several bosses, each has its own armor and debuffs in the sims.** A Sunder Armor on one counted for all of them, and the second boss got no debuffs, not even
+  Curse of the Elements. Now your sim has what was on the boss you were on, and the others what they had. This matters most when you were
+  sent to a boss without the raid: a hunter on Council went from 53% to 80% of their sim. Council of Thorns, Time-Lost Battalion, Khalith, Bandalar, Sylvestris and Stormwraith, and the
+  Sayaad, for one more Warcraft Logs call a player.
+- **Windfury Totem, for as long as it was really up.** The log has no buff for it, so it's read from its extra attacks: down when the whole raid's stop,
+  out of range when only yours do. It has a line under each player on the Cooldowns timeline, a finding, a what-if and a card with its DPS.
+  Before, it counted as up all fight or not at all.
+- **Strength of Earth, Grace of Air and Mana Spring are measured too.** The two stat totems from the attack power and armor on everyone's casts, which
+  change by exactly what the totem gives, Mana Spring from its mana ticks. Before, they were assumed for everyone when the raid had a shaman, and with
+  one rank too high. A totem that stood clearly less of your kill than of the top 10's gets a finding with the times you had it.
+- **New on the raid's Recap: Totems.** How much of each kill every totem stood, how much of it the players it helps had it, and which ones can only be
+  told from the shamans' casts. A low Windfury, Strength of Earth or Grace of Air is also in the Discord text, with a note when Stoneskin stood instead.
+  The text names missing enchants by count when it would be too long for one Discord message.
+- **Many adds fit the log.** The sims stopped at a set number of adds, which left out most of Onyxia's whelps. Adds that come after one another now
+  share a target, so nearly all of them are in.
+- **Adds leave the sims when you're done with them**, a second after your last hit. They stayed until the raid had killed them, so the sim's AoE went on
+  hitting whelps the player had turned away from.
+- **Onyxia's fear is in the sims.** For as long as the log has you feared, your sim can't cast or shoot either: 2 to 3% of a top 10 kill.
+- **Warlocks and mages on many adds.** Warlocks Life Tap for Hellfire. Fire mages who cast Flamestrike all the time no longer wait for Blast Wave. Arcane
+  mages don't fill with Scorch unless they did in the log, and save mana for the next wave. On Onyxia Arcane is
+  11% off its sims instead of 50%.
+- **Council of Thorns has all its Treants in the sims.** They die and stand up again, and two can have the same number in the log, so up to half were missing.
+  Retribution and Enhancement gain the most: the top 10 did 156% and 125% of their sims there, now 96% and 95%.
+- **Consecration hits harder in the sim.** Its bonus went to 4 enemies; in the logs it is on nearly all of up to about 16.
+- **Dragonbreath Chili is in the sims**, and rum no longer takes the food's place there. Until a hotfix around 21 December the chili did up to ten times as much for
+  paladins and Enhancement shamans. That part of old kills is left out of the sim comparison and the advice, with a line under the DPS gap.
+- **Mana Tide shows how often it was used** in the Recap's Totems, not how much of the kill.
+- **Bombs and scrolls have the log's name** in Play by ability ("Greater Cryoblast" was a line of its own).
+- **Cut-short channels are pointed out.** Mind Flay with 1.6 ticks a cast against 2.5 gets its own card, and the table shows ticks per cast.
+- **Missing enchants and the top 10's talents have their DPS**, from two new what-ifs, and a place in Fix first. Talents that do nothing for your damage
+  are no longer advice.
+- **A line under Fix first names what comes after the three.** A debuff or buff you never had up, where most of the top 10 did, and a cooldown first used
+  minutes late weigh more.
+- **A note at the top when most of the gap is damage on adds**, as on Council of Thorns, since part of that is the raid's plan.
+- **"7 of the top 10"** when Warcraft Logs didn't give them all, with the skipped ones in one line.
+- **The new numbers cost less waiting than they would have.** A kill runs 45-95% more sims than in v0.9.29, but on the website takes from a third less time to 13% more.
+  The sim sends back only what the page uses, adds with nothing to do no longer slow it down, what-ifs that change nothing aren't simmed, and the sims
+  that only split the gap into its bars are short.
+
 ## v0.9.29 (28 December 2026) · Windows package
 
 - **A clearer DPS gap on the Overview.** Everything was drawn on top of each other in one bar, with what you did better as small squares running back

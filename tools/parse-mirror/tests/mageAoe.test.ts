@@ -35,3 +35,30 @@ test('Fire keeps its AoE right after Evocation, and Frost its own', () => {
   mageAoe(apl, { used: ['Arcane Explosion'], ownAuras: [] }, 'mage-frost.apl.json');
   assert.deepEqual(apl, JSON.parse(frost));
 });
+
+test('Flamestrike waits for Blast Wave only for a mage who cast them about as often', () => {
+  const aoe = (flamestrike: number, blastWave: number) => {
+    const apl = JSON.parse(readFileSync('data/wowsims/mage-fire.apl.json', 'utf8')) as AplRotation;
+    mageAoe(apl, { used: ['Flamestrike', 'Blast Wave'], ownAuras: [], perMinute: { Flamestrike: flamestrike, 'Blast Wave': blastWave } }, 'mage-fire.apl.json');
+    return JSON.stringify(apl.groups!.find((g) => g.name === 'AOE')!.actions);
+  };
+  assert.match(aoe(1, 1), /"spellIsReady":\{"spellId":\{"spellId":13021\}\}/);
+  assert.doesNotMatch(aoe(6, 1), /spellIsReady/);
+});
+
+test('Arcane-Fire ends on Scorch only for a mage who casts it, and saves mana for the next wave', () => {
+  const list = (perMinute: Record<string, number>, waveTarget?: number) => {
+    const apl = JSON.parse(readFileSync('data/wowsims/mage-arcane-fire.apl.json', 'utf8')) as AplRotation;
+    mageAoe(apl, { used: Object.keys(perMinute), ownAuras: [], perMinute }, 'mage-arcane-fire.apl.json', { waveTarget });
+    return apl.priorityList;
+  };
+  const casts = (perMinute: Record<string, number>, id: number) => list(perMinute).some((i) => i.action.castSpell?.spellId.spellId === id);
+  const [SCORCH, FIREBALL] = [10207, 10151];
+  assert.deepEqual([casts({ Scorch: 5 }, SCORCH), casts({ Scorch: 0.1 }, SCORCH)], [true, false]);
+  assert.deepEqual([casts({}, FIREBALL), casts({ Fireball: 3 }, FIREBALL)], [false, true]);
+  // Right after the AoE, and only where waves come.
+  const wait = (perMinute: Record<string, number>, waveTarget?: number) => list(perMinute, waveTarget).findIndex((i) => JSON.stringify(i.action).includes('timeUntilTargetActive'));
+  assert.equal(wait({ 'Arcane Explosion': 5 }, 3), 1);
+  assert.equal(wait({ 'Arcane Explosion': 5 }), -1);
+  assert.equal(wait({}, 3), -1);
+});

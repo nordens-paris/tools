@@ -3,9 +3,9 @@ import { test } from 'node:test';
 
 import { abilityRows } from '../server/sim/abilities.ts';
 import { computeLuck } from '../server/sim/luck.ts';
-import { groupGapSe, meanSe, pairedSe } from '../server/sim/noise.ts';
+import { groupGapSe, meanSe, pairedSe, seedSe, seededDelta } from '../server/sim/noise.ts';
 import type { PlayerFightRaw } from '../server/analysis/collect.ts';
-import type { SimPlayerMetrics } from '../server/sim/runner.ts';
+import type { SimDps, SimPlayerMetrics } from '../server/sim/runner.ts';
 
 const close = (a: number | undefined, b: number, tol = 1e-9) => assert.ok(a !== undefined && Math.abs(a - b) < tol, `${a} ≈ ${b}`);
 
@@ -191,4 +191,19 @@ test('a spell the log cast but the sim never did compares casts, not hits', () =
   assert.equal(row.byHits, undefined);
   assert.equal(row.casts, 2);
   assert.equal(row.simCasts, 0);
+});
+
+test('a shorter sim is held against its twins in the longer one', () => {
+  const sim = (values: number[], seeds?: [number, number][]) => ({ avg: 0, stdev: 0, values, ...(seeds ? { seeds } : {}) }) as unknown as SimDps;
+  const long = [1000, 1400, 900, 1300, 1100, 700, 1250, 850];
+  // Iterations 0-1 and 4-5 again, 50 DPS more each: exactly 50 apart, though the longer sim's average differs.
+  const short = seededDelta(sim(long), sim([1050, 1450, 1150, 750], [[0, 2], [4, 2]]))!;
+  close(short.dps, 50);
+  close(seedSe([short.noise]), 0, 1e-6);
+  // Of the same length it's the plain paired error.
+  const other = long.map((v, i) => v + (i % 2 ? 12 : 8));
+  const same = seededDelta(sim(long), sim(other))!;
+  close(same.dps, 10);
+  close(seedSe([same.noise]), pairedSe(long, other)!, 1e-6);
+  assert.equal(seededDelta(sim(long), sim([1])), undefined);
 });

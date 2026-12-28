@@ -1,12 +1,12 @@
-// Splits each top player's real DPS difference to you into gear & buffs, kill time, hits taken, time dead, play and luck.
+// Splits each top player's real DPS difference to you into gear, cooldowns and weaves, raid buffs, kill length, adds, hits taken, time dead, play and luck.
 // The sim's numbers are scaled by how much of their simmed DPS the top players turn into luck-free
 // real DPS (their median), so an overall sim bias doesn't show up as play. The parts add up exactly.
 import type { AbilityPlay, SimPlayerResult } from './types.ts';
 
-export const GAP_PARTS = ['gear', 'kill', 'hits', 'dead', 'play', 'luck'] as const;
+export const GAP_PARTS = ['gear', 'cooldowns', 'buffs', 'kill', 'adds', 'hits', 'dead', 'play', 'luck'] as const;
 export type GapPart = (typeof GAP_PARTS)[number];
-/** Parts that are only there for some: warriors who were hit, and kills someone died on. */
-const SOMETIMES: GapPart[] = ['hits', 'dead'];
+/** Parts that are only there for some: specs whose sims use cooldowns when the log did, kills with adds, warriors who were hit, and kills someone died on. */
+const SOMETIMES: GapPart[] = ['cooldowns', 'adds', 'hits', 'dead'];
 /** How far crit and miss rolls alone move this player's DPS on 95% of kills like theirs. Undefined when it isn't known. */
 export const chanceDps = (l: Pick<SimPlayerResult['luck'], 'critSeDps' | 'avoidSeDps'>) => (l.critSeDps ? NOISE_Z * Math.hypot(l.critSeDps, l.avoidSeDps ?? 0) : undefined);
 /** Luck within what chance alone gives is normal. Without that range, under 3% of the DPS. */
@@ -56,12 +56,20 @@ export function poorFit(rows: SimPlayerResult[]): number | undefined {
 export function gapParts(e: SimPlayerResult, you: SimPlayerResult, k: number): Record<GapPart, number> {
   // What's left of real DPS after luck and the scaled sim: how well they played their setup.
   const play = (p: SimPlayerResult) => p.actualDps - p.luck.luckDps - k * aliveSimDps(p);
-  // Older saved results have no sim on your kill time; then kill time stays inside "gear & buffs".
+  // A result without one of the sims in between keeps that step in the part before it.
   const unhit = (p: SimPlayerResult) => p.simDps - (p.hitsSimDps ?? 0);
   const onYourTime = e.simDpsOnYourTime ?? unhit(e);
+  const yourBuffs = e.simDpsYourBuffs ?? onYourTime;
+  const yourCooldowns = e.simDpsYourCooldowns ?? yourBuffs;
+  const yourAdds = e.simDpsYourAdds ?? unhit(e);
   return {
-    gear: k * (onYourTime - unhit(you)),
-    kill: k * (unhit(e) - onYourTime),
+    // One step at a time from your sim to theirs: their gear, talents and consumes, when they used their cooldowns and what they weave in, their raid, their kill's length
+    // (and execute phase), then the adds they hit.
+    gear: k * (yourCooldowns - unhit(you)),
+    cooldowns: k * (yourBuffs - yourCooldowns),
+    buffs: k * (onYourTime - yourBuffs),
+    kill: k * (yourAdds - onYourTime),
+    adds: k * (unhit(e) - yourAdds),
     // Rage and Enrage from the hits they took, less the same for you.
     hits: k * ((e.hitsSimDps ?? 0) - (you.hitsSimDps ?? 0)),
     // What your setup would have done while you were dead, less the same for them.
@@ -92,19 +100,22 @@ export function gapNoise(rows: SimPlayerResult[], you: SimPlayerResult): GapNois
   const k = simScale(rows);
   const avgSe = (f: (e: SimPlayerResult) => number | undefined) => meanOf(others.map((e) => f(e) ?? 0));
   const group = you.noise?.group;
-  const sim: Record<'gear' | 'kill' | 'hits' | 'play', number> = group
-    ? { gear: group.gearSe, kill: group.killSe, hits: group.hitsSe ?? 0, play: group.playSe }
+  const sim: Record<'gear' | 'cooldowns' | 'buffs' | 'kill' | 'adds' | 'hits' | 'play', number> = group
+    ? { gear: group.gearSe, cooldowns: group.cooldownsSe ?? 0, buffs: group.buffsSe ?? 0, kill: group.killSe, adds: group.addsSe ?? 0, hits: group.hitsSe ?? 0, play: group.playSe }
     : {
         gear: avgSe((e) => e.noise?.gearSe),
+        cooldowns: avgSe((e) => e.noise?.cooldownsSe),
+        buffs: avgSe((e) => e.noise?.buffsSe),
         kill: avgSe((e) => e.noise?.killSe),
+        adds: avgSe((e) => e.noise?.addsSe),
         hits: avgSe((e) => e.noise?.hitsSe) + (you.noise?.hitsSe ?? 0),
         play: avgSe((e) => e.noise?.simSe) + (you.noise?.simSe ?? 0),
       };
   // Time dead is a share of a player's own sim, with that share of its noise.
   const deadSe = (p: SimPlayerResult) => (p.simDps > 0 ? ((p.noise?.simSe ?? 0) * (p.deadSimDps ?? 0)) / p.simDps : 0);
   // The group's luck estimates and yours come from separate sims.
-  const luckSe = Math.hypot(avgSe((e) => e.luck.estimateSeDps), you.luck.estimateSeDps ?? 0);
-  const se: Record<GapPart, number> = { gear: k * sim.gear, kill: k * sim.kill, hits: k * sim.hits, dead: k * (avgSe(deadSe) + deadSe(you)), play: Math.hypot(k * sim.play, luckSe), luck: luckSe };
+  const luckSe = Math.hypot(group?.luckSe ?? avgSe((e) => e.luck.estimateSeDps), you.luck.estimateSeDps ?? 0);
+  const se: Record<GapPart, number> = { gear: k * sim.gear, cooldowns: k * sim.cooldowns, buffs: k * sim.buffs, kill: k * sim.kill, adds: k * sim.adds, hits: k * sim.hits, dead: k * (avgSe(deadSe) + deadSe(you)), play: Math.hypot(k * sim.play, luckSe), luck: luckSe };
   return { parts: Object.fromEntries(GAP_PARTS.map((part) => [part, { se: se[part], half: NOISE_Z * se[part] }])) as GapNoise['parts'] };
 }
 

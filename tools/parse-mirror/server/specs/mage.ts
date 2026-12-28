@@ -7,7 +7,7 @@
 // Forever logs Arcane Missiles as one cast per missile and none for the channel (spec.tickedChannels folds them).
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { talentRank } from '../data/talents.ts';
-import type { AplListItem, AplRotation, PlayerUse, SpecConfig } from './types.ts';
+import { castOften, type AplFight, type AplListItem, type AplRotation, type PlayerUse, type SpecConfig } from './types.ts';
 
 const ARCANE_POWER = 12042;
 const COMBUSTION = 11129;
@@ -46,6 +46,12 @@ export function mageArmor(buffs: { name: string; uptimePct: number }[]): string 
 const FLAMESTRIKE = 10216;
 const BLAST_WAVE = 13021;
 const ARCANE_EXPLOSION = 10202;
+const SCORCH = 10207;
+const FIREBALL = 10151;
+const MISSILE_BARRAGE = 400589;
+/** An Arcane mage's mana for the next wave, and how long before it they start to save: 30% comes back in about 45 s. */
+const WAVE_MANA = '30%';
+const WAVE_SOON = '60s';
 const spell = (spellId: number) => ({ spellId: { spellId } });
 const not = (val: unknown) => ({ not: { val } });
 const boss = { sourceUnit: { type: 'CurrentTarget' } };
@@ -62,25 +68,37 @@ const stepIn = {
  * of their damage to the Treants, so their sims came out at 72% of them. While three or more targets are up, the sim
  * now casts the AoE spells the player cast, in the order most of the top ten did: one Flamestrike, Blast Wave,
  * then Arcane Explosion until the adds are dead. Flamestrike waits for Blast Wave to be ready too, which gives one a
- * wave; without Blast Wave, a new one goes down when the last has burned out. The last two only reach a few yards, so
+ * wave; without Blast Wave, or for a mage who cast it clearly more often than Blast Wave (up to 24 to 4 on the Council of
+ * Thorns, where the waves never stop), a new one goes down when the last has burned out. The last two only reach a few yards, so
  * the sim steps in for them first, as the mages do. Arcane: only Arcane Explosion, which the top ten on Bandalar cast all
  * the time three or more targets were up and never otherwise, for half their damage. They cast one Flamestrike a wave at
- * most, and without Blast Wave to space them out the sim would cast four times as many.
+ * most, and without Blast Wave to space them out the sim would cast four times as many. When the next wave is near, they go
+ * into it with mana left; the sim had spent it all on the boss and cast a fifth fewer Arcane Explosions on Onyxia's whelps.
  */
-export function mageAoe(apl: AplRotation, player: PlayerUse, aplFile: string) {
+export function mageAoe(apl: AplRotation, player: PlayerUse, aplFile: string, fight: AplFight = {}) {
   if (aplFile === 'mage-frost.apl.json') return;
-  const cast = (name: string) => player.used.includes(name);
+  const cast = (name: string) => castOften(player, name);
   const arcane = aplFile.startsWith('mage-arcane');
+  // The Arcane-Fire rotation ends on Scorch. Top mages hardly cast it, and it kept the sim's mana so low that it rarely had
+  // enough for Arcane Blast, Fire Blast or Pyroblast. Without it the sim waits for those, or casts Fireball if they did.
+  if (aplFile === 'mage-arcane-fire.apl.json' && !cast('Scorch')) {
+    const at = apl.priorityList.findIndex((i) => i.action.castSpell?.spellId.spellId === SCORCH);
+    if (at >= 0) apl.priorityList.splice(at, 1, ...(cast('Fireball') ? [{ action: { castSpell: spell(FIREBALL) } }] : []));
+  }
   const blastWave = !arcane && cast('Blast Wave');
+  const rate = (name: string) => player.perMinute?.[name] ?? 0;
+  const oncePerWave = blastWave && rate('Flamestrike') <= 1.5 * rate('Blast Wave');
   const actions: AplListItem[] = [
+    // Scrolls and bombs hit everything nearby too, so they're for the waves. Arcane gets them below, after Evocation.
+    ...(arcane ? [] : [{ action: { autocastOtherCooldowns: {} } }]),
     ...(!arcane && cast('Flamestrike')
-      ? [{ action: { condition: { and: { vals: [...(blastWave ? [{ spellIsReady: spell(BLAST_WAVE) }] : []), not({ dotIsActive: spell(FLAMESTRIKE) }), not({ spellIsCasting: spell(FLAMESTRIKE) })] } }, castSpell: spell(FLAMESTRIKE) } }]
+      ? [{ action: { condition: { and: { vals: [...(oncePerWave ? [{ spellIsReady: spell(BLAST_WAVE) }] : []), not({ dotIsActive: spell(FLAMESTRIKE) }), not({ spellIsCasting: spell(FLAMESTRIKE) })] } }, castSpell: spell(FLAMESTRIKE) } }]
       : []),
     ...(blastWave || cast('Arcane Explosion') ? [stepIn] : []),
     ...(blastWave ? [{ action: { castSpell: spell(BLAST_WAVE) } }] : []),
     ...(cast('Arcane Explosion') ? [{ action: { castSpell: spell(ARCANE_EXPLOSION) } }] : []),
   ];
-  if (!actions.length) return;
+  if (!actions.some((a) => a.action.castSpell)) return;
   (apl.groups ??= []).push({ name: 'AOE', actions });
   // After Evocation, which comes first when mana runs out. Arcane's Fire fill has Pyroblast and Fire Blast above that, so
   // for Arcane it goes to the top, with Evocation and the cooldowns in it.
@@ -89,6 +107,12 @@ export function mageAoe(apl: AplRotation, player: PlayerUse, aplFile: string) {
   apl.priorityList.splice(arcane ? 0 : evocation + 1, 0, {
     action: { condition: { cmp: { op: 'OpGe', lhs: { numberTargets: {} }, rhs: { const: { val: '3' } } } }, groupReference: { groupName: 'AOE' } },
   });
+  if (!arcane || fight.waveTarget === undefined || !cast('Arcane Explosion')) return;
+  const below = (lhs: unknown, val: string) => ({ cmp: { op: 'OpLt', lhs, rhs: { const: { val } } } });
+  const nextWave = { timeUntilTargetActive: { targetUnit: { type: 'Target', index: fight.waveTarget } } };
+  // Missile Barrage's Arcane Missiles are free, so those still go out.
+  const saves = { and: { vals: [below({ currentManaPercent: {} }, WAVE_MANA), below(nextWave, WAVE_SOON), not({ auraIsActive: { auraId: spell(MISSILE_BARRAGE).spellId } })] } };
+  apl.priorityList.splice(1, 0, { action: { condition: saves, wait: { duration: { const: { val: '500ms' } } } } });
 }
 
 const SPELLS = ['Arcane Blast', 'Arcane Missiles', 'Arcane Wrath', 'Pyroblast', 'Fireball', 'Scorch', 'Fire Blast', 'Frostfire Bolt', 'Frostbolt', 'Ice Lance', 'Cone of Cold'];

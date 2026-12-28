@@ -14,6 +14,8 @@ export interface SimEnvironment {
   debuffs: Debuffs & Record<string, unknown>;
   /** Boss debuffs up for part of the kill (PARTIAL), by sim field: when, as shares of the kill (0-1). Sims split their iterations by them (debuffSplit.ts). */
   partialDebuffs?: Record<string, PartialDebuff>;
+  /** The same for the raid's totems (Windfury, Strength of Earth, Grace of Air), by raid buff field. */
+  partialBuffs?: Record<string, PartialDebuff>;
   /** Stats from buffs WoWSims has no option for (world buffs), averaged by uptime; keyed by WoWSims stat index. */
   bonusStats: Record<number, number>;
   /** The player's strength and agility at the pull, for world buffs that add a share of them. */
@@ -186,6 +188,15 @@ const DEBUFFS: Rule[] = [
   { ids: [440667], names: ['Vindication'], minUptime: 40, field: 'vindication', value: true, label: 'Vindication' },
   { ids: [11581], names: ['Thunder Clap'], minUptime: 40, field: 'thunderClap', value: true, label: 'Thunder Clap' },
 ];
+/** The spell IDs of the debuffs the sims know, for what each boss had in a fight with several. */
+export const SIM_DEBUFF_IDS = DEBUFFS.flatMap((r) => r.ids ?? []);
+/** Those that lower armor: a second boss's armor is measured with them taken off already. */
+const ARMOR_DEBUFFS = ['sunderArmor', 'exposeArmor', 'faerieFire', 'curseOfRecklessness', 'armorShatter'];
+
+/** A second boss's debuffs, as the sim takes them. */
+export function debuffsOnSecond(ids: number[]): SimEnvironment['debuffs'] {
+  return Object.fromEntries(DEBUFFS.filter((r) => !ARMOR_DEBUFFS.includes(r.field) && r.ids?.some((id) => ids.includes(id))).map((r) => [r.field, r.value]));
+}
 
 /**
  * The auras that share a slot (DEBUFF_SLOTS, BUFF_SLOTS) as one: the one up longest, with the slot's uptime, the time
@@ -221,16 +232,16 @@ function apply(rules: Rule[], auras: AuraUptime[], target: Record<string, unknow
 /** A debuff up for a share of the kill in here is simmed for that share; above it counts as up all fight, below it as not up. */
 const PARTIAL = { from: 0.1, to: 0.9 };
 
-/** The debuffs up for part of the kill, by sim field. Needs the log's times for them. */
-function partialDebuffs(debuffs: AuraUptime[], durationSec: number): Record<string, PartialDebuff> {
+/** The auras up for part of the kill, by sim field. Needs the log's times for them. */
+function partialAuras(rules: Pick<Rule, 'ids' | 'names' | 'field' | 'value' | 'byId' | 'label'>[], auras: AuraUptime[], durationSec: number): Record<string, PartialDebuff> {
   const out: Record<string, PartialDebuff> = {};
-  for (const rule of DEBUFFS) {
-    const matches = debuffs.filter((a) => rule.ids?.includes(a.id) || rule.names.includes(a.name));
+  for (const rule of rules) {
+    const matches = auras.filter((a) => rule.ids?.includes(a.id) || rule.names.includes(a.name));
     if (!matches.length || matches.some((a) => !a.bands)) continue;
     const share = (sec: number) => Math.min(1, Math.max(0, sec / durationSec));
     const bands = joinBands(matches.flatMap((a) => a.bands!.map(([from, to]): [number, number] => [share(from), share(to)]))).filter(([from, to]) => to > from);
     const up = coveredLength(bands);
-    if (up >= PARTIAL.from && up < PARTIAL.to) out[rule.field] = { label: rule.label, value: rule.value, bands };
+    if (up >= PARTIAL.from && up < PARTIAL.to) out[rule.field] = { label: rule.label, value: rule.byId?.[matches[0].id] ?? rule.value, bands };
   }
   return out;
 }
@@ -245,6 +256,11 @@ export const HANDLED_AURA_NAMES = new Set([
   'Innervate',
   'Mana Tide',
 ]);
+
+/** Windfury Totem's row in the buffs comes from its hits (analysis/totems.ts). Up 40% of the kill counts as up where the time it was isn't simmed (tanks). */
+const WINDFURY: Rule = { names: ['Windfury Totem'], minUptime: 40, field: 'windfuryTotem', value: true, label: 'Windfury Totem' };
+/** The raid buffs whose times are known when they come from a shaman's totem. */
+const TIMED_TOTEMS = [WINDFURY, ...RAID.filter((r) => r.field === 'strengthOfEarthTotem' || r.field === 'graceOfAirTotem')];
 
 /** Windfury and Flametongue Totem hits the player did, and their melee swings (hits and misses). */
 export interface WeaponTotemHits {
@@ -282,7 +298,9 @@ export function buildEnvironment(buffs: AuraUptime[], bossDebuffs: AuraUptime[],
   apply(RAID, slotAuras(buffs, BUFF_SLOTS, opts.durationSec), env.raidBuffs, env.detected);
   apply(PARTY, buffs, env.partyBuffs, env.detected);
   const totems = opts.weaponTotems;
-  if (totems && weaponTotemUp(totems.windfury, totems.swings, WINDFURY_PER_SWING)) {
+  if (buffs.some((b) => WINDFURY.names.includes(b.name))) apply([WINDFURY], buffs, env.raidBuffs, env.detected);
+  // Analyses stored before v0.9.30 have the hits only.
+  else if (totems && weaponTotemUp(totems.windfury, totems.swings, WINDFURY_PER_SWING)) {
     env.raidBuffs.windfuryTotem = true;
     env.detected.push('Windfury Totem');
   }
@@ -303,7 +321,10 @@ export function buildEnvironment(buffs: AuraUptime[], bossDebuffs: AuraUptime[],
   apply(INDIVIDUAL, buffs, env.individualBuffs, env.detected);
   const debuffs = slotAuras(bossDebuffs, DEBUFF_SLOTS, opts.durationSec);
   apply(DEBUFFS, debuffs, env.debuffs, env.detected);
-  if (opts.durationSec) env.partialDebuffs = partialDebuffs(debuffs, opts.durationSec);
+  if (opts.durationSec) {
+    env.partialDebuffs = partialAuras(DEBUFFS, debuffs, opts.durationSec);
+    env.partialBuffs = partialAuras(TIMED_TOTEMS, buffs.filter((b) => b.fromShaman), opts.durationSec);
+  }
   // A boss mechanic that made casts free: the sim has no such thing, so the mana it paid for comes as MP5.
   if (opts.freeMana) {
     const { name, uptimePct, mp5, hastePct = 0 } = opts.freeMana;
@@ -340,6 +361,15 @@ export function withDebuffsUp(base: SimEnvironment): { env: SimEnvironment; adde
   };
 }
 
+/** How much of the kill Windfury Totem was up in an environment (0-1). */
+export const windfuryShare = (env: SimEnvironment) => (env.partialBuffs?.windfuryTotem ? coveredLength(env.partialBuffs.windfuryTotem.bands) : env.raidBuffs.windfuryTotem ? 1 : 0);
+
+/** The environment with Windfury Totem up all fight. */
+export function withWindfuryUp(base: SimEnvironment): SimEnvironment {
+  const { windfuryTotem: _w, ...partialBuffs } = base.partialBuffs ?? {};
+  return { ...base, raidBuffs: { ...base.raidBuffs, windfuryTotem: true }, partialBuffs };
+}
+
 const LABELS: Record<string, string> = {
   ...Object.fromEntries([...RAID, ...PARTY, ...INDIVIDUAL, ...DEBUFFS].reverse().map((r) => [r.field, r.label])),
   windfuryTotem: 'Windfury Totem',
@@ -358,23 +388,30 @@ export function withTopRaidBuffs(base: SimEnvironment, others: SimEnvironment[])
   const added: string[] = [];
   if (!others.length) return { env, added };
   const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-  // Debuffs by how much of the kill they were up: where the group's median is clearly higher, theirs, with its times.
-  const uptime = (e: SimEnvironment, key: string) => (e.partialDebuffs?.[key] ? coveredLength(e.partialDebuffs[key].bands) : e.debuffs[key] !== undefined ? 1 : 0);
-  for (const key of new Set(others.flatMap((o) => [...Object.keys(o.debuffs), ...Object.keys(o.partialDebuffs ?? {})]))) {
-    const theirs = [...others].sort((a, b) => uptime(a, key) - uptime(b, key))[Math.floor(others.length / 2)];
-    const [from, to] = [uptime(base, key), uptime(theirs, key)];
-    if (to < from + 0.05) continue;
-    const partial = theirs.partialDebuffs?.[key];
-    env.debuffs[key] = partial?.value ?? theirs.debuffs[key];
-    if (partial) env.partialDebuffs = { ...env.partialDebuffs, [key]: partial };
-    else delete env.partialDebuffs?.[key];
-    const pct = (x: number) => `${Math.round(x * 100)}%`;
-    added.push(`${LABELS[key] ?? key}${from > 0 || to < 1 ? ` (${pct(from)} → ${pct(to)} of the kill)` : ''}`);
-  }
+  // By how much of the kill they were up: where the group's median is clearly higher, theirs, with its times.
+  const topUp = (up: 'debuffs' | 'raidBuffs', partly: 'partialDebuffs' | 'partialBuffs', keys: string[]) => {
+    const uptime = (e: SimEnvironment, key: string) => (e[partly]?.[key] ? coveredLength(e[partly][key].bands) : (e[up] as Record<string, unknown>)[key] !== undefined ? 1 : 0);
+    for (const key of new Set(keys)) {
+      const theirs = [...others].sort((a, b) => uptime(a, key) - uptime(b, key))[Math.floor(others.length / 2)];
+      const [from, to] = [uptime(base, key), uptime(theirs, key)];
+      if (to < from + 0.05) continue;
+      const partial = theirs[partly]?.[key];
+      (env[up] as Record<string, unknown>)[key] = partial?.value ?? (theirs[up] as Record<string, unknown>)[key];
+      if (partial) env[partly] = { ...env[partly], [key]: partial };
+      else delete env[partly]?.[key];
+      const pct = (x: number) => `${Math.round(x * 100)}%`;
+      added.push(`${LABELS[key] ?? key}${from > 0 || to < 1 ? ` (${pct(from)} → ${pct(to)} of the kill)` : ''}`);
+    }
+  };
+  topUp('debuffs', 'partialDebuffs', others.flatMap((o) => [...Object.keys(o.debuffs), ...Object.keys(o.partialDebuffs ?? {})]));
+  // Totems too, once anyone had one for part of their kill; the rest of the buffs are had or not.
+  const timed = [base, ...others].flatMap((o) => Object.keys(o.partialBuffs ?? {}));
+  topUp('raidBuffs', 'partialBuffs', timed);
   for (const section of ['raidBuffs', 'partyBuffs', 'individualBuffs'] as const) {
     const target = env[section] as Record<string, unknown>;
     const keys = new Set(others.flatMap((o) => Object.keys(o[section])));
     for (const key of keys) {
+      if (section === 'raidBuffs' && timed.includes(key)) continue;
       const values = others.map((o) => (o[section] as Record<string, unknown>)[key]).filter((v) => v !== undefined);
       if (values.length < others.length / 2) continue;
       if (values.every((v) => typeof v === 'number')) {

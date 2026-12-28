@@ -23,7 +23,7 @@ function slim(player) {
   const actionsOf = (unit) => (unit.actions ?? []).map((a) => ({ id: a.id, targets: a.targets?.length ? [total(a.targets)] : [] }));
   return {
     // Every iteration's DPS when the request asked for them, rounded to 0.1 to keep the upload small.
-    dps: { avg: player.dps.avg, stdev: player.dps.stdev, ...(player.dps.allValues ? { allValues: player.dps.allValues.map((v) => Math.round(v * 10) / 10) } : {}) },
+    dps: { avg: player.dps.avg ?? 0, stdev: player.dps.stdev ?? 0, ...(player.dps.allValues ? { allValues: player.dps.allValues.map((v) => Math.round(v * 10) / 10) } : {}) },
     // Tank sims: threat and damage taken per second.
     ...(player.threat ? { threat: { avg: player.threat.avg ?? 0, stdev: player.threat.stdev ?? 0 } } : {}),
     ...(player.dtps ? { dtps: { avg: player.dtps.avg ?? 0, stdev: player.dtps.stdev ?? 0 } } : {}),
@@ -50,7 +50,8 @@ self.onmessage = async (event) => {
   }
   if (msg.type === 'sim') {
     try {
-      const raw = self.raidSimJson(msg.request);
+      // The sim adds up the targets itself (wowsims-patches/totals-json.patch); `slim` still rounds and names what's sent.
+      const raw = (self.raidSimTotalsJson ?? self.raidSimJson)(msg.request);
       const out = raw ? JSON.parse(raw) : undefined;
       if (!out) throw new Error('WoWSims could not read the request');
       if (out.error?.message) throw new Error(out.error.message.split('\n')[0]);

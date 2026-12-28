@@ -141,7 +141,9 @@ export async function analyze(
   const chosen: ComparisonGroup =
     picked0.mode === 'top' && ranked !== undefined && ranked < TOP_N
       ? { ...picked0, description: `Only ${top.length === 1 ? 'one other parse' : `${top.length} other parses`} of your spec ${top.length === 1 ? 'is' : 'are'} ranked on this boss so far: expect more noise than against ten.` }
-      : picked0;
+      : picked0.mode === 'top' && top.length < TOP_N
+        ? { ...picked0, got: top.length, description: `${top.length} of the 10 best parses of your spec on this boss: the others couldn't be read. Expect a little more noise.` }
+        : picked0;
   // A failed lookup says why: "no rankings yet" would be wrong while Warcraft Logs is only rate limiting.
   const fallback =
     mode === 'auto' && tried.length
@@ -452,6 +454,8 @@ export async function collectTopPlayers(
       !(exclude?.name && c.name === exclude.name && (!exclude.server || !c.server || c.server === exclude.server)),
   );
   let next = 0;
+  // Those who couldn't be collected, by why: usually one reason for all of them (Warcraft Logs' request limit).
+  const skipped = new Map<string, string[]>();
   // Collect in parallel batches until we have enough.
   while (top.length < count && next < candidates.length && next < count + 10) {
     const batch = candidates.slice(next, next + (count - top.length));
@@ -469,9 +473,16 @@ export async function collectTopPlayers(
     );
     results.forEach((res, i) => {
       if (res.status === 'fulfilled') top.push(res.value);
-      else warnings.push(`Skipped rank ${batch[i].rank} (${batch[i].name}): ${res.reason?.message ?? res.reason}`);
+      else {
+        const why = String(res.reason?.message ?? res.reason);
+        skipped.set(why, [...(skipped.get(why) ?? []), `rank ${batch[i].rank} (${batch[i].name})`]);
+      }
     });
     log(`Collected ${top.length}/${count} players to compare with`);
+  }
+  for (const [why, who] of skipped) {
+    const names = who.length > 4 ? `${who.length} players, from ${who[0]} to ${who.at(-1)}` : who.join(', ');
+    warnings.push(`Skipped ${names}: ${why}`);
   }
   return top.sort((a, b) => (a.fight.rank ?? Infinity) - (b.fight.rank ?? Infinity));
 }

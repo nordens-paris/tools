@@ -171,17 +171,18 @@ export interface SpecConfig {
      */
     aplGroups?: { enable?: string[]; disable?: string[] };
     /**
-     * APL groups switched on when the player cast a spell (group name -> cast name) and off when they didn't:
-     * the rotation weaves Rend or Sunders only if the player did. Runs before aplGroups.
+     * APL groups switched on when the player cast a spell often enough to be part of their rotation (group name -> cast
+     * name, castOften) and off when they didn't: the rotation weaves Rend or Sunders only if the player did. `once`: any
+     * cast is enough (a long cooldown). Runs before aplGroups.
      */
-    aplGroupsByCast?: Record<string, string>;
+    aplGroupsByCast?: Record<string, string | { cast: string; once: true }>;
     /**
      * Change the APL's priority list in place, for rotation changes groups can't switch: e.g.
      * moving an action up so the sim plays like top players, or a seal the player chose. Runs after aplGroups.
      */
     aplEdit?: (priorityList: AplListItem[], player: PlayerUse) => void;
     /** As aplEdit, for changes to the groups and variables too (a warlock's Hellfire on adds). Runs after aplEdit. */
-    aplRewrite?: (apl: AplRotation, player: PlayerUse, aplFile: string) => void;
+    aplRewrite?: (apl: AplRotation, player: PlayerUse, aplFile: string, fight?: AplFight) => void;
     /**
      * Rotation spells the sim only casts when the player cast them in the log (by cast name): e.g.
      * Immolate or Siphon Life for warlocks who skip them. The APL's actions for them are switched off. With `onSelf`,
@@ -246,12 +247,28 @@ export interface SpecConfig {
   };
 }
 
+/** What the rotation is played against, for the APL hooks. */
+export interface AplFight {
+  /** The target that is only up while at least three adds are: when it comes next is when the next wave does. */
+  waveTarget?: number;
+}
+
 /** What the player did, for the APL hooks: cast names and pet summons, their own auras, and the buffs they had. */
 export interface PlayerUse {
   used: string[];
+  /** Casts per minute alive of each cast in `used`, for castOften. */
+  perMinute?: Record<string, number>;
   ownAuras: string[];
   buffs?: string[];
 }
+
+/**
+ * Whether a spell was part of the player's rotation: a stray cast isn't. A hunter who cast Aimed Shot once would
+ * otherwise get a sim that casts it on cooldown, in place of Multi-Shot. About a fifth of what the spell's cooldown (or
+ * duration) allows is enough; 0.5 a minute for the rest. Without rates, any cast counts.
+ */
+export const castOften = (player: Pick<PlayerUse, 'used' | 'perMinute'>, name: string, perMinute = 0.5) =>
+  player.used.includes(name) && (player.perMinute?.[name] ?? Infinity) >= perMinute;
 
 export const castLabel = (spec: SpecConfig, name: string) => spec.castLabels[name] ?? name;
 

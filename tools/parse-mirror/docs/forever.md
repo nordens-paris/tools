@@ -37,7 +37,7 @@ tests. This page collects what's particular to Forever, and how the sim is kept 
 | `baseline` | No group: your fight against the sim of your own setup | When there are neither rankings nor other logs |
 
 In `baseline` the sim makes one row, "Your sim": your setup, played the way the sim plays it, without
-luck. It has rank 1, so the DPS gap tiles and Play by ability work unchanged: gear and kill time are 0,
+luck. It has rank 1, so the DPS gap tiles and Play by ability work unchanged: gear, raid buffs and kill length are 0,
 and the difference is split into play and luck. The sim isn't scaled (k = 1); nor is it with fewer than
 three players in the group (`simScale` in `shared/dpsGap.ts`), because one or two players' own play
 would otherwise set the scale. Execution follows the same rule: below three players it's against your own sim, unscaled. Findings in `baseline` are only those with a fixed answer (hit cap, missing
@@ -86,7 +86,8 @@ the page.
 The patch `request-error-text.patch` makes `raidSimJson` return the protobuf error instead of `null`, so
 an unknown field can be seen. `timed-adds.patch` adds a target AI (preset 99990, "Timed Add") that spawns and dies at
 the times in its target inputs, so a sim can fight a log's adds; see [Adds](#adds) under The raids. `logged-hits.patch` gives a
-player rage and Enrage at the times in the log, and `logged-sunders.patch` has other warriors' Sunder Armor land when it did; see [sim-accuracy.md](sim-accuracy.md#patches-in-wowsims-wowsims-patches).
+player rage and Enrage at the times in the log, `logged-fears.patch` takes them out while a boss has them feared, `logged-sunders.patch` has other warriors' Sunder Armor land when it did,
+`damage-windows.patch` gives a boss its phases, `consecration-bonus.patch` puts Consecration's bonus on 16 enemies instead of 4, and `totals-json.patch` makes the browser's answers small; see [sim-accuracy.md](sim-accuracy.md#patches-in-wowsims-wowsims-patches).
 
 ## Consumables and boss mechanics
 
@@ -105,7 +106,7 @@ player rage and Enrage at the times in the log, and `logged-sunders.patch` has o
   owner's haste rating in the sim since WoWSims 1.0.156, and do so in the logs: on Well of Sorrow a succubus swings every
   2.0 s at no stacks on its warlock and 0.88 s at about 45. The sim setup lists both.
 - **Mana with no buff:** Blessing of Wisdom (a tick every 5 s from the paladin) and Mana Tide Totem (four ticks, 3 s
-  apart) show only as mana gains on the player, never in the buff table or the pull's auras. `manaTicksAsBuffs` in
+  apart) show only as mana gains on the player, never in the buff table or the pull's auras. Mana Spring Totem the same, every 2 s, at full mana too. `manaTicksAsBuffs` in
   `collect.ts` makes them into buffs (uptime from the ticks, Mana Tide's uses from their groups), so the sim's
   environment finds them.
 - **Class buffs off at each death:** the log removes Arcane Intellect, Fortitude, Mark of the Wild, Divine Spirit,
@@ -297,8 +298,9 @@ player rage and Enrage at the times in the log, and `logged-sunders.patch` has o
   cast Innervate. Nature's Reach gives 2 % spell and melee hit per rank, also for Feral. Tried on
   dungeon logs: 92 % of the sim on a Drakkisath pull and 76 % on a Valthalak pull; a druid who cast Wrath
   instead of Starfire during Eclipse was at 49 %.
-- **Weapon totems:** Windfury and Flametongue Totem are found from their hits (Windfury Totem, Flametongue Attack 16368)
-  per melee swing and only count when they were up at least 40 % of the fight (`weaponTotemUp` in `sim/environment.ts`).
+- **Weapon totems:** Windfury Totem's times come from its extra attacks
+  (see [architecture.md](architecture.md#raid-buffs-and-totems)). Flametongue Totem is found from its hits (Flametongue Attack 16368)
+  per melee swing and only counts when it was up at least 40 % of the fight (`weaponTotemUp` in `sim/environment.ts`), as Windfury does in tank sims.
   The sim reports Flametongue Totem's hits under the totem's summon (16387), so `luck.ts` calls it "Flametongue Attack".
   Tried on UBRS logs: a cat with 3 Windfury hits on 69 swings had the totem a fifth of the time; the sim gave them
   it all fight and 44 DPS too much.
@@ -420,15 +422,53 @@ What the fights do to the analysis (measured on two kills of each boss, December
 | Time-Lost Battalion, the councils | Each tank holds a different boss | The tank sim uses the boss you tanked |
 | Tracker Stillwind, Elder Tangleclaw | Swing about once a second | From the log, as for every boss |
 
+### Boss phases
+
+Some bosses take more damage for a while, or none. The log shows it as a buff on the boss itself (`BOSS_PHASES` in `server/game.ts`,
+read by `server/analysis/phases.ts`), and the damage was measured from players' normal hits:
+
+| Boss | Buff | Damage taken |
+|---|---|---|
+| Nythus | Unstable Dream (1270643), 30 s | +15% (measured 1.148), and the raid is 20% faster |
+| | Dreamless Waking (1270648), the 10 s after | double (2.004) |
+| Gharalis | While Kathris is out | None: hits on him do 1 damage |
+| | Unstable Possession (1287664), from her leaving to the kill | +20% (1.194) |
+
+Unstable Dream's speed has no buff in the log. It was found in the players' own times (December 2026): melee swings and Auto Shots come 1.20 times as fast
+in it, and so does every cast measured, from Scorch to Chain Heal, with the spells' global cooldown (1.45 to 1.20 s). A warrior's stays at 1.5 s.
+In Dreamless Waking all of it is back to usual. In the sim it is attack and cast speed on each player (`raid_speed` in `damage-windows.patch`). A hunter's pet speeds
+up with its owner there and in the logs; a warlock's Infernal doesn't in the logs, and the sim has none.
+
+No event marks the start of Gharalis' immune phase, so it runs from the player's last real hit on him to Unstable Possession. Kathris counts as an
+add for that time only (`addsInPhases`): stray hits on her later had the sims cleave. An add not hit for 20 s and then hit again
+is two visits. With the phases in, the top 10 went from 73 to 95% of their sims there for Fury, from 81 to 97% for Shadow. On Nythus Fury went from 119 to 110% with the damage, and to 97% with the speed and the boss's real armor.
+
+Khalith is fought together with Broodweaver Arrax. A second boss a player hits at the same time counts as an add
+(`severalBosses.ts`); Fury's top 10 went from 121 to 105% of their sims, and to 102% with each boss's own armor and debuffs.
+
+**Several bosses.** The sim's boss stands for the one the player did the most damage to of those they were hitting at the moment, "Boss 2" for the next. The debuff table has all
+bosses together, so on the encounters with more than one Boss (Council of Thorns, Time-Lost Battalion, Khalith, Bandalar with the Council's elders, Sylvestris and
+Stormwraith, the Sayaad) one more request, the sims' debuffs applied and removed (13 to 170 events a kill), says which boss had them. The first boss gets the bands of the one it stands for. A second boss gets the
+debuffs that were on it for 40% of that time or more, and the armor from the player's own hits on it, which has the Sunders taken off already. On the Council that ranged from 976 to 3731 between
+kills. Curse of the Elements was on nearly every second boss.
+
 ### Adds
 
 Warcraft Logs ranks damage on adds, so a sim with the boss alone put AoE players far over it (Kimjong Jonas, Frost, on
 Bandalar: 116% of a one-target sim). `server/analysis/adds.ts` reads the adds from the player's own damage events:
-each add they hit (by its instance in the log) is up from their first hit on it to its death. The deaths come with the
-player's summary events request (`target.disposition="enemy" and type="death"`), so it costs no extra request. No
-death: up to the last hit plus a second, or to the end when that hit came in the last 3 s. Under 3% of the
+each add they hit (by its instance in the log) is up from their first hit on it to a second after their last, or to
+its death if that came sooner. Until v0.9.30 it stayed until it died, also when the player had turned away and the raid finished it: on Onyxia Balance's top 10 went from
+79 to 82% of their sims with the change, and the other bosses moved 2 points at most. The deaths come with the
+player's summary events request (`type="death"`, everyone's: `target.disposition` is missing for some bosses, Nythus among them), so it costs no extra request. An add
+without a death whose last hit came in the last 3 s stays to the end. Under 3% of the
 player's damage on adds makes no add fight; at most 40 adds go in, the most hit first. Each sim (yours, each top
 player's, the what-ifs) gets its own player's adds.
+
+On the Council of Thorns the log's numbers aren't enough to tell the Treants apart (`server/analysis/enemies.ts`). Two that are alive can have the same number: one tick then
+hits "Treant 2" twice, yards apart. And one that dies stands up again under its number 1 to 6 seconds later. The first is known from such a tick and followed by health, the second
+from the death event; a jump back to full health alone is a heal. Counted that way the top 10's kills had 35, 36, 42, 48 or 54 Treants, waves of six, and
+the sims have as many up at once as the logs show being hit. Before, up to half of them were missing. Retribution's top 10 went from 156 to 97 % of their sims there with this,
+Consecration's bonus and the old Dragonbreath Chili left out, Enhancement's from 125 to 94 %.
 
 Elder Minderel's Huntresses (Aelandra, Sylandris and the Blackthorne Huntress) fight on mounts, and since WoWSims 1.0.145
 a mounted target takes double from an Arms warrior's Spearing Strike: `MOUNTED_ADDS` in `server/sim/request.ts` marks
@@ -471,7 +511,9 @@ fights the adds you engaged, not the ones you ignored: not hitting adds at all s
 - **Bosses:** `npx tsx --env-file=.env scripts/dev/raid-encounters.ts` shows the encounter IDs per zone and which
   ones `server/game.ts` lacks. Add each boss under its ID with `mobType`. The sim's bonuses against a creature type
   (Spearing Strike against Giant and Dragonkin, Mark of the Champion) only work when the type is set; without an
-  entry the boss is simmed as level 63 with 3731 armor and unknown type. The logs and the game's client tables give
+  entry the boss is simmed as level 63 with 3731 armor and unknown type. Check the armor too: every damage event in a log
+  carries the target's `armor` at that moment, so the first hits before a debuff show it. Six bosses have 3022
+  ([sim-accuracy.md](sim-accuracy.md#armor)). The logs and the game's client tables give
   no creature type, and Wowhead's NPC pages draw it with JavaScript; its tooltip JSON has it:
   `https://nether.wowhead.com/forever/tooltip/npc/<NPC ID>` ("Humanoid (Elite)"). The boss NPC IDs are the `guid` of
   the report's enemies of type Boss. Every Hyjal and Barrow Deeps boss is in `server/game.ts` this way (12 December

@@ -9,6 +9,7 @@ import rogue from '../../data/wowsims/talents/rogue.json' with { type: 'json' };
 import shaman from '../../data/wowsims/talents/shaman.json' with { type: 'json' };
 import warlock from '../../data/wowsims/talents/warlock.json' with { type: 'json' };
 import warrior from '../../data/wowsims/talents/warrior.json' with { type: 'json' };
+import noDps from '../../data/talent-no-dps.json' with { type: 'json' };
 
 type TalentTrees = { name: string; talents: { name: string; field: string; spellId: number; definitionId: number; maxPoints: number }[] }[];
 
@@ -27,6 +28,23 @@ export function talentPoints(className: string, talents: string): Map<string, nu
   const out = new Map<string, number>();
   trees.forEach((tree, ti) => tree.talents.forEach((t, i) => out.set(t.name, Number(parts[ti]?.[i] ?? 0))));
   return out;
+}
+
+/** The talents that do nothing for a spec's DPS in the sim (scripts/talent-dps.ts): threat, healing, survival and what it doesn't model. */
+export const noDpsTalents = (specKey: string): Set<string> => new Set((noDps as Record<string, string[]>)[specKey] ?? []);
+
+/** Most points per talent name. */
+export const talentMax = (className: string): Map<string, number> => new Map(treesOf(className).flatMap((tree) => tree.talents.map((t) => [t.name, t.maxPoints] as const)));
+
+/** A talent string with other points in one talent. */
+export function withTalent(className: string, talents: string, talentName: string, points: number): string {
+  const parts = talents.split('-');
+  return treesOf(className)
+    .map((tree, ti) => {
+      const digits = tree.talents.map((t, i) => (t.name === talentName ? String(points) : (parts[ti]?.[i] ?? '0')));
+      return digits.join('').replace(/0+$/, '');
+    })
+    .join('-');
 }
 
 /** Points in a named talent, e.g. talentRank('Warlock', talents, 'Demonic Sacrifice'). */

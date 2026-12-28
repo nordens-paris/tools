@@ -1,0 +1,87 @@
+diff --git a/proto/api.proto b/proto/api.proto
+--- a/proto/api.proto
++++ b/proto/api.proto
+@@ -18,6 +18,11 @@ import "shaman.proto";
+ import "warlock.proto";
+ import "warrior.proto";
+ 
++message LoggedFear {
++	double from_sec = 1;
++	double to_sec = 2;
++}
++
+ // NextIndex: 62
+ message Player {
+ 	// Proto version at the time Player were saved.
+@@ -43,6 +48,9 @@ message Player {
+ 
+ 	IndividualBuffs buffs = 8;
+ 
++	// Parse Mirror: when a boss feared or stunned the player in a log, in order of time.
++	repeated LoggedFear logged_fears = 9992;
++
+ 	oneof spec {
+ 		BalanceDruid balance_druid = 12;
+ 		FeralCatDruid feral_cat_druid = 13;
+diff --git a/sim/core/character.go b/sim/core/character.go
+--- a/sim/core/character.go
++++ b/sim/core/character.go
+@@ -88,6 +88,8 @@ type Character struct {
+ 
+ 	Pets []*Pet // cached in AddPet, for advance()
+ 
++	loggedFears []*proto.LoggedFear // Parse Mirror: see logged_fears.go.
++
+ 	talents []*proto.ActionID // Every talent with points in it, at its talent_spell_id and held rank.
+ 
+ 	// Used for manually modifying a rotation before it's constructed
+@@ -142,6 +144,7 @@ func NewCharacter(party *Party, partyIndex int, player *proto.Player) Character
+ 	}
+ 	character.GCD = character.NewTimer()
+ 	character.RotationTimer = character.NewTimer()
++	character.loggedFears = player.LoggedFears
+ 
+ 	character.Label = fmt.Sprintf("%s (#%d)", character.Name, character.Index+1)
+ 
+@@ -309,6 +312,8 @@ func (character *Character) addUniversalStatDependencies(healthPerStamina float6
+ 
+ // Returns a partially-filled PlayerStats proto for use in the CharacterStats api call.
+ func (character *Character) applyAllEffects(agent Agent, raidBuffs *proto.RaidBuffs, partyBuffs *proto.PartyBuffs, individualBuffs *proto.IndividualBuffs) *proto.PlayerStats {
++	character.registerLoggedFears()
++
+ 	playerStats := &proto.PlayerStats{}
+ 
+ 	measureStats := func() *proto.UnitStats {
+diff --git a/sim/core/logged_fears.go b/sim/core/logged_fears.go
+new file mode 100644
+--- /dev/null
++++ b/sim/core/logged_fears.go
+@@ -0,0 +1,28 @@
++package core
++
++import (
++	"fmt"
++)
++
++// Parse Mirror: the times a boss feared or stunned the player in a log. They can't cast or shoot for as long as it lasted
++// there, as under the sim's own fears (incapacitate.go).
++func (character *Character) registerLoggedFears() {
++	fears := character.loggedFears
++	if len(fears) == 0 {
++		return
++	}
++	auras := make([]*Aura, len(fears))
++	for i, fear := range fears {
++		auras[i] = character.RegisterFearAura(fmt.Sprintf("Logged Fear %d", i+1), ActionID{}, DurationFromSeconds(fear.ToSec-fear.FromSec))
++	}
++	character.RegisterResetEffect(func(sim *Simulation) {
++		for i, fear := range fears {
++			pa := sim.GetConsumedPendingActionFromPool()
++			pa.NextActionAt = DurationFromSeconds(fear.FromSec)
++			pa.OnAction = func(sim *Simulation) {
++				ApplyFear(sim, auras[i])
++			}
++			sim.AddPendingAction(pa)
++		}
++	})
++}
