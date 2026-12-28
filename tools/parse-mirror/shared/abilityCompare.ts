@@ -1,9 +1,11 @@
 // What the players you're compared with do differently, from the logs alone: per ability the casts, the targets each hit
 // lands on and the DPS, yours next to the group's median. No sim, so it holds where the sims fit a kill poorly.
+import { aliveSec } from './death.ts';
 import type { PlayerFight } from './types.ts';
 
 /** One side of an ability: yours, or the group's median. */
 export interface AbilitySide {
+  /** Per second alive, like the casts: over the whole kill, a player who died would seem to hit too weakly with everything. */
   dps: number;
   /** The part of `dps` on adds. */
   addDps: number;
@@ -28,6 +30,8 @@ export interface AbilityDiff {
   users: number;
   /** Channelled: a cast with fewer ticks was cut short. */
   channel?: true;
+  /** Damage on charmed raid members: nothing to copy. */
+  onRaid?: true;
 }
 
 const median = (xs: number[]) => {
@@ -36,19 +40,21 @@ const median = (xs: number[]) => {
   return !s.length ? 0 : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
+/** The row for damage on raid members a boss had charmed. */
+export const CHARMED = 'Charmed raid members';
+
 /** An ability's name for the page, and the cast behind its damage: the log calls Hellfire's burn "Hellfire Effect". */
 export const abilityLabel = (name: string) => name.replace(/^Pet: /, '').replace(/ Effect$/, '');
 
 function sideOf(p: PlayerFight, name: string): AbilitySide {
   const d = p.abilityDamage?.find((a) => a.name === name);
   const cast = [name, name.replace(/ Effect$/, '')].flatMap((n) => p.casts.find((c) => c.name === n) ?? [])[0];
-  const deadSec = p.diedAtSec === undefined ? 0 : (p.backAtSec ?? p.durationSec) - p.diedAtSec;
-  const minutes = (p.durationSec - deadSec) / 60;
+  const alive = aliveSec(p);
   return {
-    dps: d && p.durationSec ? d.damage / p.durationSec : 0,
-    addDps: d && p.durationSec ? d.addDamage / p.durationSec : 0,
+    dps: d && alive > 0 ? d.damage / alive : 0,
+    addDps: d && alive > 0 ? d.addDamage / alive : 0,
     ...(cast ? { perMinute: cast.perMinute } : {}),
-    hitsPerMinute: d && minutes > 0 ? d.hits / minutes : 0,
+    hitsPerMinute: d && alive > 0 ? (d.hits * 60) / alive : 0,
     targets: d?.targets ?? 0,
     ...(d?.ticks && cast?.casts ? { ticksPerCast: d.ticks / cast.casts } : {}),
   };
@@ -90,6 +96,7 @@ export function abilityDiffs(you: PlayerFight, top: PlayerFight[]): AbilityDiff[
         gap: dps - mine.dps,
         users: used.length,
         ...(channel ? { channel } : {}),
+        ...(name === CHARMED ? { onRaid: true as const } : {}),
       };
     })
     .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
@@ -98,7 +105,7 @@ export function abilityDiffs(you: PlayerFight, top: PlayerFight[]): AbilityDiff[
 /** Fewer than this share of theirs is a real difference in casts, targets or damage per cast. */
 const FEWER = 0.8;
 
-export type DiffReason = 'unused' | 'casts' | 'targets' | 'castsAndTargets' | 'fewerTicks' | 'perCast' | 'theySkip' | 'more' | 'even';
+export type DiffReason = 'unused' | 'casts' | 'targets' | 'castsAndTargets' | 'fewerTicks' | 'perCast' | 'theySkip' | 'more' | 'even' | 'onRaid';
 
 /** Your casts of a channel or a DoT ticked less often than theirs: channels cut short, DoTs renewed too soon or on a dying target. */
 export const fewerTicks = ({ you, group }: AbilityDiff) => you.ticksPerCast !== undefined && (group.ticksPerCast ?? 0) >= 1.5 && you.ticksPerCast < FEWER * group.ticksPerCast!;
@@ -109,6 +116,7 @@ export const cutShort = (diff: AbilityDiff) => !!diff.channel && fewerTicks(diff
 /** Why the DPS on an ability differs: what you did less of. */
 export function diffReason(diff: AbilityDiff): DiffReason {
   const { you, group, gap } = diff;
+  if (diff.onRaid) return 'onRaid';
   if (group.dps < 1) return 'theySkip';
   const uses = (s: AbilitySide) => s.perMinute ?? s.hitsPerMinute;
   if (you.dps <= 0) return 'unused';
@@ -155,10 +163,11 @@ export function diffText(diff: AbilityDiff): string | undefined {
  * The ability the group gets most out of by casting it more often, on more targets or (a channel) for longer than you:
  * something to do, unlike a proc or a harder hit. `skip`: abilities another card covers. `bossOnly`: the adds have a card of their own, so only
  * the damage on the boss counts. Casting it takes the place of something else, so it's never worth more than what the
- * group is ahead with over all they cast: with none of that, your own choice was as good.
+ * group is ahead with over all they cast: with none of that, your own choice was as good. `aliveShare`: the DPS here is per second
+ * alive, and a card's is of the whole kill.
  */
-export function abilityToFix(diffs: AbilityDiff[], opts: { minDps: number; skip?: string[]; bossOnly?: boolean }): AbilityFix | undefined {
-  const { minDps, skip = [], bossOnly } = opts;
+export function abilityToFix(diffs: AbilityDiff[], opts: { minDps: number; skip?: string[]; bossOnly?: boolean; aliveShare?: number }): AbilityFix | undefined {
+  const { minDps, skip = [], bossOnly, aliveShare = 1 } = opts;
   const part = (s: AbilitySide) => (bossOnly ? s.dps - s.addDps : s.dps);
   const ahead = diffs.filter((d) => d.group.perMinute !== undefined && !skip.includes(d.name)).reduce((sum, d) => sum + part(d.group) - part(d.you), 0);
   const fixes = diffs.flatMap((diff): AbilityFix[] => {
@@ -169,7 +178,7 @@ export function abilityToFix(diffs: AbilityDiff[], opts: { minDps: number; skip?
     const casts = group.perMinute > 0 ? Math.min(1, (you.perMinute ?? 0) / group.perMinute) : 1;
     const targets = !bossOnly && group.targets >= 1.5 ? Math.min(1, you.targets / group.targets) : 1;
     const ticks = cutShort(diff) ? you.ticksPerCast! / group.ticksPerCast! : 1;
-    const dps = Math.min(ahead, part(group) - part(you), part(group) * (1 - (reason === 'unused' ? 0 : casts * targets * ticks)));
+    const dps = aliveShare * Math.min(ahead, part(group) - part(you), part(group) * (1 - (reason === 'unused' ? 0 : casts * targets * ticks)));
     return dps >= minDps ? [{ diff, reason, dps }] : [];
   });
   return fixes.sort((a, b) => b.dps - a.dps)[0];

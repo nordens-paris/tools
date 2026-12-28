@@ -1,19 +1,21 @@
 diff --git a/proto/api.proto b/proto/api.proto
 --- a/proto/api.proto
 +++ b/proto/api.proto
-@@ -18,6 +18,11 @@ import "shaman.proto";
+@@ -18,6 +18,13 @@ import "shaman.proto";
  import "warlock.proto";
  import "warrior.proto";
  
 +message LoggedFear {
 +	double from_sec = 1;
 +	double to_sec = 2;
++	// The boss holds everyone, pets too, as a stun: nothing that breaks or prevents a fear helps.
++	bool holds_all = 3;
 +}
 +
  // NextIndex: 62
  message Player {
  	// Proto version at the time Player were saved.
-@@ -43,6 +48,9 @@ message Player {
+@@ -43,6 +50,9 @@ message Player {
  
  	IndividualBuffs buffs = 8;
  
@@ -56,32 +58,56 @@ diff --git a/sim/core/logged_fears.go b/sim/core/logged_fears.go
 new file mode 100644
 --- /dev/null
 +++ b/sim/core/logged_fears.go
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,52 @@
 +package core
 +
 +import (
 +	"fmt"
++	"time"
 +)
 +
 +// Parse Mirror: the times a boss feared or stunned the player in a log. They can't cast or shoot for as long as it lasted
-+// there, as under the sim's own fears (incapacitate.go).
++// there, as under the sim's own fears (incapacitate.go). One that held everyone (holds_all) is a stun, on their pets too.
 +func (character *Character) registerLoggedFears() {
 +	fears := character.loggedFears
 +	if len(fears) == 0 {
 +		return
 +	}
-+	auras := make([]*Aura, len(fears))
++	apply := make([]func(sim *Simulation), len(fears))
 +	for i, fear := range fears {
-+		auras[i] = character.RegisterFearAura(fmt.Sprintf("Logged Fear %d", i+1), ActionID{}, DurationFromSeconds(fear.ToSec-fear.FromSec))
++		label := fmt.Sprintf("Logged Fear %d", i+1)
++		duration := DurationFromSeconds(fear.ToSec - fear.FromSec)
++		if fear.HoldsAll {
++			apply[i] = character.holdWithPets(label, duration)
++			continue
++		}
++		aura := character.RegisterFearAura(label, ActionID{}, duration)
++		apply[i] = func(sim *Simulation) { ApplyFear(sim, aura) }
 +	}
 +	character.RegisterResetEffect(func(sim *Simulation) {
 +		for i, fear := range fears {
 +			pa := sim.GetConsumedPendingActionFromPool()
 +			pa.NextActionAt = DurationFromSeconds(fear.FromSec)
-+			pa.OnAction = func(sim *Simulation) {
-+				ApplyFear(sim, auras[i])
-+			}
++			pa.OnAction = apply[i]
 +			sim.AddPendingAction(pa)
 +		}
 +	})
++}
++
++func (character *Character) holdWithPets(label string, duration time.Duration) func(sim *Simulation) {
++	units := []*Unit{&character.Unit}
++	for _, pet := range character.Pets {
++		units = append(units, &pet.Unit)
++	}
++	auras := make([]*Aura, len(units))
++	for i, unit := range units {
++		auras[i] = unit.RegisterStunAura(label, ActionID{}, duration)
++	}
++	return func(sim *Simulation) {
++		for i, unit := range units {
++			if unit.IsEnabled() {
++				ApplyStun(sim, auras[i])
++			}
++		}
++	}
 +}

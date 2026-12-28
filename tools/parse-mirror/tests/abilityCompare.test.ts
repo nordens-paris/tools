@@ -6,8 +6,9 @@ import { abilityDamage } from '../server/analysis/abilityDamage.ts';
 import { damageName } from '../server/analysis/abilityNames.ts';
 import { damagePace } from '../server/analysis/pace.ts';
 import type { WclEvent } from '../server/wcl/types.ts';
-import { abilityDiffs, abilityToFix, diffReason, diffText } from '../shared/abilityCompare.ts';
+import { CHARMED, abilityDiffs, abilityToFix, diffReason, diffText } from '../shared/abilityCompare.ts';
 import type { AnalysisResult, Finding, PlayerFight, SimResult } from '../shared/types.ts';
+import { likeYou, playStyle } from '../shared/playStyle.ts';
 import { fixFirst } from '../web/src/fixFirst.ts';
 
 const ME = 7;
@@ -178,4 +179,49 @@ test('a card for harder casts needs the group’s casts to do more, not only the
   const harder = fixFirst(analysis(you, three({ 'Death Mark': { cpm: 5, dps: 330 }, Melee: { dps: 900 } }), []), undefined, play(4500), G);
   assert.deepEqual([harder[0].title, harder[0].text], ['Get more out of each Death Mark', '2,760 damage a cast, the top 10 3,960.']);
   assert.deepEqual(fixFirst(analysis(you, three({ 'Death Mark': { cpm: 5, dps: 235 }, Melee: { dps: 900 } }), []), undefined, play(4500), G), []);
+});
+
+test('dead for part of the kill: rates are per second alive, and staying alive has a card', () => {
+  const top = three({ Pyroblast: { cpm: 5, dps: 1000 }, 'Hammer of Wrath': { cpm: 2, dps: 200 } });
+  // Dead from halfway, as good as they are until then.
+  const you = { ...fight({ Pyroblast: { cpm: 5, dps: 500 }, 'Hammer of Wrath': { dps: 0 } }), diedAtSec: 50 };
+  const pyro = abilityDiffs(you, top).find((d) => d.name === 'Pyroblast')!;
+  assert.deepEqual([pyro.you.dps, pyro.gap], [1000, 0]);
+  assert.deepEqual(fixFirst(analysis(you, top, []), undefined, undefined, G).map((i) => [i.title, Math.round(i.dps!), i.text]), [['Stay alive', 500, 'You were dead for 0:50 of the 1:40 kill.']]);
+  // Half the casts while alive too: worth its share of the whole kill.
+  const slow = { ...fight({ Pyroblast: { cpm: 2.5, dps: 250 } }), diedAtSec: 50 };
+  assert.deepEqual(fixFirst(analysis(slow, top, []), undefined, undefined, G).map((i) => [i.title, Math.round(i.dps!)]), [['Stay alive', 250], ['Cast Pyroblast more often', 250]]);
+});
+
+test('time not casting and casting the main spell less is one card', () => {
+  const you = fight({ Pyroblast: { cpm: 3, dps: 600 }, Scorch: { cpm: 5, dps: 400 } });
+  const idle: Finding = { severity: 'medium', area: 'Rotation', title: 'Time not casting', detail: '', fix: { title: 'Keep casting', text: '20 s idle.', dps: 150, reason: 'idle' } };
+  const cards = (top: PlayerFight[]) => fixFirst(analysis(you, top, [idle]), undefined, undefined, G).map((i) => [i.title, Math.round(i.dps!), i.text]);
+  assert.deepEqual(cards(three({ Pyroblast: { cpm: 5, dps: 1000 }, Scorch: { cpm: 5, dps: 400 } })), [['Cast Pyroblast more often', 400, 'You: 3.0 casts a minute, the top 10 5.0. 20 s idle.']]);
+  assert.deepEqual(cards(three({ Pyroblast: { cpm: 3, dps: 600 }, Scorch: { cpm: 5, dps: 400 } })), [['Keep casting', 150, '20 s idle.']]);
+});
+
+test('a melee hunter is compared with the melee hunters', () => {
+  const hunter = (uses: Record<string, Use>, rank?: number) => ({ ...fight(uses, rank), className: 'Hunter' });
+  const melee = (rank?: number, raptor = 300) => hunter({ Melee: { dps: 300 }, 'Raptor Strike': { cpm: raptor / 60, dps: raptor } }, rank);
+  const shooter = (rank: number) => hunter({ 'Auto Shot': { dps: 400 }, 'Aimed Shot': { cpm: 5, dps: 500 } }, rank);
+  const you = melee();
+  const mixed = [shooter(1), melee(2, 600), melee(3, 600), shooter(4), melee(5, 600)];
+  assert.deepEqual([playStyle(you), playStyle(shooter(1)), playStyle(fight({ Melee: { dps: 5 } }))], ['melee', 'ranged', undefined]);
+  const like = likeYou(you, mixed);
+  assert.deepEqual([like.peers.map((p) => p.rank), like.others.map((p) => p.rank), like.noun], [[2, 3, 5], [1, 4], 'in melee']);
+  assert.deepEqual(fixFirst(analysis(you, mixed, []), undefined, undefined, G).map((i) => [i.title, i.text]), [['Cast Raptor Strike more often', 'You: 5.0 casts a minute, the top 10 in melee 10.0.']]);
+  // Too few who play your way: the card says it's another way to play.
+  const few = [shooter(1), shooter(2), shooter(3), melee(4)];
+  assert.equal(likeYou(you, few).peers.length, 4);
+  assert.deepEqual(fixFirst(analysis(you, few, []), undefined, undefined, G).map((i) => [i.title, i.text]), [['Try playing from range', '3 of the top 10 play from range, you in melee.']]);
+  // Two of each is no majority.
+  assert.ok(!fixFirst(analysis(you, [shooter(1), shooter(2), melee(3), melee(4)], []), undefined, undefined, G).some((i) => i.title.startsWith('Try')));
+});
+
+test('damage on charmed raid members is a row of its own, and never something to do more of', () => {
+  const charmed = (dps: number, rank?: number) => { const p = fight({ Scorch: { cpm: 5, dps: 400 }, [CHARMED]: { dps } }, rank); return p; };
+  const diffs = abilityDiffs(charmed(0), [charmed(90, 1), charmed(80, 2), charmed(100, 3)]);
+  assert.deepEqual([diffs[0].name, diffs[0].onRaid, diffReason(diffs[0])], [CHARMED, true, 'onRaid']);
+  assert.equal(abilityToFix(diffs, { minDps: 10 }), undefined);
 });

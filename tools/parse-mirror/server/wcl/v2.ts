@@ -16,6 +16,7 @@ import type { WclParse, WclRaidRanking, WclRaidRankingsResponse, WclRanking, Wcl
 
 /** Empty answers ("rankings not open yet", nobody ranked) are asked again this soon. */
 export const EMPTY_TTL_MS = 15 * 60 * 1000;
+const POINTS_TTL_MS = 60 * 1000;
 const GUILD_REPORTS_TTL_MS = 60 * 60 * 1000;
 /** Every guild on a server: some 25 requests for a big one, and new guilds are rarely what's searched for. */
 const SERVER_GUILDS_TTL_MS = 24 * 60 * 60 * 1000;
@@ -211,6 +212,8 @@ export interface WclV2Options {
   host?: string;
   clientId?: string;
   clientSecret?: string;
+  /** The first wait before asking for a login token again, in ms (tests make it short). */
+  loginRetryMs?: number;
 }
 
 export class WclV2 {
@@ -219,6 +222,8 @@ export class WclV2 {
   private clientSecret: string;
   private token?: { value: string; expiresAt: number };
   private tokenFetch?: Promise<string>;
+  /** The first wait before asking for a token again, when Warcraft Logs doesn't say how long. */
+  private loginRetryMs: number;
   private warned = false;
   private inflight = new Map<string, Promise<unknown>>();
   private limiter = new Limiter(MAX_CONCURRENT);
@@ -226,6 +231,7 @@ export class WclV2 {
   private slugs = new Map<string, { at: number; list: Promise<Map<string, string>> }>();
 
   constructor(opts: WclV2Options = {}) {
+    this.loginRetryMs = opts.loginRetryMs ?? 5_000;
     this.host = opts.host || process.env.WCL_V2_HOST || 'classic.warcraftlogs.com';
     this.clientId = opts.clientId ?? process.env.WCL_CLIENT_ID ?? '';
     this.clientSecret = opts.clientSecret ?? process.env.WCL_CLIENT_SECRET ?? '';
@@ -244,21 +250,37 @@ export class WclV2 {
     return empty;
   }
 
+  /** Asks for a token. Too many logins (429) and a server that is briefly down are waited out like any other request. */
+  private async login(): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      const res = await fetch(`https://${this.host}/oauth/token`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          authorization: `Basic ${Buffer.from(`${this.clientId}:${this.clientSecret}`).toString('base64')}`,
+        },
+        body: 'grant_type=client_credentials',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (res.status !== 429 && res.status < 500) return res;
+      const retryAfterMs = Number(res.headers.get('retry-after')) * 1000;
+      if (res.status === 429 && (retryAfterMs > MAX_RETRY_WAIT_MS || attempt >= 2)) {
+        const wait = retryAfterMs > 0 ? ` for another ${Math.ceil(retryAfterMs / 60_000)} min` : '';
+        throw new Error(`Warcraft Logs is rate limiting logins${wait} (too many requests, not wrong credentials).`);
+      }
+      if (attempt >= 2) return res;
+      await sleep(retryAfterMs > 0 && retryAfterMs <= MAX_RETRY_WAIT_MS ? retryAfterMs : this.loginRetryMs * 2 ** attempt);
+    }
+  }
+
   private async accessToken(): Promise<string> {
     if (this.token && Date.now() < this.token.expiresAt) return this.token.value;
     this.tokenFetch ??= (async () => {
       try {
-        const res = await fetch(`https://${this.host}/oauth/token`, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/x-www-form-urlencoded',
-            authorization: `Basic ${Buffer.from(`${this.clientId}:${this.clientSecret}`).toString('base64')}`,
-          },
-          body: 'grant_type=client_credentials',
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
+        const res = await this.login();
         // The body may echo what was sent; only the status goes into the message.
-        if (!res.ok) throw new Error(`Warcraft Logs refused the v2 client credentials (${res.status}). Check WCL_CLIENT_ID and WCL_CLIENT_SECRET.`);
+        if ([400, 401, 403].includes(res.status)) throw new Error(`Warcraft Logs refused the v2 client credentials (${res.status}). Check WCL_CLIENT_ID and WCL_CLIENT_SECRET.`);
+        if (!res.ok) throw new Error(`Warcraft Logs v2 login failed (${res.status}). Try again in a few minutes.`);
         const body = (await res.json()) as { access_token?: string; expires_in?: number };
         if (!body.access_token) throw new Error('Warcraft Logs gave no v2 access token.');
         const lifetime = (body.expires_in ?? 3600) * 1000;
@@ -326,6 +348,19 @@ export class WclV2 {
       if (body.errors?.length) throw new Error(`Warcraft Logs v2: ${body.errors[0].message}`);
       return body.data as T;
     }
+  }
+
+  private points?: { at: number; left: Promise<number> };
+  /** What is left of the account's points this hour (v1 requests with a key of the same account use them too), asked once a minute at most. */
+  pointsLeft(): Promise<number> {
+    if (!this.points || Date.now() - this.points.at > POINTS_TTL_MS) {
+      const left = this.query<{ rateLimitData: { limitPerHour: number; pointsSpentThisHour: number } }>('{ rateLimitData { limitPerHour pointsSpentThisHour } }').then(
+        ({ rateLimitData: r }) => r.limitPerHour - r.pointsSpentThisHour,
+      );
+      left.catch(() => {});
+      this.points = { at: Date.now(), left };
+    }
+    return this.points.left;
   }
 
   /** Disk-cached (shared with v1's cache folder); `ttl` decides by the answer how long it's good. */

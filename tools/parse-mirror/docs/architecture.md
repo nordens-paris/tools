@@ -57,7 +57,8 @@ web (React)  ──/api──▶  server (Express)  ──▶  Warcraft Logs v1 
   on their own: after many character lookups `parses/character` can give 429 with `Retry-After` of a
   quarter of an hour, even when the window has 799 left. If the server asks for more than 20 s, the client doesn't wait
   (that made the pages hang on "Fetching logs"), but fails right away for that kind of call
-  until the time has passed. Parses are optional on the raid pages, so they're just shown without percentiles meanwhile.
+  until the time has passed. The server's own key can have a reserve (`WCL_API_KEY_2`, `serverKeys.ts`): it is asked only while the first is rate limited, and
+  while its account keeps 800 points for the rankings. A visitor's key never uses it. Parses are optional on the raid pages, so they're just shown without percentiles meanwhile.
 - **The hourly budget** (1,000 calls an hour on new keys, 3,600 on older ones) can't be seen through v1, so calls in the last
   hour are counted as an estimate. **Don't** click "Use New Limits" on Warcraft Logs: it lowers the budget
   to 1,000.
@@ -160,7 +161,7 @@ need to change.
    doesn't excuse a 10 s gap. It goes by seconds idle, since a mechanic covers less boss health on a slow kill.
    "The same
    place" is the same boss health (±2 %; a gap across a boss swap matches the end of one and
-   the start of the next) or the same time (±2 s). The group's own gaps decide which one is used: the one
+   the start of the next) or the same time (±2 s). A gap that lasts to the end of the kill also goes with the one the others ended theirs with. The group's own gaps decide which one is used: the one
    that lines up most of their gaps. Phases and most mechanics happen at the same health, some on a clock. Your gaps are compared with the whole group, each
    top player's with the rest of the group. `idleShare.avoidableSec` is the rest of the gap
    time; for casters `avoidableDps` is those seconds at your DPS while you cast (melee and hunters
@@ -426,6 +427,7 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   (`wowsims-patches/logged-hits.patch`), and one more sim without them for Hits taken in the DPS gap. Tank sims don't: their boss swings.
   When Onyxia had the player feared (`raw.feared`, from `lostControl` in `analysis/phases.ts`), their sim sits it out as `loggedFears`
   (`wowsims-patches/logged-fears.patch`); its request for a player's events asks for that debuff only on bosses in `BOSS_FEARS`.
+  The same goes for the breaks a boss forces on everyone (`fight.held`, from `bossBreaks`, for the bosses in `BOSS_BREAKS`), set in `analyze.ts` once `markSharedGaps` has been over the gaps; those hold their pets as well.
   A boss with phases gets the log's `damageWindows` (`wowsims-patches/damage-windows.patch`). When it's away for one of them,
   `onCurrentTarget` has the rotation check its DoTs on the target it's on, not on the boss.
 - **`environment.ts`** translates buffs and debuffs from the log into WoWSims' raid/party/individual
@@ -507,7 +509,8 @@ without sims (`tests/dpsGap.test.ts`).
 
 `shared/abilityCompare.ts` compares abilities from the logs alone, for "What the top 10 do differently" and Fix first: each
 player's `abilityDamage` (`analysis/abilityDamage.ts`: damage, the part on adds, hits and targets per hit) and casts, yours against the group's
-median. Tested in `tests/abilityCompare.test.ts`.
+median, per second alive. Survival hunters are held against those who play their way, from range or in melee (`shared/playStyle.ts`), when at
+least three do; the findings and what-ifs follow it. Tested in `tests/abilityCompare.test.ts`.
 
 ## The web UI (`web/src/`)
 

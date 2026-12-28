@@ -209,14 +209,14 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
   );
 }
 
-/** Players left out because WoWSims doesn't have a weapon of theirs (or several items) yet. */
+/** Players left out because WoWSims doesn't have a weapon of theirs (or several items) yet, or their log has no weapon. */
 function PartialNote({ rows }: { rows: SimPlayerResult[] }) {
   const left = rows.filter((e) => e.rank && e.partialSim);
   if (!left.length) return null;
   return (
     <p className="muted small">
-      Left out, since WoWSims doesn’t have some of their gear yet, so their sim can’t be compared:{' '}
-      {left.map((e) => `#${e.rank} ${e.name} (${e.unsimmed?.join(', ') ?? 'gear'})`).join('; ')}.
+      Left out, since their sim lacks some of their gear and can’t be compared:{' '}
+      {left.map((e) => `#${e.rank} ${e.name} (${[e.noWeapon ? 'no weapon in the log' : '', e.unsimmed?.length ? `not in WoWSims yet: ${e.unsimmed.join(', ')}` : ''].filter(Boolean).join('; ') || 'gear'})`).join('; ')}.
     </p>
   );
 }

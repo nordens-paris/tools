@@ -5,7 +5,8 @@ import path from 'node:path';
 import { createApp } from './app.ts';
 import { game } from './game.ts';
 import { newerReleaseNotice } from './sim/wowsimsReleases.ts';
-import { WclClient, pruneCache } from './wcl/client.ts';
+import { pruneCache } from './wcl/client.ts';
+import { serverWclClient } from './wcl/serverKeys.ts';
 
 const log = (msg: string) => console.log(`[${new Date().toLocaleTimeString()}] ${msg}`);
 
@@ -17,7 +18,7 @@ const PORT = Number(process.env.API_PORT ?? process.env.PORT ?? 5174);
 const HOST = process.env.HOST ?? (process.env.API_PORT ? '127.0.0.1' : '0.0.0.0');
 const WCL_HOST = game.reportHost;
 // The server's own key is optional: visitors can bring their own (see clientFor in app.ts).
-const serverClient = process.env.WCL_API_KEY ? new WclClient(process.env.WCL_API_KEY, WCL_HOST) : undefined;
+const serverClient = serverWclClient(WCL_HOST);
 // Where sims run: in the visitor's browser (WebAssembly, the default; the server needs no CPU), or
 // with the WoWSims command line tool on this machine (SIM_MODE=cli).
 const SIM_MODE = process.env.SIM_MODE === 'cli' ? 'cli' : 'browser';

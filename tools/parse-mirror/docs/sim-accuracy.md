@@ -326,7 +326,8 @@ Eight are built into the Forever sim by `scripts/build-wowsims.mjs`:
   the log (10 % physical damage at five points, 25 % when a crit started it). Nothing has to attack the player. An Enrage the sim starts itself,
   from a sapper charge, still works. A sim without the field gives exactly what it gave before the patch.
 - **`logged-fears.patch`:** a player field, `logged_fears`, with when a boss had the player feared in the log. They can't cast, swing or shoot for that long, by
-  WoWSims' own fear code, so Death Wish, Recklessness and Berserker Rage still make a warrior immune. Used on Onyxia (`BOSS_FEARS` in `server/game.ts`).
+  WoWSims' own fear code, so Death Wish, Recklessness and Berserker Rage still make a warrior immune. Used on Onyxia (`BOSS_FEARS` in `server/game.ts`). With
+  `holds_all` it is a stun instead, on their pets too: the breaks of Sonya and Del'lynar (`BOSS_BREAKS`).
 - **`logged-sunders.patch`:** a debuff field, `logged_sunders`, with when other warriors' Sunder Armor landed in the log. With `sunder_armor` set, each is
   a stack at its time and runs out after 30 s, in place of the raid's usual five that never do. The simmed warrior stacks and refreshes the same debuff.
   A sim without the field gives exactly what it gave before the patch.

@@ -1,5 +1,6 @@
 import type { AuraUptime } from '../../shared/types.ts';
-import { FLASK_BUFF_IDS } from '../data/consumes.ts';
+import { FLASK_BUFF_IDS, slayerPotion } from '../data/consumes.ts';
+import { bossInfo } from '../game.ts';
 import type { WclReader } from '../wcl/reader.ts';
 import { EVENT_BUFFS } from './eventBuffs.ts';
 import { EVIDENCE_BUFF_IDS } from './stamina.ts';
@@ -36,8 +37,8 @@ const buffFilter = (ids: number[]) => `type in (${BUFF_EVENT_TYPES.map((t) => `"
  * One player's events of the long class buffs and flasks, and of the buffs that can pass for a new flask in the
  * Stamina (stamina.ts EVIDENCE_BUFFS), the whole log. From playerLogEvents, so the flask search shares the request.
  */
-export async function longBuffEvents(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, name: string) {
-  return buffEventsIn(await playerLogEvents(client, report, fights, name));
+export async function longBuffEvents(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, name: string, boss: number) {
+  return buffEventsIn(await playerLogEvents(client, report, fights, name, boss));
 }
 
 /**
@@ -56,11 +57,13 @@ export function raidLogEvents(client: Pick<WclReader, 'events'>, report: string,
  * One player's events over the whole log that a DPS analysis needs, in one request: their long class buffs, flasks
  * and flask evidence (as the buffs view returns them), and their combatant info at each pull (flasks.ts pullsOf, and a
  * warlock's Demonic Sacrifice check). The summary view returns the same events as the buffs view did, without its
- * `pin` field, which nothing reads.
+ * `pin` field, which nothing reads. On a boss that a potion works against (`boss`, the encounter ID; see slayerPotion.ts)
+ * that potion's buff too. Every caller passes the same boss, or it would be another request.
  */
-export function playerLogEvents(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, name: string) {
+export function playerLogEvents(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, name: string, boss: number) {
+  const potion = slayerPotion(bossInfo(boss).mobType);
   const who = `"${name.replace(/"/g, '\\"')}"`;
-  const buffs = `(target.name=${who} and ${buffFilter(LONG_EVENT_IDS)})`;
+  const buffs = `(target.name=${who} and ${buffFilter([...LONG_EVENT_IDS, ...(potion ? [potion.buff] : [])])})`;
   return client.events('summary', report, 0, reportEndOf(fights), { filter: `${buffs} or (type="combatantinfo" and source.name=${who})` });
 }
 

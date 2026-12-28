@@ -106,9 +106,9 @@ function extraStamina(a: ReturnType<typeof statsAt>, b: ReturnType<typeof statsA
  * A player's boss pulls in the log, each with their combatant info at the pull, for flasksAtPulls. One request.
  * `fightIds` follow the pulls.
  */
-export async function pullsOf(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, source: number, name: string) {
+export async function pullsOf(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, source: number, name: string, boss: number) {
   const theirs = fights.fights.filter((f) => f.boss && fights.friendlies.some((a) => a.id === source && a.fights.some((x) => x.id === f.id)));
-  const infos = (await playerLogEvents(client, report, fights, name)).filter(
+  const infos = (await playerLogEvents(client, report, fights, name, boss)).filter(
     (e) => e.type === 'combatantinfo' && e.sourceID === source,
   ) as unknown as WclCombatantInfo[];
   return {

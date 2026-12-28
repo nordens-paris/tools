@@ -61,6 +61,8 @@ export interface WclTableEntry {
   uses?: number;
   hitCount?: number;
   missCount?: number;
+  /** Who the ability hit; `type` is "Boss", "NPC" or, for a player a boss had charmed, their class. */
+  targets?: { name: string; type: string; total: number }[];
 }
 
 export interface WclTableEntries {

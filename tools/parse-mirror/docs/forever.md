@@ -99,7 +99,9 @@ player rage and Enrage at the times in the log, `logged-fears.patch` takes them 
   spell IDs aren't used to find consumables (`CLASS_SPELLS` in `server/data/consumes.ts`).
 - **Free casts:** Well of Sorrow's Power Overwhelming (a debuff on the player, about a minute at a time) keeps
   mana full. The sim has no such thing and ran out of mana, so the mana of the casts made while it was up goes
-  to the sim as MP5 over the fight (`FREE_MANA_DEBUFFS` and `freeManaOf` in `server/wcl/forever.ts`). It also
+  to the sim as MP5 over the fight (`FREE_MANA_DEBUFFS` and `freeManaOf` in `server/wcl/forever.ts`). The log gives no cost for a free cast,
+  so it counts as what the spell cost the player before the debuff. Until v0.9.31 it counted as nothing: Destruction's sims Life Tapped 12 to 30 times a kill,
+  which the players never did, and cast 49 Incinerates against 67. Their fit went from 122 to 101%. It also
   stacks every 3 s while the player stands in it, 3 % attack speed and spell haste per stack, added up (measured
   from a Retribution paladin's swings: 3.6 s at none, 1.7 s at about 38). `averageStacks` gives the sim that haste
   as haste rating at its average over the kill, for melee players too. Hunters' pets and warlocks' demons take their
@@ -156,9 +158,14 @@ player rage and Enrage at the times in the log, `logged-fears.patch` takes them 
 - **Pre-pull potions:** Warcraft Logs' events start at the pull, so a potion drunk before it has no cast. Its buff is
   in the combatant info at the pull (Greater Stoneshield, 17540, the same ID as the cast), and `potionsUsed` in
   `raidAudit.ts` counts it as "(pre-pull)" unless the cast is logged in the first 3 s.
+- **Potions against a creature type** (Demon Slaying, Elemental Purging, Beast Slaying): 5 minutes, so raiders drink one before
+  the pull and another potion in the fight. The buff table mostly has it, but on Old Gloomlurker only one of the top ten warlocks had it there. Another's
+  log has it 100 s before the pull, so on Elementals, Demons and Beasts the whole-log request asks for that buff too (`slayerPotion.ts`; no extra call). The sim
+  drinks it as long before the pull (`ConsumeUse.prepull`), which leaves the potion slot to the other one. Some logs have nothing at all while the
+  damage shows it: Corruption ticks on Gloomlurker 9.3% harder than on a Foglurker with the same curse, Siphon Life 7%, which is just what 105 spell damage gives each. Those sims stay without.
 - **Gear the sim lacks:** new items reach WoWSims' database a release or two after the game (Onyxia's loot and the
   Hyjal items came in 1.0.37). Such an item is left out of that player's sim; a weapon (a hunter's ranged one) or two
-  items or more make the sim `partialSim` (`unsimmedGear` in `sim/request.ts`), and the player stays out of the
+  items or more, or a log without the weapon (disarmed or changing weapons at the pull: 1 of 813 rows in the review), make the sim `partialSim` (`unsimmedGear` in `sim/request.ts`), and the player stays out of the
   group's medians, sim scale and tiles (`groupRows` in `shared/dpsGap.ts`).
 
 ## Game numbers
@@ -420,6 +427,7 @@ What the fights do to the analysis (measured on two kills of each boss, December
 | Well of Sorrow | Corrupted Tears take about a tenth of the damage; Consecration and Seal of Command hit them. The top 10 Retribution Paladins do 98–123% of their sim (115–135% before Power Overwhelming's haste) | As for Bandalar |
 | Kathris, Elder Minderel, Onyxia | The boss swings at the tanks only 20–45% of the kill | The tank sim's damage taken compares per second it swung |
 | Time-Lost Battalion, the councils | Each tank holds a different boss | The tank sim uses the boss you tanked |
+| Torment of the Sayaad | They charm raid members. Warcraft Logs counts the damage on those, up to 9% of a player's, but it's in no damage event | A row of its own in "What the top 10 do differently". It stays in the DPS the sims are compared with: the player spent the time on it, and leaving it out took Retribution from 93 to 87% |
 | Tracker Stillwind, Elder Tangleclaw | Swing about once a second | From the log, as for every boss |
 
 ### Boss phases
@@ -433,6 +441,7 @@ read by `server/analysis/phases.ts`), and the damage was measured from players' 
 | | Dreamless Waking (1270648), the 10 s after | double (2.004) |
 | Gharalis | While Kathris is out | None: hits on him do 1 damage |
 | | Unstable Possession (1287664), from her leaving to the kill | +20% (1.194) |
+| Sonya | Avatar of Vengeance (1292836), about a minute | None: hits on her do 1 damage |
 
 Unstable Dream's speed has no buff in the log. It was found in the players' own times (December 2026): melee swings and Auto Shots come 1.20 times as fast
 in it, and so does every cast measured, from Scorch to Chain Heal, with the spells' global cooldown (1.45 to 1.20 s). A warrior's stays at 1.5 s.
@@ -442,6 +451,13 @@ up with its owner there and in the logs; a warlock's Infernal doesn't in the log
 No event marks the start of Gharalis' immune phase, so it runs from the player's last real hit on him to Unstable Possession. Kathris counts as an
 add for that time only (`addsInPhases`): stray hits on her later had the sims cleave. An add not hit for 20 s and then hit again
 is two visits. With the phases in, the top 10 went from 73 to 95% of their sims there for Fury, from 81 to 97% for Shadow. On Nythus Fury went from 119 to 110% with the damage, and to 97% with the speed and the boss's real armor.
+
+**Breaks.** Some bosses stop the whole raid with nothing in the log to say so, only everyone's idle time (`BOSS_BREAKS` in `server/game.ts`). Measured on the top
+players' kills of December 2026: on Sonya they were idle under 20% of the time before 75, 50 and 25% health and 45 to 95% of it for about 24 s from there; on Del'lynar from
+0:45 and 1:45 for about 20 s, and for the last 6 to 14 s of nearly every kill (her Time Stop). How long each player stands still differs, so a sim sits out (as `loggedFears`)
+only the player's own idle time in a break, as far as at least half of the others were idle there too (`bossBreaks`). Someone who keeps casting loses nothing in their sim. Pets
+stop too (in the logs a third to none of their usual hits land then), so in the sim the hold is a stun on them as well (`holdsAll`). This needs no extra request. The top 10's fit went from 78 to 91% on Sonya
+(Enhancement; Subtlety from 76 to 100%), and on Del'lynar from 76 to 83% for Marksmanship, 72 to 86% for Demonology and 84 to 89% for Affliction. Marksmanship's rest is Auto Shots lost to moving: 78% of the sim's, as on Council and Umbrinoth (81%).
 
 Khalith is fought together with Broodweaver Arrax. A second boss a player hits at the same time counts as an add
 (`severalBosses.ts`); Fury's top 10 went from 121 to 105% of their sims, and to 102% with each boss's own armor and debuffs.
@@ -472,7 +488,8 @@ Consecration's bonus and the old Dragonbreath Chili left out, Enhancement's from
 
 Elder Minderel's Huntresses (Aelandra, Sylandris and the Blackthorne Huntress) fight on mounts, and since WoWSims 1.0.145
 a mounted target takes double from an Arms warrior's Spearing Strike: `MOUNTED_ADDS` in `server/sim/request.ts` marks
-them by name.
+them by NPC ID (names are in the log's language), the Blackthorne Huntress by name. Add armor goes by NPC ID too (`addArmor` in `server/game.ts`): 3566,
+and 3022 for the casters among them.
 
 The WoWSims APLs that count targets (Frost mage, warriors, hunters, Elemental and Enhancement, Balance, Destruction
 and Demonology) switch to their AoE group at three targets, the boss included; on Bandalar Kimjong's sim casts about
@@ -490,6 +507,11 @@ targets are there, ahead of the DoTs, cutting a Wrack channel short. Dotty Mcnut
 4.4 Hellfires, 67% of its damage on the boss as in his log (68%); placed at the filler instead, a running Wrack held
 it to half the log's Hellfires, and SM/Ruin, which DoTs every target, never got to it. A warlock who never cast
 Hellfire gets none, in the Destruction and Demonology rotations too, and doesn't step in for it.
+
+On Old Gloomlurker the top 10 do keep Corruption and Bane of Agony on Foglurkers, for a quarter of their damage. So the sim puts each of the two on as many adds as the player's
+own ticks on adds say they kept it on, on average while adds were up (`addTicks`, after the boss's DoTs). Their fit went from 120 to 114%. Most
+of the rest is Potion of Elemental Purging, drunk before the pull and missing from most logs (see above): 109% when everyone whose ticks show it has it. Then there are Bane of Doom and sapper charges, which
+the sims don't use.
 
 Arcane mages who cast Arcane Explosion get it in the sim at three or more targets (`mageAoe` in `specs/mage.ts`). The top 10 on
 Bandalar cast it all the time a wave was up and never otherwise, for half their damage: 160% of their sims before, 111% after,

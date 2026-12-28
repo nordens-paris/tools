@@ -137,6 +137,9 @@ test('logged fears (wowsims-patches/logged-fears.patch) keep the player from act
   assert.ok(lost > share * 0.6 && lost < share * 1.4, `10 s of fear cost ${(lost * 100).toFixed(1)}% of the DPS, ${(share * 100).toFixed(1)}% of the time`);
   assert.equal(run(swings, []), alone);
   assert.equal(run(immune, fears), run(immune));
+  // One that held everyone is no fear: being immune to those doesn't help.
+  const held = fears.map((f) => ({ ...f, holdsAll: true }));
+  assert.ok(run(immune, held) < run(immune) * 0.97);
 });
 
 test('logged Sunders (wowsims-patches/logged-sunders.patch) land when they did and run out', async () => {

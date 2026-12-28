@@ -12,6 +12,8 @@ export function windowText(w: DamageWindow): string {
 /** The adds make this fight when they are at least this share of the DPS between you, and the gap this share of your DPS. */
 const ADDS_SHARE = 0.5;
 const REAL_GAP = 0.1;
+/** Idle time the boss forced is worth a line from here on. */
+const MIN_HELD_SEC = 3;
 
 /**
  * What to know about the fight before reading the numbers: that most of the gap is damage on adds (Council of Thorns),
@@ -29,7 +31,8 @@ export function FightNote({ analysis, sim }: { analysis: AnalysisResult; sim?: S
   const byAdds = analysis.top.length > 0 && dps && adds && dps.by >= REAL_GAP * dps.you && adds.by >= ADDS_SHARE * dps.by;
   const fit = sim && poorFit(sim.execution);
   const windows = analysis.you.bossWindows ?? [];
-  if (!byAdds && !windows.length) return null;
+  const held = (analysis.you.held ?? []).reduce((sec, h) => sec + h.to - h.from, 0);
+  if (!byAdds && !windows.length && held < MIN_HELD_SEC) return null;
   return (
     <div className="banner info fight-note">
       <div>
@@ -42,6 +45,11 @@ export function FightNote({ analysis, sim }: { analysis: AnalysisResult; sim?: S
         {windows.length > 0 && (
           <p>
             <strong>This boss has phases.</strong> On your kill: {windows.map(windowText).join('; ')}. The sims have them too.
+          </p>
+        )}
+        {held >= MIN_HELD_SEC && (
+          <p>
+            <strong>This boss stops the whole raid at times.</strong> {fmt(held)} s of your idle time was then, and most of {G.noun} were idle then too. It isn’t counted against you, and the sims stop for it as well.
           </p>
         )}
       </div>

@@ -9,6 +9,33 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.31 (28 December 2026) · Windows package
+
+From the last round of the DPS review: 29 more kills, so every class and every raid boss is covered.
+
+- **Bosses that stop the whole raid no longer count against you.** Sonya does it at 75, 50 and 25% health, Del'lynar at 0:45, 1:45 and the end of the
+  kill. Your sims, pets included, now stop for as long as most of the top 10 did, and a note on the Overview says how long that was. Hits on Sonya while
+  her Avatar is out count for nothing in the sims, as in the game.
+- **Dying is one thing to fix, not ten.** Someone who died halfway was told to cast everything more often. Now "What the top 10 do differently" and
+  Fix first go by the time you were alive, and a card of its own says what the time dead cost.
+- **Melee Survival hunters are compared with melee Survival hunters.** Some of the top 10 shoot, some fight in melee. With at least three playing your way,
+  the abilities, the advice and the what-ifs go by those; with fewer, the page says that most play the other way.
+- **Potions against the boss's type count when drunk before the pull.** Potion of Elemental Purging, Demon Slaying and Beast Slaying last 5 minutes, so the top
+  10 drink one before the pull and another potion in the fight. The tool missed some of the first kind, and the sims drank it too late or not at all. Some logs
+  don't have it at all; those players still do more than their sims.
+- **A player whose log has no weapon is left out of the sim comparison**, like one with a weapon WoWSims doesn't know. Their sim fought bare-handed.
+- **Destruction's sims on Well of Sorrow no longer run out of mana.** The boss makes casts free, but the sims paid for them and Life Tapped up to 30 times.
+  The top 10 went from 122 to 101% of their sims.
+- **Affliction's sims keep DoTs on adds** when you did, as the top 10 do on Old Gloomlurker's Foglurkers.
+- **The advice about adds names the add you never hit**, before the spell the others used on it.
+- **No more advice about procs.** Quick Shots, Flurry and Elemental Devastation come by themselves. Low Frigid Power now says to keep Ice Barrier up.
+- **"Time not casting" says what it costs**, and shares a card with "Cast X more often" when that is the same loss.
+- **Damage on charmed raid members has its own row** on the Sayaad. Warcraft Logs counts it, up to 9% of a player's DPS there, and it was in no row.
+- **A clear message when Warcraft Logs has too many requests.** It said the credentials were wrong, or that a boss had no rankings yet.
+- **A second Warcraft Logs key for the server** (`WCL_API_KEY_2`, optional). It is only used while the first is rate limited, and leaves its account enough
+  requests for the rankings. A visitor's own key never uses it.
+- **Adds have their own armor**, and Elder Minderel's Huntresses are known as mounted in logs of every language.
+
 ## v0.9.30 (28 December 2026) · Windows package
 
 From a review of 41 of the guild's kills against their top 10s, all nine classes.

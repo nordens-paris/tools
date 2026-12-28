@@ -79,6 +79,18 @@ const NOT_SIMMED = new Map(
 /** The consumable a cast or buff belongs to. */
 export const consumableBySpell = (spell: number) => BY_SPELL.get(spell) ?? NOT_SIMMED.get(spell);
 
+// Potions that only help against one type of creature, by WoWSims' MobType: the item, and the buff it gives.
+const SLAYER_POTIONS: Record<string, { id: number; buff: number }> = {
+  MobTypeDemon: { id: 9224, buff: 11406 }, // Potion of Demon Slaying
+  MobTypeElemental: { id: 250954, buff: 1252558 }, // Potion of Elemental Purging
+  MobTypeBeast: { id: 250955, buff: 1252559 }, // Potion of Beast Slaying
+};
+/** They last 5 minutes and share the potions' 2 minute cooldown, so raiders drink one before the pull and another potion in the fight. */
+export const SLAYER_SEC = 300;
+export const POTION_COOLDOWN_SEC = 120;
+/** The potion against this type of boss, if there is one. */
+export const slayerPotion = (mobType: string | undefined) => (mobType ? SLAYER_POTIONS[mobType] : undefined);
+
 /** Potion cast spell IDs -> name and WoWSims item (raid checks count potions by cast). */
 export const POTIONS: Record<number, { name?: string; simId?: number }> = Object.fromEntries(
   [

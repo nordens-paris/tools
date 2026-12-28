@@ -211,6 +211,15 @@ function forgetOldKeys() {
 }
 
 
+/** Warcraft Logs says this key has made too many requests: another key may still be allowed to ask. */
+export class RateLimited extends Error {}
+
+/** A second key, asked only while the first is rate limited. `allowed`: whether it can spare a request (see serverKeys.ts). */
+export interface ReserveKey {
+  client: WclClient;
+  allowed: () => Promise<boolean>;
+}
+
 export class WclClient {
   private keyId: string;
   /** Told the cache path of every report answer asked for (scripts/prefetch-guild-logs.ts collects them). */
@@ -220,6 +229,7 @@ export class WclClient {
     private apiKey: string,
     // Dev scripts pass process.env.WCL_HOST, which may be unset; the game profile has the default.
     private host: string = game.reportHost,
+    private reserve?: ReserveKey,
   ) {
     this.host ||= game.reportHost;
     if (!apiKey) throw new Error('WCL_API_KEY is not set (see .env.example)');
@@ -230,7 +240,20 @@ export class WclClient {
   quota(): QuotaStatus {
     const q = quotas.get(this.keyId);
     const hourAgo = Date.now() - 60 * 60 * 1000;
-    return { windowLimit: q?.limit, windowRemaining: q?.remaining, requestsLastHour: q?.sent.filter((t) => t > hourAgo).length ?? 0 };
+    return { windowLimit: q?.limit, windowRemaining: q?.remaining, requestsLastHour: (q?.sent.filter((t) => t > hourAgo).length ?? 0) + (this.reserve?.client.quota().requestsLastHour ?? 0) };
+  }
+
+  /** One request with this key, or with the reserve while this one is rate limited. */
+  private async ask(endpoint: string, query: URLSearchParams): Promise<unknown> {
+    try {
+      const withKey = new URLSearchParams(query);
+      withKey.set('api_key', this.apiKey);
+      return await this.fetchWithQuota(`https://${this.host}/v1/${endpoint}?${withKey}`, endpoint);
+    } catch (err) {
+      if (!(err instanceof RateLimited) || !this.reserve || !(await this.reserve.allowed().catch(() => false))) throw err;
+      // Both refused: the first key's wait is the one to give.
+      return this.reserve.client.ask(endpoint, query).catch(() => Promise.reject(err));
+    }
   }
 
   private async fetchWithQuota(url: string, endpoint: string): Promise<unknown> {
@@ -240,7 +263,7 @@ export class WclClient {
     const kind = endpoint.split('/').slice(0, 2).join('/');
     const blockKey = `${this.keyId} ${kind}`;
     const rateLimited = (until: number) =>
-      new Error(`Warcraft Logs is rate limiting ${kind} requests for another ${Math.ceil((until - Date.now()) / 60_000)} min.`);
+      new RateLimited(`Warcraft Logs is rate limiting ${kind} requests for another ${Math.ceil((until - Date.now()) / 60_000)} min.`);
     return fetchJson(url, limiterFor(this.keyId), {
       before: async () => {
         const until = blockedUntil.get(blockKey) ?? 0;
@@ -264,7 +287,7 @@ export class WclClient {
       },
       refused: (said) =>
         new Error(`Warcraft Logs refused the request${said ? ` (${said})` : ''}. The key must be a v1 client key from your Warcraft Logs profile, and the report must be public.`),
-      failed: (status, body) => new Error(`Warcraft Logs ${endpoint} failed (${status}): ${body}`),
+      failed: (status, body) => new (status === 429 ? RateLimited : Error)(`Warcraft Logs ${endpoint} failed (${status}): ${body}`),
     });
   }
 
@@ -301,9 +324,7 @@ export class WclClient {
     const pending = inflight.get(flightKey);
     if (pending) return pending as Promise<T>;
     const fetching = (async () => {
-      query.set('api_key', this.apiKey);
-      const url = `https://${this.host}/v1/${endpoint}?${query}`;
-      const raw = (await this.fetchWithQuota(url, endpoint)) as T;
+      const raw = (await this.ask(endpoint, query)) as T;
       const data = slim ? slim.apply(raw) : raw;
       await writeCache(base, data);
       return data;

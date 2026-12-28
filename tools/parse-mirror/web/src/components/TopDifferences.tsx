@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 
 import { abilityDiffs, abilityLabel, diffReason, fewerTicks, type AbilityDiff, type AbilitySide } from '../../../shared/abilityCompare.ts';
+import { aliveSec } from '../../../shared/death.ts';
+import { likeYou } from '../../../shared/playStyle.ts';
 import type { AnalysisResult } from '../../../shared/types.ts';
-import { abilityIcon, fmt, fmtSigned } from '../format.ts';
+import { abilityIcon, fmt, fmtSigned, fmtTime } from '../format.ts';
 import { useGroup } from '../group.ts';
 
 /** Rows shown before the rest folds away, and the smallest difference worth a row (share of your DPS). */
@@ -11,6 +13,13 @@ const MIN_SHARE = 0.01;
 
 /** "cut short: 1.6 ticks a cast / 2.5", or undefined when their casts ticked no longer than yours. */
 const ticksText = (d: AbilityDiff) => (fewerTicks(d) ? `${d.channel ? 'cut short' : 'renewed early or cut off'}: ${fmt(d.you.ticksPerCast!, 1)} ticks a cast / ${fmt(d.group.ticksPerCast!, 1)}` : undefined);
+
+/** "946–979", the lowest and highest DPS of some players. */
+const range = (players: { dps: number }[]) => {
+  const all = players.map((p) => p.dps);
+  const [lo, hi] = [fmt(Math.min(...all)), fmt(Math.max(...all))];
+  return lo === hi ? lo : `${lo}–${hi}`;
+};
 
 /** What to take from a row, in a few words. */
 function whatDiffers(d: AbilityDiff, noun: string): string {
@@ -33,6 +42,8 @@ function reasonText(d: AbilityDiff, noun: string): string {
       return 'on fewer targets';
     case 'fewerTicks':
       return ticksText(d)!;
+    case 'onRaid':
+      return 'on raid members the boss had charmed: nothing to copy';
     case 'perCast':
       return unit === 'casts' ? 'less damage per cast' : 'less damage per hit';
     case 'theySkip':
@@ -55,6 +66,7 @@ function Pair({ you, group, digits = 0 }: { you: string | number; group: string 
 
 function Row({ d, addsMatter, targetsMatter, noun, oldChili }: { d: AbilityDiff; addsMatter: boolean; targetsMatter: boolean; noun: string; oldChili: boolean }) {
   const casts = d.group.perMinute !== undefined;
+  const counted = !d.onRaid;
   const rate = (s: AbilitySide) => (casts ? (s.perMinute ?? 0) : s.hitsPerMinute);
   const wide = Math.max(d.you.targets, d.group.targets) >= 1.5;
   return (
@@ -65,10 +77,10 @@ function Row({ d, addsMatter, targetsMatter, noun, oldChili }: { d: AbilityDiff;
         {d.name.startsWith('Pet: ') && <span className="muted small">pet</span>}
       </span>
       <span data-label={casts ? 'Casts a minute' : 'Hits a minute'}>
-        <Pair you={rate(d.you)} group={rate(d.group)} digits={casts ? 1 : 0} />
-        {!casts && <span className="muted small"> hits</span>}
+        {counted ? <Pair you={rate(d.you)} group={rate(d.group)} digits={casts ? 1 : 0} /> : <span className="muted">–</span>}
+        {!casts && counted && <span className="muted small"> hits</span>}
       </span>
-      {targetsMatter && <span data-label="Targets per hit">{wide ? <Pair you={d.you.targets || '–'} group={d.group.dps >= 1 ? d.group.targets : '–'} digits={1} /> : <span className="muted">1</span>}</span>}
+      {targetsMatter && <span data-label="Targets per hit">{wide ? <Pair you={d.you.targets || '–'} group={d.group.dps >= 1 ? d.group.targets : '–'} digits={1} /> : <span className="muted">{counted ? 1 : '–'}</span>}</span>}
       {addsMatter && (
         <span data-label="DPS on adds">
           <Pair you={d.you.addDps} group={d.group.addDps} />
@@ -90,14 +102,17 @@ function Row({ d, addsMatter, targetsMatter, noun, oldChili }: { d: AbilityDiff;
 export function TopDifferences({ analysis }: { analysis: AnalysisResult }) {
   const G = useGroup();
   const { you, top } = analysis;
-  const rows = useMemo(() => abilityDiffs(you, top).filter((d) => Math.abs(d.gap) >= Math.max(1, MIN_SHARE * you.dps)), [you, top]);
+  const like = useMemo(() => likeYou(you, top), [you, top]);
+  const noun = like.noun ? `${G.noun} ${like.noun}` : G.noun;
+  const dead = you.durationSec - aliveSec(you);
+  const rows = useMemo(() => abilityDiffs(you, like.peers).filter((d) => Math.abs(d.gap) >= Math.max(1, MIN_SHARE * you.dps)), [you, like]);
   if (!rows.length) return null;
   const addsMatter = rows.some((d) => Math.max(d.you.addDps, d.group.addDps) >= 0.03 * you.dps);
   // Not for a Sapper Charge alone.
   const targetsMatter = rows.some((d) => Math.max(d.you.targets, d.group.targets) >= 1.5 && Math.max(d.you.dps, d.group.dps) >= 0.05 * you.dps);
-  const oldChili = top.filter((p) => p.oldChiliDps).length > top.length / 2;
+  const oldChili = like.peers.filter((p) => p.oldChiliDps).length > like.peers.length / 2;
   const cls = `td-rows ${addsMatter ? 'with-adds' : ''} ${targetsMatter ? 'with-targets' : ''}`;
-  const list = (part: AbilityDiff[]) => part.map((d) => <Row key={d.name} d={d} addsMatter={addsMatter} targetsMatter={targetsMatter} noun={G.noun} oldChili={oldChili} />);
+  const list = (part: AbilityDiff[]) => part.map((d) => <Row key={d.name} d={d} addsMatter={addsMatter} targetsMatter={targetsMatter} noun={noun} oldChili={oldChili} />);
   const rest = rows.slice(SHOWN);
   return (
     <section className="panel top-diffs">
@@ -106,7 +121,15 @@ export function TopDifferences({ analysis }: { analysis: AnalysisResult }) {
           <h2>What {G.noun} do differently</h2>
           <p className="sub">
             Straight from the logs, no sim: <b>you</b> / their median, biggest difference in DPS first. Gear and buffs are in the DPS too, so look at the casts{targetsMatter ? ' and targets' : ''} first.
+            {dead >= 10 && ` You were dead for ${fmtTime(dead)}, so everything here is per second alive.`}
           </p>
+          {(like.noun || like.others.length > top.length / 2) && (
+            <p className="sub">
+              {like.noun
+                ? `You play ${like.noun}, so this is against the ${like.peers.length} who do too (${range(like.peers)} DPS). The other ${like.others.length} play ${like.noun === 'in melee' ? 'at range' : 'in melee'} (${range(like.others)}).`
+                : `${like.others.length} of ${G.noun} play ${like.style === 'melee' ? 'at range' : 'in melee'} and you don’t: much of this is another way to play, not mistakes.`}
+            </p>
+          )}
         </div>
       </div>
       <div className={cls}>

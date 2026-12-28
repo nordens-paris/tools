@@ -1,9 +1,11 @@
 // Which three changes "Fix first" shows, and in what order: by the DPS each is worth, what has no DPS last.
 import { abilityDiffs, abilityLabel, abilityToFix, cutShort, diffText, type AbilityDiff, type AbilityFix } from '../../shared/abilityCompare.ts';
+import { aliveSec, missedExecute } from '../../shared/death.ts';
 import type { biggestAbilityGap } from '../../shared/dpsGap.ts';
+import { likeYou } from '../../shared/playStyle.ts';
 import type { AnalysisResult, SimResult, SimScenarioResult } from '../../shared/types.ts';
-import { groupFindings, listOf } from './findingGroups.ts';
-import { fmt } from './format.ts';
+import { groupFindings, listOf, type FindingGroup } from './findingGroups.ts';
+import { fmt, fmtTime } from './format.ts';
 
 export interface FixItem {
   title: string;
@@ -35,6 +37,10 @@ const CARDS = 3;
 const NEXT = 4;
 /** An ability has to put you this far behind for a card of its own. */
 const MIN_ABILITY_SHARE = 0.03;
+/** Dead for less than this isn't worth a card. */
+const MIN_DEAD_SEC = 10;
+/** Only castable on a target under 20% health. */
+const EXECUTE_ONLY = ['Execute', 'Hammer of Wrath'];
 
 /** A real gain: outside the sims' noise (2 standard errors). Older results without noise need at least 1%. */
 const realGain = (s: SimScenarioResult, base: SimScenarioResult) => (s.deltaSe === undefined ? s.deltaVsBaseline / base.dps >= 0.01 : s.deltaVsBaseline > 2 * s.deltaSe);
@@ -101,6 +107,8 @@ function castCard({ diff, reason, dps }: AbilityFix, G: GroupWords, bossOnly: bo
   };
 }
 
+const idleCard = (f: FindingGroup): FixItem => ({ title: f.fix!.title, text: f.fix!.text, detail: f.detail, dps: f.fix!.dps, from: 'logs', tab: TAB_OF_AREA[f.area] ?? 'Overview', titles: f.titles });
+
 /** A spell the group uses for the adds: most of what it does is on them. The rest hit the boss, and belong to its card. */
 const forAdds = (d: AbilityDiff) => d.group.addDps > d.group.dps / 2;
 
@@ -121,6 +129,8 @@ function onAddsText(diffs: AbilityDiff[], abilities: string[]): string {
  * - the ability you cast less often or on fewer targets than the group, from the logs: something to do. Without one, the
  *   ability whose casts did less than your setup's should (`play`, only when Play itself is outside the noise), if
  *   the group's casts did do more.
+ * - dying, by what you did per second while alive;
+ * - time not casting, together with the ability when that is what you cast less of: it's the same loss.
  * Anything under MIN_FIX_SHARE of your DPS is left out; findings nobody can put a DPS on fill what's left. `next`: what
  * comes after the three, for a line under the cards.
  */
@@ -158,23 +168,47 @@ export function fixes(analysis: AnalysisResult, sim: SimResult | undefined, play
     const [add, drop] = [true, false].map((plus) => (s.changes ?? []).filter((c) => c.includes(': + ') === plus).map((c) => c.split(': ')[0]));
     return { title: add.length ? `Weave in ${listOf(add)}` : `Leave out ${listOf(drop)}`, text: `Most of ${G.noun} ${add.length ? `cast ${add.length > 1 ? 'them' : 'it'} between the big hits` : 'don’t cast it'}.${add.length && drop.length ? ` They leave out ${listOf(drop)}.` : ''}`, tab: 'Rotation' };
   });
-  const diffs = abilityDiffs(you, top);
+  // Survival is played from range or in melee: only those who do it your way say what to cast.
+  const like = likeYou(you, top);
+  const P = like.noun ? { ...G, noun: `${G.noun} ${like.noun}`, Noun: `${G.Noun} ${like.noun}` } : G;
+  const diffs = abilityDiffs(you, like.peers);
+  const alive = aliveSec(you);
+  const dead = you.durationSec - alive;
+  if (dead >= MIN_DEAD_SEC && alive > 0) {
+    const text = `You were dead for ${fmtTime(dead)} of the ${fmtTime(you.durationSec)} kill.`;
+    const lost = (you.dps * dead) / alive;
+    priced.push({ title: 'Stay alive', text, detail: `${text} At what you did while alive, that time was worth about ${fmt(lost)} DPS. The rest of the page goes by the time you were alive.`, dps: lost, from: 'logs', tab: 'Overview', titles: [] });
+  }
+  const idle = groups.find((f) => f.fix?.reason === 'idle' && f.fix.dps !== undefined);
   for (const f of groups) {
+    if (f === idle) continue;
     // A low one is a number from too few players to go by.
     if (f.fix?.dps === undefined || f.severity === 'low' || f.severity === 'info') continue;
-    const how = f.fix.abilities && onAddsText(diffs, f.fix.abilities);
+    const how = f.fix.abilities && f.fix.reason !== 'missedAdd' && onAddsText(diffs, f.fix.abilities);
     priced.push({ title: f.fix.title, text: how ? `${f.fix.text} ${how}` : f.fix.text, detail: f.detail, dps: f.fix.dps, from: 'logs', tab: TAB_OF_AREA[f.area] ?? 'Overview', titles: f.titles });
   }
 
   // The adds have a card: the ability card is then about the boss, and never about the same spells.
   const adds = groups.find((f) => f.fix?.abilities && (f.fix.dps ?? 0) >= min)?.fix?.abilities;
   const onAdds = adds && diffs.filter((d) => adds.includes(d.name) && forAdds(d)).map((d) => d.name);
-  const covered = [...(onAdds ?? []), ...(simmed.has('weaves') ? about('weaves') : [])];
-  const fix = abilityToFix(diffs, { minDps: MIN_ABILITY_SHARE * you.dps, skip: covered, bossOnly: !!onAdds });
+  const covered = [...(onAdds ?? []), ...(simmed.has('weaves') ? about('weaves') : []), ...(missedExecute(you) ? EXECUTE_ONLY : [])];
+  const fix = abilityToFix(diffs, { minDps: MIN_ABILITY_SHARE * you.dps, skip: covered, bossOnly: !!onAdds, aliveShare: alive / you.durationSec });
   let ability: string | undefined;
   if (fix) {
     ability = fix.diff.name;
-    priced.push(castCard(fix, G, !!onAdds));
+    const card = castCard(fix, P, !!onAdds);
+    const sameLoss = idle && (fix.reason === 'casts' || fix.reason === 'castsAndTargets');
+    if (!like.noun && like.others.length > top.length / 2) {
+      // Hardly anyone plays your way: what they cast more of is their way of playing.
+      const theirs = like.style === 'melee' ? 'from range' : 'in melee';
+      const text = `${like.others.length} of ${G.noun} play ${theirs}, you ${like.style === 'melee' ? 'in melee' : 'from range'}.`;
+      priced.push({ ...card, title: `Try playing ${theirs}`, text, detail: `${text} Their gear and talents go with it, so it's a different build, not a mistake in yours.` });
+    } else if (sameLoss) {
+      priced.push({ ...card, text: `${card.text} ${idle.fix!.text}`, detail: `${card.detail} ${idle.detail}`, dps: Math.max(card.dps!, idle.fix!.dps!), titles: idle.titles });
+    } else priced.push(card);
+    if (idle && !sameLoss) priced.push(idleCard(idle));
+  } else if (idle) {
+    priced.push(idleCard(idle));
   } else if (play?.reason === 'perCast' && play.row.perCast !== undefined && !play.row.byHits && !onAdds?.includes(play.row.name)) {
     const d = diffs.find((x) => x.name === play.row.name);
     const perCast = (s: { dps: number; perMinute?: number }) => (s.perMinute ? (s.dps * 60) / s.perMinute : undefined);

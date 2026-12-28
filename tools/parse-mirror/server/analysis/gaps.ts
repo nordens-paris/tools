@@ -88,6 +88,23 @@ function sameGaps(p: GapPlayer, gap: { start: number; duration: number }, others
   return others.map((o) => indices(allSpans(o), (theirs) => spansOverlap(mine, theirs)));
 }
 
+/** A gap that lasts to the end of the kill within this many seconds: the boss ends it, not the player. */
+const AT_END_SEC = 1;
+const closes = (p: GapPlayer, gap: { start: number; duration: number }) => gap.start + gap.duration >= p.durationSec - AT_END_SEC;
+
+/**
+ * The same, but a gap that lasts to the end of the kill also goes with the one the others ended theirs with: a boss who
+ * stops the raid in its last seconds (Del'lynar's Time Stop) does so at another second and another health on every kill.
+ */
+function sameGapsOrLast(p: GapPlayer, gap: { start: number; duration: number }, others: GapPlayer[], align: GapAlignment): number[][] {
+  const same = sameGaps(p, gap, others, align);
+  if (!closes(p, gap)) return same;
+  return others.map((o, i) => {
+    const last = o.gaps.findIndex((g) => closes(o, g));
+    return last < 0 || same[i].includes(last) ? same[i] : [last];
+  });
+}
+
 /** How many of `others` had a gap at the same point of the fight as `gap` of `p`. */
 const sharedBy = (p: GapPlayer, gap: { start: number; duration: number }, others: GapPlayer[], align: GapAlignment) =>
   sameGaps(p, gap, others, align).filter((same) => same.length).length;
@@ -142,7 +159,7 @@ export function shareGaps(p: GapPlayer, others: GapPlayer[], align: GapAlignment
   let sharedSec = 0;
   let avoidableSec = 0;
   const gaps = p.gaps.map((g): IdleGap => {
-    const same = sameGaps(p, g, pool, useAlign);
+    const same = sameGapsOrLast(p, g, pool, useAlign);
     const idle = same.map((indices, o) => indices.reduce((s, i) => s + pool[o].gaps[i].duration, 0)).sort((a, b) => b - a);
     // At least half of them were idle there for this long. One gap of theirs can excuse two of yours: a slower kill has
     // more of the fight's usual pauses in the same boss health.

@@ -94,3 +94,32 @@ test('a totem melee live on that stood too little of the kill is said, as the lo
   assert.deepEqual(titles([], all, spec('Hunter', 'Marksmanship')), ['No Grace of Air Totem']);
   assert.deepEqual(titles([], all, spec('Mage', 'Fire')), []);
 });
+
+test('a proc’s uptime is no advice, and a buff from a button names the button', () => {
+  const base = (JSON.parse(readFileSync('tests/fixtures/fury-fight.json', 'utf8')) as { fight: PlayerFight }).fight;
+  const find = (key: [string, string], buff: string) => {
+    const spec = specs.find((s) => s.className === key[0] && s.specName === key[1])!;
+    const fight = (uptimePct: number, rank?: number): PlayerFight => ({ ...base, rank, buffs: [{ id: 1, name: buff, icon: '', uptimePct, uses: 1 }] });
+    const you = fight(20);
+    const top = [1, 2, 3].map((r) => fight(90, r));
+    return buildFindings(spec, you, top, buildMetrics(spec, you, top)).find((f) => f.title.includes(buff))!;
+  };
+  const flurry = find(['Warrior', 'Fury'], 'Flurry');
+  assert.deepEqual([flurry.severity, flurry.fix], ['info', undefined]);
+  assert.equal(find(['Mage', 'Frost'], 'Frigid Power').fix!.title, 'Keep Ice Barrier up');
+});
+
+test('an add you never hit is named before the spell the others used on it', () => {
+  const spec = specs.find((s) => s.className === 'Warlock' && s.specName === 'Affliction')!;
+  const base = (JSON.parse(readFileSync('tests/fixtures/fury-fight.json', 'utf8')) as { fight: PlayerFight }).fight;
+  const fight = (foglurker: number, horror: number, rank?: number): PlayerFight => {
+    const damage = foglurker + horror;
+    const kinds = [{ npc: 1, name: rank === 3 ? 'Туманолов' : 'Foglurker', damage: foglurker, count: 4 }, { npc: 2, name: 'Horror', damage: horror, count: 1 }].filter((k) => k.damage);
+    return { ...base, rank, durationSec: 100, dps: 1000, casts: [], adds: { damagePct: damage / 1000, dps: damage / 100, count: 2, names: kinds.map((k) => k.name), abilities: [{ name: 'Corruption', damage }], kinds } };
+  };
+  const you = fight(0, 8_000);
+  const top = [1, 2, 3].map((r) => fight(30_000, 8_000, r));
+  const adds = buildFindings(spec, you, top, buildMetrics(spec, you, top)).find((f) => f.fix?.reason === 'missedAdd')!;
+  assert.deepEqual([adds.title, adds.fix!.title], ['No damage on the Foglurkers', 'Hit the Foglurkers']);
+  assert.match(adds.fix!.text, /^You did 0 DPS on them, the top players 300, mostly with Corruption\.$/);
+});

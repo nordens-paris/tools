@@ -162,6 +162,8 @@ test('players who couldn’t be read are one line, not one each', async () => {
   const warnings: string[] = [];
   const client = { fights: async () => Promise.reject(new Error('Warcraft Logs is busy')) } as never;
   const ranked = Array.from({ length: 20 }, (_, i) => ({ report: 'x', fight: 1, name: `P${i + 1}`, rank: i + 1 }));
-  assert.deepEqual(await collectTopPlayers(client, spec, ranked, 10, undefined, warnings), []);
+  const reasons: string[] = [];
+  assert.deepEqual(await collectTopPlayers(client, spec, ranked, 10, undefined, warnings, () => {}, (why) => reasons.push(why)), []);
+  assert.deepEqual(reasons, ['Warcraft Logs is busy']);
   assert.deepEqual(warnings, ['Skipped 20 players, from rank 1 (P1) to rank 20 (P20): Warcraft Logs is busy']);
 });

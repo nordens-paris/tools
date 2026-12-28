@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import type { ConsumeUse, DamageWindow } from '../../shared/types.ts';
 import { addLanes, type SimAdd } from '../analysis/adds.ts';
+import { coveredLength } from '../analysis/auraSlots.ts';
 import type { LoggedHit } from '../analysis/hits.ts';
 import type { LostControl } from '../analysis/phases.ts';
 import { SIM_SLOT_ORDER, type PlayerFightRaw } from '../analysis/collect.ts';
@@ -11,7 +12,7 @@ import { consumableById, isRum, PotionClass } from '../data/consumes.ts';
 import { enchantInfo, itemInfo, loadJson, simItemId } from '../data/db.ts';
 import { talentMax, talentPoints } from '../data/talents.ts';
 import { SIM_STANCE, STANCE_SPELL, STANCES, stancesFor, type Stance } from '../analysis/stance.ts';
-import { bossInfo, type BossInfo } from '../game.ts';
+import { addArmor, bossInfo, type BossInfo } from '../game.ts';
 import { castOften, talentSplit, type AplFight, type AplRotation, type PlayerUse, type SpecConfig } from '../specs/types.ts';
 import type { WclGear } from '../wcl/types.ts';
 import { buildEnvironment, debuffsOnSecond, type SimEnvironment } from './environment.ts';
@@ -24,8 +25,6 @@ const NUM_STATS = 40;
 
 /** Level, armor and creature type of the boss (server/game.ts). */
 export const bossOf = (encounter: { id: number; armor?: number }): BossInfo => ({ ...bossInfo(encounter.id), ...(encounter.armor ? { armor: encounter.armor } : {}) });
-/** An add's armor in the logs: the Council's, Bandalar's and Nythus' have this, Onyxia's whelps 3402, Kathris' imps 3677. */
-const ADD_ARMOR = 3566;
 
 export interface SimPlayerSetup {
   name: string;
@@ -121,16 +120,23 @@ export const encounterOf = (raw: PlayerFightRaw) => ({
   ...(simAdds(raw) ? { adds: simAdds(raw) } : {}),
   ...(raw.fight?.bossWindows?.length ? { windows: raw.fight.bossWindows } : {}),
   ...(raw.hits?.length ? { hits: raw.hits } : {}),
-  ...(raw.feared?.length ? { feared: raw.feared } : {}),
+  ...(raw.feared?.length || raw.fight?.held?.length ? { feared: [...(raw.feared ?? []), ...(raw.fight?.held ?? []).map((h) => ({ ...h, all: true as const }))].sort((a, b) => a.from - b.from) } : {}),
 });
 
 /** The preset target id of wowsims-patches/timed-adds.patch: an add that spawns and dies at its inputs' times. */
 const TIMED_ADD_ID = 99990;
 /**
- * Adds that fight on a mount, by their name in the log: Spearing Strike hits them for double, and keeps doing so
+ * Adds that fight on a mount, by NPC ID, or by name where the ID isn't known: Spearing Strike hits them for double, and keeps doing so
  * (WoWSims' EV-0335). All three are on The Restoration of Ala'ro, Elder Minderel's fight.
  */
-const MOUNTED_ADDS = new Set(['Huntress Aelandra', 'Huntress Sylandris', 'Blackthorne Huntress']);
+const MOUNTED_ADDS = new Set<number | string>([254160, 254161, 'Huntress Aelandra', 'Huntress Sylandris', 'Blackthorne Huntress']);
+const isMounted = (a: SimAdd) => MOUNTED_ADDS.has(a.npc ?? 0) || MOUNTED_ADDS.has(a.name);
+
+/** Ticks per second of the player's own DoTs on adds, over the time any add was up. */
+function addTicks(raw: PlayerFightRaw): Record<string, number> {
+  const up = coveredLength((raw.adds ?? []).map((a) => [a.spawnSec, a.diesSec ?? raw.fight.durationSec]));
+  return Object.fromEntries(Object.entries(raw.addAbilities ?? {}).flatMap(([name, a]) => (a.ticks && up ? [[name, a.ticks / up]] : [])));
+}
 
 export function setupFromRaw(raw: PlayerFightRaw, spec: SpecConfig): SimPlayerSetup {
   return {
@@ -153,6 +159,7 @@ export function setupFromRaw(raw: PlayerFightRaw, spec: SpecConfig): SimPlayerSe
       perMinute: Object.fromEntries(raw.fight.casts.map((c) => [c.name, c.perMinute])),
       ownAuras: raw.ownAuras,
       buffs: raw.fight.buffs.filter((b) => b.uptimePct > 0).map((b) => b.name),
+      ...(raw.adds?.length ? { addTicks: addTicks(raw) } : {}),
     },
     timing: {
       cooldowns: (spec.sim.timedCooldowns ?? []).map((c) => {
@@ -209,12 +216,14 @@ const RANGED = 17;
 /**
  * Gear the sim leaves out, and whether that's too much to compare the player's sim with anyone's:
  * a weapon (the ranged one only for a hunter), or two or more items. One missing ring or trinket
- * costs the sim a few percent; a missing weapon costs it half.
+ * costs the sim a few percent; a missing weapon costs it half. The same goes for a log without the weapon (`noWeapon`):
+ * someone disarmed or changing weapons at the pull.
  */
-export function unsimmedGear(gear: (WclGear | undefined)[], ranged: boolean): { ids: number[]; partial: boolean } {
+export function unsimmedGear(gear: (WclGear | undefined)[], ranged: boolean): { ids: number[]; partial: boolean; noWeapon?: true } {
   const ids = unknownItems(gear);
   const weapons = [MAIN_HAND, OFF_HAND, ...(ranged ? [RANGED] : [])].map((i) => gear[i]?.id);
-  return { ids, partial: ids.length >= 2 || ids.some((id) => weapons.includes(id)) };
+  const noWeapon = gear.some((g) => g?.id) && !gear[ranged ? RANGED : MAIN_HAND]?.id;
+  return { ids, partial: noWeapon || ids.length >= 2 || ids.some((id) => weapons.includes(id)), ...(noWeapon ? { noWeapon } : {}) };
 }
 
 /** Logs only have points per tree, so pick the preset with the closest split. */
@@ -235,13 +244,16 @@ export function closestTalentPreset(spec: SpecConfig, split: [number, number, nu
 /**
  * WoW Forever's ConsumesSpec: every field takes item IDs. A flask and any number of elixirs stack (the sim keeps the
  * first of each exclusive group); jujus, Zanza potions and explosives go in extraIds; potions fill the APL's potion
- * slots by their PotionClass (the Fury APL drinks Mighty Rage from either the resource or the offensive slot).
+ * slots by their PotionClass (the Fury APL drinks Mighty Rage from either the resource or the offensive slot). One drunk
+ * before the pull (prepullPotion) leaves its slot to the potion of the fight, unless the player drank it again.
  */
 export function consumablesSpec(player: SimPlayerSetup): ConsumesSpec {
   const ids = (category: ConsumeUse['category']) => [...new Set(player.consumes.filter((c) => c.category === category && c.simId).map((c) => c.simId!))];
   const first = (category: ConsumeUse['category']) => ids(category)[0];
   const potions = ids('Potion');
-  const potFor = (cls: number) => potions.find((id) => consumableById(id)?.pc?.includes(cls));
+  const early = prepullPotion(player);
+  const inFight = [...potions.filter((id) => id !== early?.id), ...(early?.again ? [early.id] : [])];
+  const potFor = (cls: number) => inFight.find((id) => consumableById(id)?.pc?.includes(cls));
   // Each hand has a stone or oil and, beside it, a weapon imbue (a poison or firestone): two fields.
   const imbue = (category: 'Weapon (MH)' | 'Weapon (OH)', poison: 'Poison (MH)' | 'Poison (OH)') => {
     const isImbue = (id: number) => consumableById(id)?.type === 13;
@@ -270,10 +282,17 @@ export function consumablesSpec(player: SimPlayerSetup): ConsumesSpec {
   };
 }
 
+/** The potion against the boss's type the player drank before the pull (ConsumeUse.prepull). */
+function prepullPotion(player: Partial<Pick<SimPlayerSetup, 'consumes'>>) {
+  const c = player.consumes?.find((c) => c.prepull && c.simId);
+  return c && { id: c.simId!, ...c.prepull! };
+}
+
 const usesEngineering = (player: SimPlayerSetup) => !!player.flags.engineering;
 
 interface AplPrepull {
-  action: { castSpell?: { spellId: { spellId?: number } } };
+  action: { castSpell?: { spellId: { spellId?: number; itemId?: number } } };
+  doAtValue?: unknown;
 }
 
 interface AplItem {
@@ -321,7 +340,8 @@ const atOrAfter = (sec: number) => ({ cmp: { op: 'OpGe', lhs: { currentTime: {} 
  */
 export function rotationAdds(spec: SpecConfig, player: SimPlayerSetup): 'aoe' | 'dots' | 'none' {
   const apl = loadRotation(spec, player) as unknown as AplRotation;
-  const shown = apl.priorityList.filter((i) => !i.hide);
+  // A DoT for more targets asks how many there are, which is no switch to AoE.
+  const shown = apl.priorityList.filter((i) => !i.hide).map((i) => (i.action.strictMultidot ? { action: { ...i.action, condition: undefined } } : i));
   const withoutItems = (node: unknown) =>
     JSON.stringify(node, (_, v) => ((v as { castSpell?: { spellId?: { itemId?: number } } } | null)?.castSpell?.spellId?.itemId ? undefined : v));
   const parts = withoutItems(shown);
@@ -346,6 +366,8 @@ export function loadRotation(spec: SpecConfig, player: SimPlayerSetup, fight: Ap
     const group = apl.groups?.find((g) => g.name === name);
     if (group) group.actions = spellId ? [{ action: { castSpell: { spellId } } }] : [];
   }
+  const early = prepullPotion(player);
+  if (early) apl.prepullActions = [{ action: { castSpell: { spellId: { itemId: early.id } } }, doAtValue: { const: { val: `-${early.sec}s` } } }, ...(apl.prepullActions ?? [])];
   // Potions and on-use trinkets go when the player started their cooldowns, not at the APL's fixed time.
   const delay = spec.sim.cooldownDelay && apl.valueVariables?.find((v) => v.name === spec.sim.cooldownDelay!.variable);
   if (delay && timing.otherCooldownsSec !== undefined) delay.value = { const: { val: `${timing.otherCooldownsSec.toFixed(1)}s` } };
@@ -477,7 +499,7 @@ export function buildRequest(opts: {
   const boss = bossOf(encounter);
   const windows = opts.tank ? [] : (encounter.windows ?? []);
   const feared = (encounter.feared ?? []).filter((f) => f.from < opts.durationSec);
-  const lanes = opts.tank ? [] : addLanes(encounter.adds ?? [], (a) => (MOUNTED_ADDS.has(a.name) ? 'rides' : ''));
+  const lanes = opts.tank ? [] : addLanes(encounter.adds ?? [], (a) => (a.boss ? '' : `${isMounted(a) ? 'rides' : ''}${addArmor(a.npc)}`));
   // Target 0 is the boss; the third of the others only has an add while two more are up.
   const rotation = loadRotation(spec, player, lanes.length >= 3 ? { waveTarget: 3 } : {});
 
@@ -494,7 +516,7 @@ export function buildRequest(opts: {
   const stats = new Array(NUM_STATS).fill(0);
   stats[STAT_ARMOR] = boss.armor;
   stats[STAT_ATTACK_POWER] = 320;
-  const statsOf = (add: SimAdd) => stats.map((v, i) => (i === STAT_ARMOR ? (add.boss ? (add.armor ?? v) : ADD_ARMOR) : v));
+  const statsOf = (add: SimAdd) => stats.map((v, i) => (i === STAT_ARMOR ? (add.boss ? (add.armor ?? v) : addArmor(add.npc)) : v));
   // A second boss's debuffs, other than on the first (wowsims-patches/timed-adds.patch). Its armor has the Sunders in it.
   const targetDebuffs = lanes.flatMap((lane, i) => (lane[0].debuffs ? [{ targetIndex: i + 1, debuffs: debuffsOnSecond(lane[0].debuffs) }] : []));
 
@@ -527,8 +549,8 @@ export function buildRequest(opts: {
               ...(opts.tank ? { inFrontOfTarget: true } : {}),
               // Rage and Enrage from the hits a warrior took. In a tank sim the boss itself hits them.
               ...(!opts.tank && encounter.hits?.length ? { loggedHits: encounter.hits } : {}),
-              // When a boss had them feared: they can't cast or shoot (wowsims-patches/logged-fears.patch).
-              ...(!opts.tank && feared.length ? { loggedFears: feared.map((f) => ({ fromSec: f.from, toSec: f.to })) } : {}),
+              // When a boss had them feared or held: they can't cast or shoot (wowsims-patches/logged-fears.patch).
+              ...(!opts.tank && feared.length ? { loggedFears: feared.map((f) => ({ fromSec: f.from, toSec: f.to, ...(f.all ? { holdsAll: true } : {}) })) } : {}),
               ...(opts.tankHealing ? { healingModel: { hps: opts.tankHealing, cadenceSeconds: 2 } } : {}),
             },
           ],
@@ -580,7 +602,7 @@ export function buildRequest(opts: {
           mobType: boss.mobType as never,
           stats: statsOf(lane[0]),
           disabledAtStart: true,
-          ...(MOUNTED_ADDS.has(lane[0].name) ? { mounted: true } : {}),
+          ...(isMounted(lane[0]) ? { mounted: true } : {}),
           targetInputs: lane.flatMap((add) => [
             { inputType: 'Number' as never, label: 'Spawns at', numberValue: add.spawnSec },
             { inputType: 'Number' as never, label: 'Dies at', numberValue: add.diesSec ?? opts.durationSec + 1 },

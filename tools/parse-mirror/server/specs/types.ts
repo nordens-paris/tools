@@ -260,6 +260,8 @@ export interface PlayerUse {
   perMinute?: Record<string, number>;
   ownAuras: string[];
   buffs?: string[];
+  /** Ticks per second of each of their DoTs on adds, while adds were up. */
+  addTicks?: Record<string, number>;
 }
 
 /**
