@@ -345,8 +345,8 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
      the DPS analysis's own debuff rows, which used to always be empty.
    - A stance or form held from before the pull isn't in the buff table; `withHeldAuras` adds it from
      combatant info, or for a warrior without one from `startingStance` (`server/analysis/stance.ts`). A paladin's
-     Righteous Fury and a druid's Dire Bear Form are in neither; `keptAuraUp` reads them from the player's events for
-     them earlier in the report.
+     Righteous Fury and a druid's Dire Bear Form are in neither: the form is proven by what the druid cast in the pull, and
+     Righteous Fury counts as up (`assumed`, shown on the page) unless the pull shows it being put on or taken off.
 2. **`specs/tanks.ts`** has the threat values from WoWSims with the source file for each;
    `scripts/check-threat.ts` checks them against the WoWSims source. The formula is WoWSims':
    `(damage × the spell's multiplier + flat bonus) × the player's multiplier`, only for hits that land,
@@ -360,12 +360,22 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
    talents and resilience (`resilienceCritTaken` is the rating), the outcomes of the hits (hitType: 0 miss,
    1 hit, 2 crit, 4 block, 7 dodge, 8 parry, 15 crushing), mitigation coverage, threat, cooldowns,
    taunts and how much the boss hit non-tanks.
+   - Mitigation that was ready (`mitigationReady`): down, past its cooldown (`mitigationUse` in `specs/tanks.ts`) and, for Shield
+     Block, with the rage for it 0.3 s before the swing. Rage is the last the log stated (`rageOf`; logged tenfold).
+     `spareSunders` are the tank's Sunder Armor casts on five stacks less than 15 s old.
+   - `casts` (per minute alive) and `gcdShare` count only the class's own abilities.
 4. **`peers.ts`**: the execution and speed rankings as for healers. The rows have the number of tanks; raids
    where the spec's own (DPS) rankings have a tank of the spec are checked first, so rarer specs (bears)
    are found. Per candidate raid one call (the melee-taken table with spec icons and share of the boss's
    melee). Peers who died are skipped.
 5. **`compare.ts`** splits into rated and context and makes findings; **`raid.ts`** makes the rows for
    the raid pages.
+   - `sameTarget`: a tank on adds compares only with peers on the same NPC, one on a boss with those on any of its bosses. The
+     others (`peer.otherTarget`) are left out of every row that depends on the enemy and of all advice (`advicePeers`), which needs three of the rest.
+   - One cause, one finding: `mitigationFindings` has a warrior's crits and crushing blows with Shield Block's uptime. What can't be
+     acted on (a bear's crits, bad luck in the opener) is a context row.
+   - `castGaps` ranks abilities cast under 70 % as often as the peers' median by the threat those casts are worth. Heroic Strike and Cleave
+     count as one, as both go out with the next swing.
    - The opener (`openerOf` in `metrics.ts`): threat in the first 10 s from the pull (`pullThreat`), first
      attack (`startSec`, auto attacks included) and the boss's first hit on the tank (`bossSwingSec`). The rest
      is measured over 10 s from the first attack: only the tank's own attacks (not Thorns or Blessing of
@@ -377,14 +387,16 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
    - `openerVerdict` in `compare.ts` splits the difference to the peers' median: start = seconds after peers
      × your threat per second from the first attack, luck = your bad luck minus the peers' median, the rest =
      rotation and gear. The verdict is the biggest part, or `mixed` if none is close to half. For a warrior it is `sunders`, which makes
-     no finding, when threat was low but the enemy had five Sunder Armor within 10 s and swung at nobody but tanks in the first 20 s
+     no finding, when threat was low but the enemy had five Sunder Armor in time and swung at nobody but tanks in the first 20 s
      (`opener.lost`; not known for peers).
    - Sunder Armor (`tank/sunders.ts`): `opener.sunders` has when the enemy the tank opened on had five, who cast them and the tank's
      misses, from everyone's Sunder Armor events. The summary view leaves out missed attacks, so a cast landed when the debuff was applied,
      stacked or refreshed right after it (`landedCasts`). It is one request for the analyzed warrior (`fetchSunders`); a peer's come with
-     their other events. Left out when the boss had Expose Armor instead.
+     their other events. Left out when the boss had Expose Armor instead. In time is up to 4 s over the usual for as many of the five cast by the
+     tank (`USUAL_FIVE_SEC`: medians of 100 peers over all bosses, as one boss has too few who stack alone).
    - `analyzeTank` also returns `simInput` for the tank sim: who to sim (you and peers)
-     and the boss's melee (`bossMeleeOf`) from the tank in your raid that took most of its hits.
+     and the boss's melee (`bossMeleeOf`) from the tank in your raid that took most of its hits. With too few of them (Kathris, Ancient of
+     Decay) the swings in the peers' kills count too (`pooledMelee`).
 
 ### Tank sims (`server/sim/tank.ts`)
 
@@ -400,12 +412,15 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   Demoralizing Shout by uptime (`core/attack.go` `EnemyWeaponDamage`, no creature melee mod). The raid's debuffs split
   the iterations by the times they were up, as in DPS sims (`forTank`, `simWithDebuffs`), and the opener gets those up in its ten
   seconds in the log, from the tank's first attack (`openerEnvironment`). When one isn't up, the warrior and bear rotations put up their own.
+- The boss swings only as often as it did at that tank (`swingSpread`): in a sim it hits all fight, the tank has rage and Revenges they
+  never had. Spread evenly, nearly every swing finds the mitigation up, so damage taken comes from a second sim with the boss at its own pace.
+  Boss phases (`damageWindows`) go in as in DPS sims, but not in the opener's. Fears, breaks and adds stay out.
 - A warrior tank's own debuffs (`tankDebuffs` in the spec, `analysis/debuffCasts.ts`): the player's event request also has the raid's casts of Sunder
   Armor, Thunder Clap and Demoralizing Shout. Thunder Clap and Demoralizing Shout the tank cast at least half of are left out of the raid's debuffs, so
   the rotation casts them. Other warriors' Sunder Armor that landed on the boss goes in as `loggedSunders` (`wowsims-patches/logged-sunders.patch`),
   a stack at each time that runs out after 30 s, on the same debuff the simmed tank stacks. The opener's sim casts the tank's own Sunder Armor when
   they did in the log and no others (`openingSunders`, `castAt` in `request.ts`).
-- Per tank two sims (the whole fight and the 10 s opener) and two gear swaps for you; at most 1,000 iterations
+- Per tank two or three sims (the whole fight, once more for damage taken when the boss was off them for a while, and the 10 s opener) and two gear swaps for you; at most 1,000 iterations
   (threat and damage taken settle quickly). Sims run as DPS sims through `/api/sim`; the server
   remembers a `simulate` function for each analysis, and the tank sim fetches the peers' gear with the client from
   the request that starts it (with `ROLES_NEED_OWN_KEY` only the visitor's own key).
@@ -530,7 +545,8 @@ least three do; the findings and what-ifs follow it. Tested in `tests/abilityCom
 - `components/tank/` is the tank page (Overview, Survivability, Swings, Mitigation, Threat with
   the opener in `TankOpener.tsx`, Cooldowns, Sim in `TankSim.tsx`, Peers) and the tank parts of
   the raid pages; `/api/analyze` answers with `kind: 'tank'` for tanks. The tank sim starts when the Sim
-  tab opens, and is remembered per analysis.
+  tab opens, and is remembered per analysis. `tankEvening.ts` finds what the kills of a raid opened so far have in common, for the raid page;
+  the other kills would cost about 100 requests each.
 - `components/healer/` is the healer page (Overview, Mana, Spells, Overheal, Response, Deaths, Peers)
   and the healer parts of the raid pages. `/api/analyze` answers with `kind: 'healer'` for healers.
 - `DeathBanner.tsx` marks the player's own death under the header of all three pages, on every tab, and as a pill in

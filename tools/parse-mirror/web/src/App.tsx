@@ -37,6 +37,7 @@ import { TopPlayers } from './components/TopPlayers.tsx';
 import { GroupContext } from './group.ts';
 import { HEALER_TABS, tankTabs } from './roleTabs.ts';
 import { parseRoute, rememberLast, routeUrl, type Route } from './route.ts';
+import { eveningOf } from './tankEvening.ts';
 
 // Pages most visits never open (a DPS fight is the usual one) load when first shown, to keep the first download small.
 const GuildOverview = lazy(() => import('./components/GuildOverview.tsx').then((m) => ({ default: m.GuildOverview })));
@@ -437,6 +438,7 @@ export function App() {
                 <RaidOverview
                   raid={raidShown}
                   loading={loading}
+                  evening={eveningOf([...roleCache.current.values()].filter((x): x is TankAnalysis => x.kind === 'tank' && x.report === raidShown.report && x.you.source === raidShown.player.source))}
                   onOpen={(fight) => openFight(raidShown.report, fight, raidShown.player.source)}
                   onProgress={() => openProgress(raidShown.report, raidShown.player.source)}
                   onGuild={() => openGuild(raidShown.report)}

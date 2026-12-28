@@ -78,6 +78,8 @@ export interface WclAura {
   totalUses: number;
   /** When the aura was up (buffs/debuffs tables). */
   bands?: { startTime: number; endTime: number }[];
+  /** A tank's Righteous Fury the pull says nothing about: counted as up (tank/data.ts). */
+  assumed?: true;
 }
 
 export interface WclTableAuras {

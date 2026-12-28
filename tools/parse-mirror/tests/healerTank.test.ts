@@ -7,14 +7,18 @@ import { reactionSec } from '../server/analysis/healer/compare.ts';
 import type { HealerFightData } from '../server/analysis/healer/data.ts';
 import { healerMetrics } from '../server/analysis/healer/metrics.ts';
 import { FightModel } from '../server/analysis/healer/model.ts';
-import { mitigationFindings, tankFindings } from '../server/analysis/tank/compare.ts';
+import { advicePeers } from '../shared/tankPeers.ts';
+import { castGaps, formFinding, mitigationFindings, sameTarget, sunderFinding, tankFindings } from '../server/analysis/tank/compare.ts';
 import type { TankFightData } from '../server/analysis/tank/data.ts';
-import { tankMetrics } from '../server/analysis/tank/metrics.ts';
+import { bossMeleeOf, mitigationReady, rageOf, spareSunders, tankMetrics } from '../server/analysis/tank/metrics.ts';
+import { SUNDER_ARMOR } from '../server/analysis/debuffCasts.ts';
+import { swingSpread } from '../server/sim/tank.ts';
 import { tankSpecFor } from '../server/specs/tanks.ts';
 import { debuffsOnFilter } from '../server/wcl/fetchCore.ts';
 import { deadSpans } from '../shared/death.ts';
 import { INPUTS_VERSION, scoreInputs } from '../shared/healerScore.ts';
 import type { TankMetrics } from '../shared/types.ts';
+import { eveningOf } from '../web/src/tankEvening.ts';
 
 const HEALER = 1;
 const TANK = 2;
@@ -216,13 +220,103 @@ test('Shield Block is judged by how much of the swings it covered, against the p
   assert.ok(severity(at(0.3, 7), peers).includes('high'), 'far behind them');
 });
 
-test('one crit on a warrior is a low finding, two while Shield Block was down a high one', () => {
-  const crits = (n: number) => {
-    const t = tank('Warrior-Protection', [[1_000, 6_000]], [{ name: 'Defensive Stance', from: 0, to: 60_000 }], 6_000);
-    return { ...t, swings: { ...t.swings, crit: n }, mitigation: t.mitigation.map((m) => ({ ...m, critsUncovered: n })) };
+test('crits and crushing blows while Shield Block was down are one finding', () => {
+  const crits = (n: number, crushes = 0) => {
+    const t = tank('Warrior-Protection', [[1_000, 6_000]], [{ name: 'Defensive Stance', from: 0, to: 60_000 }, { name: 'Shield Block', from: 30_000, to: 60_000 }], 6_000);
+    return { ...t, swings: { ...t.swings, crit: n }, mitigation: t.mitigation.map((m) => ({ ...m, critsUncovered: n, crushesUncovered: crushes })) };
   };
-  const severity = (n: number) => tankFindings(crits(n), [], tankSpecFor('Warrior-Protection')!).find((f) => f.title.startsWith('The boss crit you'))?.severity;
-  assert.deepEqual([severity(0), severity(1), severity(2)], [undefined, 'low', 'high']);
+  const found = (n: number, crushes?: number) => tankFindings(crits(n, crushes), [], tankSpecFor('Warrior-Protection')!).map((f) => [f.severity, f.title]);
+  assert.deepEqual(found(0), []);
+  assert.deepEqual(found(1), [['low', '1 crit while Shield Block was down']]);
+  assert.deepEqual(found(2, 3), [['high', '2 crits and 3 crushing blows while Shield Block was down']]);
+  // Nothing a bear presses stops crits: no advice.
+  const bear = tank('Druid-Guardian', [[1_000, 6_000]], [{ name: 'Dire Bear Form', from: 0, to: 60_000 }], 6_000);
+  assert.deepEqual(tankFindings({ ...bear, swings: { ...bear.swings, crit: 5 } }, [], tankSpecFor('Druid-Guardian')!), []);
+});
+
+test('Shield Block that was ready: off cooldown, with the rage for it', () => {
+  const rage = (t: number, amount: number) => ({ timestamp: t, type: 'cast', sourceID: TANK, resourceActor: 1, classResources: [{ type: 1, amount, max: 1000 }] }) as never;
+  const at = rageOf(TANK, [rage(1_000, 50), rage(5_000, 200), { ...(rage(6_000, 900) as object), sourceID: OTHER } as never]);
+  assert.deepEqual([at(500), at(1_500), at(7_000)], [undefined, 5, 20]);
+  const ready = mitigationReady({ cooldownSec: 5, rage: 10 }, [{ startTime: 10_000, endTime: 12_000 }], [10_000], at);
+  // Too little rage, enough, up, on cooldown, ready again.
+  assert.deepEqual([2_000, 6_000, 11_000, 14_000, 15_000].map(ready), [false, true, false, false, true]);
+});
+
+test('a Sunder Armor on five fresh stacks is spare', () => {
+  const s = (timestamp: number, type: string, stack?: number, sourceID = TANK) => ({ timestamp, type, sourceID, targetID: BOSS, stack, ability: spell('Sunder Armor', SUNDER_ARMOR.id) }) as never;
+  const five = [s(0, 'applydebuff'), s(1_000, 'cast'), s(1_000, 'applydebuffstack', 4), s(2_000, 'cast')];
+  assert.deepEqual(spareSunders([...five, s(2_100, 'applydebuffstack', 5), s(5_000, 'cast'), s(25_000, 'cast'), s(26_000, 'cast', undefined, OTHER), s(27_000, 'cast')], TANK), [5_000, 27_000]);
+  // Run out: building again.
+  assert.deepEqual(spareSunders([...five, s(2_100, 'applydebuffstack', 5), s(33_000, 'removedebuff'), s(34_000, 'cast'), s(35_000, 'cast')], TANK), []);
+});
+
+test('a tank on adds is compared with those on the same add', () => {
+  const on = (role: string, tankedNpc?: number) => ({ role, tankedNpc }) as TankMetrics;
+  assert.ok(sameTarget(on('adds', 5), on('adds', 5)));
+  assert.ok(!sameTarget(on('adds', 5), on('adds', 6)) && !sameTarget(on('adds', 5), on('main', 1)) && !sameTarget(on('main', 1), on('adds', 5)));
+  // Off-tank or main, one boss of a council or another: the boss.
+  assert.ok(sameTarget(on('main', 1), on('off', 2)));
+});
+
+test('five Sunder Armor are judged by how many of them the tank cast', () => {
+  const found = (own: number, fiveSec: number | undefined, dpsWarriors = 0) =>
+    sunderFinding({ role: 'main', opener: { sunders: { on: 'Boss', own, fiveSec, others: [], missed: 0, dpsWarriors } } } as never);
+  assert.equal(found(5, 15), undefined);
+  assert.equal(found(5, 25)?.severity, 'medium');
+  assert.equal(found(2, 15)?.severity, 'medium');
+  assert.equal(found(5, undefined)?.title, 'Boss never had five Sunder Armor, usually 15 s');
+  // As usual for all five alone, but two Fury Warriors could have helped.
+  assert.match(found(5, 15, 2)!.title, /^For the raid: /);
+});
+
+test('bear form is judged on main tanks, while the boss is on them, against the peers', () => {
+  const bear = (role: string, on: number, cat = 0) => ({ role, tankAuraOnSwings: on, tankAuraUptime: 0.3, catFormOnSwings: cat }) as TankMetrics;
+  const peers = [1, 1, 0.98].map((v) => bear('main', v));
+  const druid = tankSpecFor('Druid-Guardian')!;
+  assert.equal(formFinding(bear('off', 0.3), peers, druid), undefined);
+  assert.equal(formFinding(bear('main', 0.95), peers, druid), undefined);
+  assert.match(formFinding(bear('main', 0.6, 0.4), peers, druid)!.detail, /Cat Form for 40%/);
+  assert.equal(formFinding(bear('main', 0.6), peers.map(() => bear('main', 0.65)), druid), undefined);
+});
+
+test('abilities cast less than the peers, by what they are worth in threat', () => {
+  const t = (casts: Record<string, number>, shares: Record<string, number> = {}) =>
+    ({ casts: Object.entries(casts).map(([name, perMin]) => ({ name, perMin })), threat: { byAbility: Object.entries(shares).map(([name, share]) => ({ name, share })) } }) as unknown as TankMetrics;
+  const peers = [1, 2, 3].map(() => t({ Execute: 3, Revenge: 6, 'Sunder Armor': 9, 'Shield Slam': 5 }, { Execute: 0.08, Revenge: 0.2, 'Sunder Armor': 0.3, 'Shield Slam': 0.25 }));
+  const gaps = castGaps(t({ Revenge: 3, 'Sunder Armor': 1, 'Shield Slam': 4.5 }), peers);
+  assert.deepEqual(gaps.map((g) => [g.name, g.you, g.peers]), [['Revenge', 3, 6], ['Execute', 0, 3]]);
+});
+
+test('the simmed boss swings as often as it did in the log', () => {
+  const metrics = (total: number, deadSec?: number) => ({ swings: { total }, bossMelee: { swingGapSec: 2 }, deadSec }) as unknown as TankMetrics;
+  const spread = (total: number, deadSec?: number) => swingSpread({ metrics: metrics(total, deadSec), durationSec: 100 }, { swingGapSec: 1.5 });
+  assert.deepEqual([spread(50), spread(60), spread(25), spread(25, 50), spread(0)], [1, 1, 2, 1, 30]);
+});
+
+test('a boss that swung too few times at one tank is read from several kills', () => {
+  const swings = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ timestamp: from + i * 2_000, hitType: 1, unmitigatedAmount: 1_000 })) as never[];
+  assert.equal(bossMeleeOf(swings(6)), undefined);
+  assert.deepEqual(bossMeleeOf(swings(6), swings(8, 500)), { swingGapSec: 2, dualWield: false, hitBeforeArmor: 1_000, swings: 14 });
+});
+
+test('what a tank does all evening shows from two kills on', () => {
+  const kill = (fight: number, name: string, covered: number, otherTarget?: true) => {
+    const m = (swingsCovered: number) => ({ role: 'main', className: 'Warrior', mitigation: [{ name: 'Shield Block', swingsCovered }], casts: [{ name: 'Execute', perMin: 2 }], gcdShare: 0.8, threat: { onTanked: 1_000 }, opener: { gcds: 6 } });
+    return { kind: 'tank', fight, encounter: { name }, you: m(covered), peers: [0.7, 0.8, 0.8].map((c) => ({ ...m(c), peer: { otherTarget } })) } as never;
+  };
+  assert.equal(eveningOf([kill(1, 'A', 0.3)]), undefined);
+  const { opened, habits } = eveningOf([kill(3, 'C', 0.75), kill(1, 'A', 0.3), kill(2, 'B', 0.4), kill(4, 'D', 0.1, true)])!;
+  // The kill whose peers tanked something else can't tell.
+  assert.deepEqual([opened, habits], [4, [{ key: 'coverage', label: 'Shield Block below your peers', on: ['A', 'B'], of: 3 }]]);
+});
+
+test('advice needs three peers on the same enemy, unless the whole group is smaller', () => {
+  const group = (same: number, other: number) => [...Array(same).fill({ peer: {} }), ...Array(other).fill({ peer: { otherTarget: true } })];
+  const left = (same: number, other: number) => advicePeers(group(same, other)).length;
+  assert.deepEqual([left(5, 0), left(3, 2), left(2, 3), left(0, 5)], [5, 3, 0, 0]);
+  // The other tanks of a raid without ranked peers.
+  assert.deepEqual([left(1, 0), left(2, 0), left(0, 0)], [1, 2, 0]);
 });
 
 test('a reaction time needs three reactions', () => {

@@ -1060,6 +1060,18 @@ export interface TankMitigationBuff {
   crushesUncovered: number;
   /** Crits taken while it was down (saved results before v0.5.0 have none). */
   critsUncovered?: number;
+  /** Share of the swings taken while it was down though its cooldown was over and, for Shield Block, there was rage for it. */
+  ready?: number;
+  /** Warriors: Sunder Armor cast on five fresh stacks while Shield Block was down and ready, per minute. */
+  spareSunders?: number;
+}
+
+/** One of their class's abilities over the kill. */
+export interface TankCasts {
+  name: string;
+  icon?: string;
+  /** Casts per minute alive. */
+  perMin: number;
 }
 
 export interface TankGear {
@@ -1170,6 +1182,8 @@ export interface TankMetrics {
   role: TankRole;
   /** Who they tanked most (boss or add), and their share of that enemy's swings on players. */
   tanked: string;
+  /** Its NPC id: names differ between logs in different languages. */
+  tankedNpc?: number;
   swingShare: number;
   survivability: {
     armor: number;
@@ -1190,6 +1204,14 @@ export interface TankMetrics {
   /** Share of the fight in the tanking stance/form/aura, and in Cat Form (druids). */
   tankAuraUptime: number;
   catFormUptime?: number;
+  /** The same as shares of the swings they took: what counts for a tank who has the boss only part of the kill. */
+  tankAuraOnSwings?: number;
+  catFormOnSwings?: number;
+  /** The log doesn't say whether Righteous Fury was up, so it counts as up. */
+  tankAuraAssumed?: true;
+  /** Their class's abilities, most cast first, and the share of their time alive those on the global cooldown filled. */
+  casts?: TankCasts[];
+  gcdShare?: number;
   cooldowns: { name: string; icon?: string; atSec: number; hpPct?: number }[];
   threatDrops: { name: string; atSec: number }[];
   taunts: { name: string; atSec: number; target?: string }[];
@@ -1231,8 +1253,8 @@ export type TankTab = 'Overview' | 'Survivability' | 'Swings' | 'Mitigation' | '
 export interface TankOpenerVerdict {
   /** 'mixed': no part is close to half the gap. 'sunders': low, but the boss had five Sunder Armor in time and turned on nobody else. */
   verdict: 'fine' | 'sunders' | 'start' | 'luck' | 'rotation' | 'mixed';
-  /** Warriors: seconds from the first attack to five Sunder Armor, yours and the peers' median, and whether yours took too long. */
-  sunders?: { you?: number; peers?: number; slow: boolean };
+  /** Warriors: seconds from the first attack to five Sunder Armor, yours and what tanks who cast as many of the five themselves usually take, and whether yours took too long next to that. */
+  sunders?: { you?: number; usual: number; slow: boolean };
   /** Threat per second from the pull: yours and the peers' median. */
   tps: number;
   peerTps: number;
@@ -1253,6 +1275,8 @@ export interface TankOpenerVerdict {
 export interface TankSimPlayer {
   name: string;
   you?: boolean;
+  /** Tanked another enemy than you: not in the peers' median. */
+  otherTarget?: true;
   role: TankRole;
   swingShare: number;
   /** Threat per second on the boss: from the log, and simmed with their own gear and buffs. */
@@ -1313,6 +1337,8 @@ export interface TankPeer {
   raid: { tanks: number; healers: number; deaths: number; durationSec: number };
   /** Share of the boss's melee damage on players that this tank took. */
   swingShare: number;
+  /** They tanked another enemy than you, so only their gear and cooldowns compare with yours. */
+  otherTarget?: true;
 }
 
 export interface TankPeerGroup {

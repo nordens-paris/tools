@@ -82,9 +82,9 @@ test('the simmed opener has exactly the tank’s own Sunder Armor', () => {
 });
 
 /** Peers and you with these openers, for the verdict. */
-function verdictOf(pull: number, sunders: { fiveSec?: number } | undefined, lost: { atSec: number; name: string }[] = [], className = 'Warrior') {
+function verdictOf(pull: number, sunders: { fiveSec?: number; own?: number } | undefined, lost: { atSec: number; name: string }[] = [], className = 'Warrior') {
   const tank = (pullThreat: number, more: object) =>
-    ({ role: 'main', tanked: 'Boss', opener: { windowSec: 10, pullThreat, threat: pullThreat, luckThreat: 0, startSec: 1, bossSwingSec: 1, avoided: 0, attacks: 10, expectedAvoided: 0, gcds: 7, possibleGcds: 7, abilities: {}, ...more } }) as never;
+    ({ role: 'main', tanked: 'Boss', opener: { windowSec: 10, pullThreat, threat: pullThreat, luckThreat: 0, startSec: 1, bossSwingSec: 1, avoided: 0, attacks: 10, expectedAvoided: 0, gcds: 7, possibleGcds: 7, abilities: {}, actions: [], ...more } }) as never;
   const s = (five: object | undefined) => (five ? { sunders: { on: 'Boss', own: 3, others: [], missed: 0, dpsWarriors: 0, ...five } } : {});
   const peers = [1, 2, 3].map(() => tank(15_000, s({ fiveSec: 8 })));
   return openerVerdict(tank(pull, { ...s(sunders), lost }), peers, tankSpecs.find((t) => t.className === className)!)!;
@@ -94,6 +94,8 @@ test('low opener threat is fine for a warrior who held the boss with five Sunder
   assert.equal(verdictOf(14_000, { fiveSec: 20 }).verdict, 'fine');
   assert.equal(verdictOf(9_000, { fiveSec: 7 }).verdict, 'sunders');
   assert.equal(verdictOf(9_000, { fiveSec: 16 }).verdict, 'rotation');
+  // As usual for a tank who casts all five.
+  assert.equal(verdictOf(9_000, { fiveSec: 16, own: 5 }).verdict, 'sunders');
   assert.equal(verdictOf(9_000, {}).verdict, 'rotation');
   const lost = verdictOf(9_000, { fiveSec: 7 }, [{ atSec: 5, name: 'Mage' }]);
   assert.equal(lost.verdict, 'rotation');

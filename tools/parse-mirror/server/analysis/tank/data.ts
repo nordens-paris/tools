@@ -50,6 +50,8 @@ function debuffsOnBoss(client: WclReader, report: string, s: number, e: number, 
   return npcs.length && enemies.some((a) => !a.boss) ? client.debuffsOn(report, s, e, npcs, name) : client.bossDebuffs(report, s, e, name);
 }
 
+const deathsOf = (deaths: { targetID?: number; timestamp: number }[], id: number) => deaths.filter((e) => e.targetID === id).map((e) => e.timestamp);
+
 export async function fetchTankFight(client: WclReader, report: string, fightId: number, source: number, fights?: WclFightsResponse): Promise<TankFightData> {
   const fl = fights ?? (await client.fights(report));
   const fight = fl.fights.find((f) => f.id === fightId);
@@ -66,7 +68,7 @@ export async function fetchTankFight(client: WclReader, report: string, fightId:
     tank.type === 'Druid' ? debuffsOnBoss(client, report, s, e, enemies, tank.name) : undefined,
   ]);
   const ownCasts = (raid.casts as WclEvent[]).filter((x) => x.sourceID === source);
-  const buffs = gameNamedAuras(fl, await withHeldAuras(client, report, s, e, tank, table, raid.combatants.find((c) => c.sourceID === source), ownCasts));
+  const buffs = gameNamedAuras(fl, await withHeldAuras(client, report, s, e, tank, table, raid.combatants.find((c) => c.sourceID === source), ownCasts, deathsOf(raid.deaths, source)));
   const done = gameNames(fl, doneFetched);
   const bossDebuffs = gameNamedAuras(fl, bossDebuffsFetched);
   const ownDebuffs = gameNamedAuras(fl, ownDebuffsFetched);
@@ -103,7 +105,7 @@ export async function fetchTankFightLite(client: WclReader, report: string, figh
   const [taken, done, log, deaths] = [takenFetched, doneFetched, logFetched, deathsFetched].map((list) => gameNames(fl, list));
   const combatants = (log.filter((x) => isPullInfo(x, s)) as unknown as HealerFightData['combatants']).map(normalizeCombatantInfo);
   const casts = log.filter((x) => (x.type === 'cast' || x.type === 'begincast') && x.sourceID === tank.id && x.ability?.guid !== 1);
-  const buffs = gameNamedAuras(fl, await withHeldAuras(client, report, s, e, tank, table, combatants.find((c) => c.sourceID === tank.id), casts));
+  const buffs = gameNamedAuras(fl, await withHeldAuras(client, report, s, e, tank, table, combatants.find((c) => c.sourceID === tank.id), casts, deathsOf(deaths, tank.id)));
   const bossDebuffs = gameNamedAuras(fl, bossDebuffsFetched);
   const ownDebuffs = gameNamedAuras(fl, ownDebuffsFetched);
   const players = fl.friendlies.filter((a) => isPlayer(a) && a.fights.some((f) => f.id === fightId));
@@ -128,14 +130,21 @@ export async function fetchTankFightLite(client: WclReader, report: string, figh
 /** Stances and forms a tank holds the whole fight (and the DPS ones a warrior or druid swaps to). */
 export const HELD_AURAS = [...new Set([...tankSpecs.flatMap((s) => [...s.tankAura.name, ...(s.rivalAura ? [s.rivalAura] : [])]), 'Battle Stance', 'Berserker Stance'])];
 
+interface HeldAura {
+  ability: number;
+  name: string;
+  down?: boolean;
+  assumed?: boolean;
+}
+
 /**
  * When each held aura (HELD_AURAS) that combatant info shows at the pull was up: from the pull until its removebuff in
  * `events` (the player's buff events in the pull), again from each applybuff. Its guid and name are the aura's. One
  * that was `down` at the pull starts at its first applybuff. The pull's own first event overrules `down`: a removebuff
- * means it was up, an applybuff that it wasn't (the report before the pull can miss a reshift after a wipe).
+ * means it was up, an applybuff that it wasn't. One that is `assumed` up keeps the mark when the pull says nothing.
  */
-export function heldAuraBands(held: { ability: number; name: string; down?: boolean }[], events: WclEvent[], start: number, end: number): WclTableAuras['auras'] {
-  return held.map(({ ability, name, down }) => {
+export function heldAuraBands(held: HeldAura[], events: WclEvent[], start: number, end: number): WclTableAuras['auras'] {
+  return held.map(({ ability, name, down, assumed }) => {
     const bands: { startTime: number; endTime: number }[] = [];
     const mine = events.filter((x) => (x.ability?.guid === ability || x.ability?.name === name) && (x.type === 'applybuff' || x.type === 'removebuff')).sort((a, b) => a.timestamp - b.timestamp);
     const upAtStart = mine.length ? mine[0].type === 'removebuff' : !down;
@@ -147,57 +156,40 @@ export function heldAuraBands(held: { ability: number; name: string; down?: bool
       } else if (e.type === 'applybuff' && from === undefined) from = e.timestamp;
     }
     if (from !== undefined) bands.push({ startTime: from, endTime: end });
-    return { guid: ability, name, totalUptime: bands.reduce((s, b) => s + b.endTime - b.startTime, 0), totalUses: bands.length, bands };
+    return { guid: ability, name, totalUptime: bands.reduce((s, b) => s + b.endTime - b.startTime, 0), totalUses: bands.length, bands, ...(assumed && !mine.length ? { assumed: true as const } : {}) };
   });
-}
-
-/**
- * Whether a buff taken before the pull (`kept`: a paladin's Righteous Fury) was up at `start`, from the player's events
- * for it earlier in the report: the last one decides (a removebuff, or an apply or refresh longer than its duration
- * ago). With none, it was taken before the log began: a buff with a duration is up if the pull is within it of the
- * log's start, one without is up. A druid's form doesn't come from here (withHeldAuras).
- */
-export function keptAuraUp(before: WclEvent[], start: number, durationMs: number | undefined, deathTimes: number[] = []) {
-  // A removebuff at the player's death (within a second) of a buff that survives death isn't a drop.
-  before = before.filter((e) => !(e.type === 'removebuff' && deathTimes.some((t) => Math.abs(e.timestamp - t) <= 1000)));
-  const last = before.filter((e) => e.timestamp < start).sort((a, b) => a.timestamp - b.timestamp).at(-1);
-  if (!last) return durationMs !== undefined ? start < durationMs : true;
-  return last.type !== 'removebuff' && (durationMs === undefined || start - last.timestamp < durationMs);
 }
 
 /**
  * The tank's buff table with their held stance or form put back. In a WoW Forever pull Warcraft Logs leaves an aura
  * held from before the pull out of the buff table (a warrior's Defensive Stance). Combatant info often has it at the
  * pull; for a warrior without it, the stance comes from what they cast before their first swap (startingStance). A
- * paladin's Righteous Fury and a druid's Dire Bear Form are in neither: Righteous Fury's state at the pull comes from
- * the report before it (keptAuraUp), the form's from casting what only that form allows. Their bands come from there
- * and the swaps in the pull (heldAuraBands), where the pull's first event overrules both. One or two more requests.
+ * paladin's Righteous Fury and a druid's Dire Bear Form are in neither. The form is proven by casting what only that form
+ * allows. Righteous Fury counts as up and is marked `assumed`: Warcraft Logs leaves out so many of its events that going
+ * by those before the pull had 37 of 60 paladins, with the boss on them, tank without it. Their bands come from there and
+ * the swaps in the pull (heldAuraBands), where the pull's first event overrules both. One more request. `deaths`: when
+ * the player died in the pull; the removebuff written then isn't a drop for a buff that survives death.
  */
-export async function withHeldAuras(client: WclReader, report: string, start: number, end: number, tank: WclActor, table: WclTableAuras, info: WclCombatantInfo | undefined, casts: WclEvent[]): Promise<WclTableAuras> {
-  const held: { ability: number; name: string; down?: boolean }[] = (info?.auras ?? []).map((a) => ({ ability: a.ability, name: spellName(a.ability, a.name ?? '') })).filter((a) => HELD_AURAS.includes(a.name));
+export async function withHeldAuras(client: WclReader, report: string, start: number, end: number, tank: WclActor, table: WclTableAuras, info: WclCombatantInfo | undefined, casts: WclEvent[], deaths: number[] = []): Promise<WclTableAuras> {
+  const held: HeldAura[] = (info?.auras ?? []).map((a) => ({ ability: a.ability, name: spellName(a.ability, a.name ?? '') })).filter((a) => HELD_AURAS.includes(a.name));
   const warrior = tank.type === 'Warrior' || tank.icon.startsWith('Warrior');
   const stanceKnown = held.some((a) => STANCES.some((s) => stanceName(s) === a.name));
   const kept = tankSpecs.find((s) => s.tankAura.kept && (tank.type === s.className || tank.icon.startsWith(s.className)));
   const keptAura = kept && !held.some((a) => kept.tankAura.name.includes(a.name)) ? kept.tankAura : undefined;
   if (!held.length && !warrior && !keptAura) return table;
-  const events = await client.events('buffs', report, start, end, { sourceid: tank.id }, ['timestamp', 'type', 'ability']);
+  let events = await client.events('buffs', report, start, end, { sourceid: tank.id }, ['timestamp', 'type', 'ability']);
   if (warrior && !stanceKnown) {
     const stance = startingStance(casts, events);
     if (stance) held.push({ ability: STANCE_SPELL[stance], name: stanceName(stance) });
   }
   if (keptAura?.kept) {
-    const { spell, durationMs, castIn } = keptAura.kept;
+    const { spell, castIn, survivesDeath } = keptAura.kept;
     // A form is proven by what they cast in it. The report before the pull can't tell: Warcraft Logs misses some of a
     // form's applybuffs (two removebuffs in a row), so the last event there can say down for a bear who never left it.
     if (castIn) held.push({ ability: spell, name: keptAura.name[0], down: !casts.some((c) => castIn.includes(c.ability?.name ?? '')) });
     else {
-      const before = start > 0 ? await client.events('buffs', report, 0, start, { sourceid: tank.id, abilityid: spell }, ['timestamp', 'type', 'ability']) : [];
-      // Their deaths only when a removebuff would decide it.
-      const deaths =
-        keptAura.kept.survivesDeath && before.some((e) => e.type === 'removebuff')
-          ? (await client.events('deaths', report, 0, start, { sourceid: tank.id }, ['timestamp', 'type', 'targetID'])).filter((e) => e.targetID === tank.id).map((e) => e.timestamp)
-          : [];
-      held.push({ ability: spell, name: keptAura.name[0], down: !keptAuraUp(before, start, durationMs, deaths) });
+      if (survivesDeath) events = events.filter((e) => !(e.type === 'removebuff' && e.ability?.guid === spell && deaths.some((t) => Math.abs(e.timestamp - t) <= 1000)));
+      held.push({ ability: spell, name: keptAura.name[0], assumed: true });
     }
   }
   if (!held.length) return table;

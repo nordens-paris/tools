@@ -5,6 +5,7 @@ import type { TankAnalysis, TankMetrics, TankTab } from '../../../../shared/type
 import { abilityIcon, fmt, fmtDate, fmtTime, wclUrl } from '../../format.ts';
 import { SIM_CLASSES } from '../../roleTabs.ts';
 import { DeathBanner, DeathPill } from '../DeathBanner.tsx';
+import { advicePeers } from '../../../../shared/tankPeers.ts';
 import { FixAndFindings } from '../FixFirst.tsx';
 import { Hint } from '../Hint.tsx';
 import { Kpi } from '../SummaryCards.tsx';
@@ -26,7 +27,10 @@ const MATCH: Record<TankAnalysis['group']['match'], { label: string; pill: strin
 };
 const k = (v: number) => `${(v / 1000).toFixed(1)}k`;
 type Row = { name: string; m: TankMetrics; you?: boolean };
-const rowsOf = (a: TankAnalysis): Row[] => [{ name: `${a.you.name} (you)`, m: a.you, you: true }, ...a.peers.map((p) => ({ name: p.name, m: p as TankMetrics }))];
+/** A peer who tanked another enemy is named with it: their swings and threat don't compare with yours. */
+const rowsOf = (a: TankAnalysis): Row[] => [{ name: `${a.you.name} (you)`, m: a.you, you: true }, ...a.peers.map((p) => ({ name: p.peer.otherTarget ? `${p.name} (on ${p.tanked})` : p.name, m: p as TankMetrics }))];
+/** The peers who tanked what you did, for medians that depend on the enemy. */
+const onYours = (a: TankAnalysis) => a.peers.filter((p) => !p.peer.otherTarget);
 
 function TankHeader({ analysis: a, picker, onRaid }: { analysis: TankAnalysis; picker?: ReactNode; onRaid?: () => void }) {
   const you = a.you;
@@ -289,7 +293,7 @@ function Swings({ analysis: a }: { analysis: TankAnalysis }) {
       <div className="panel-head">
         <div>
           <h2>How the boss's swings landed</h2>
-          <p className="sub">Every melee swing of the enemy you tanked, by outcome. Crushing blows hit for 150%; warriors and paladins take none with Shield Block or Holy Shield up, bears always take some.</p>
+          <p className="sub">Every melee swing of the enemy you tanked, by outcome. Crushing blows hit for 150%; warriors take none with Shield Block up, paladins fewer with Holy Shield up (none only with enough miss, dodge, parry and block), bears always take some.</p>
         </div>
         <div className="legend">
           {OUTCOMES.map((o) => (
@@ -371,6 +375,17 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
                 <th className="num">Uptime</th>
                 <th className="num">Swings covered</th>
                 <th className="num">Peers</th>
+                <th className="num">
+                  Down but ready
+                  <Hint text={`Share of the swings you took while it was down though it was off cooldown${you.className === 'Warrior' ? ' and you had the 10 rage for it' : ''}: it could have been up.`} />
+                </th>
+                <th className="num">Peers</th>
+                {you.mitigation[0].spareSunders !== undefined && (
+                  <th className="num">
+                    Sunders instead
+                    <Hint text="Sunder Armor you cast on five stacks less than 15 s old while Shield Block was down and ready, per minute, next to the peers' median. Those could have been a Shield Block." />
+                  </th>
+                )}
                 <th className="num">Crushes while down</th>
               </tr>
             </thead>
@@ -385,7 +400,14 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
                   </td>
                   <td className="num mono">{pct(m.uptime)}</td>
                   <td className="num mono strong">{pct(m.swingsCovered)}</td>
-                  <td className="num mono">{peerPct(a.peers.map((p) => p.mitigation.find((x) => x.name === m.name)?.swingsCovered ?? 0))}</td>
+                  <td className="num mono">{peerPct(onYours(a).map((p) => p.mitigation.find((x) => x.name === m.name)?.swingsCovered ?? 0))}</td>
+                  <td className="num mono strong">{m.ready !== undefined ? pct(m.ready) : '–'}</td>
+                  <td className="num mono">{peerPct(onYours(a).flatMap((p) => p.mitigation.find((x) => x.name === m.name)?.ready ?? []))}</td>
+                  {you.mitigation[0].spareSunders !== undefined && (
+                    <td className="num mono">
+                      {(m.spareSunders ?? 0).toFixed(1)} <span className="muted">/ {onYours(a).length ? med(onYours(a).map((p) => p.mitigation[0]?.spareSunders ?? 0)).toFixed(1) : '–'}</span>
+                    </td>
+                  )}
                   <td className="num mono">{m.crushesUncovered}</td>
                 </tr>
               ))}
@@ -421,7 +443,7 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
                       </span>
                     </td>
                     <td className="num mono">{pct(mine?.uptime ?? 0)}</td>
-                    <td className="num mono">{peerPct(a.peers.map((p) => p.bossDebuffs.find((d) => d.name === n)?.uptime ?? 0))}</td>
+                    <td className="num mono">{peerPct(onYours(a).map((p) => p.bossDebuffs.find((d) => d.name === n)?.uptime ?? 0))}</td>
                   </tr>
                 );
               })}
@@ -432,28 +454,87 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
           <div className="panel-head">
             <div>
               <h2>Stance and form</h2>
-              <p className="sub">Time in Defensive Stance, bear form or Righteous Fury: less damage taken (warriors, bears) and more threat.</p>
+              <p className="sub">Defensive Stance, bear form or Righteous Fury: less damage taken (warriors, bears) and more threat. What counts is having it while the boss is on you.</p>
             </div>
           </div>
+          {you.tankAuraAssumed ? (
+            <p className="muted small">The log doesn’t say whether Righteous Fury was up: Warcraft Logs leaves out one cast before the pull. Threat on this page and in the sims counts it as up, for you and for peers whose log doesn’t say either.</p>
+          ) : (
           <table className="t">
             <tbody>
+              {you.tankAuraOnSwings !== undefined && (
+                <tr>
+                  <td>Up for the swings you took</td>
+                  <td className="num mono strong">{pct(you.tankAuraOnSwings)}</td>
+                  <td className="num mono muted">peers {peerPct(onYours(a).flatMap((p) => (p.tankAuraAssumed ? [] : (p.tankAuraOnSwings ?? []))))}</td>
+                </tr>
+              )}
               <tr>
-                <td>Tanking stance / form / aura</td>
-                <td className={`num mono ${you.tankAuraUptime < 0.9 ? 'tone-bad' : ''}`}>{pct(you.tankAuraUptime)}</td>
-                <td className="num mono muted">peers {peerPct(a.peers.map((p) => p.tankAuraUptime))}</td>
+                <td>Up over the kill</td>
+                <td className="num mono">{pct(you.tankAuraUptime)}</td>
+                <td className="num mono muted">peers {peerPct(a.peers.flatMap((p) => (p.tankAuraAssumed ? [] : p.tankAuraUptime)))}</td>
               </tr>
               {you.catFormUptime !== undefined && (
                 <tr>
-                  <td>Cat Form</td>
-                  <td className={`num mono ${you.catFormUptime > 0.05 ? 'tone-bad' : ''}`}>{pct(you.catFormUptime)}</td>
+                  <td>Cat Form over the kill</td>
+                  <td className="num mono">{pct(you.catFormUptime)}</td>
                   <td className="num mono muted">peers {peerPct(a.peers.map((p) => p.catFormUptime ?? 0))}</td>
                 </tr>
               )}
             </tbody>
           </table>
+          )}
         </section>
       </div>
     </>
+  );
+}
+
+/** Casts per minute of each ability, you against the peers, those furthest apart first. */
+function CastTable({ analysis: a }: { analysis: TankAnalysis }) {
+  const { you } = a;
+  // On another enemy their casts say less, but with nobody on yours they're all there is.
+  const peers = onYours(a).length ? onYours(a) : a.peers;
+  if (!you.casts?.length || !peers.length) return null;
+  const all = [you, ...peers].flatMap((t) => t.casts ?? []);
+  const rows = [...new Set(all.map((c) => c.name))]
+    .map((name) => {
+      const each = peers.map((p) => ({ name: p.name, n: p.casts?.find((c) => c.name === name)?.perMin ?? 0 }));
+      return { name, icon: all.find((c) => c.name === name && c.icon)?.icon, you: you.casts!.find((c) => c.name === name)?.perMin ?? 0, peers: med(each.map((x) => x.n)), each };
+    })
+    .filter((r) => r.you >= 0.5 || r.peers >= 0.5)
+    .sort((x, y) => Math.abs(y.you - y.peers) - Math.abs(x.you - x.peers));
+  const gcds = peers.flatMap((p) => p.gcdShare ?? []);
+  const max = Math.max(...rows.map((r) => Math.max(r.you, r.peers)), 1);
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <h2>What you cast and what the peers cast</h2>
+          <p className="sub">
+            Casts per minute alive, next to the peers' median, the biggest differences first. Some abilities need a talent, a proc or a target under 20% health.
+            {you.gcdShare !== undefined && gcds.length > 0 && ` Your abilities filled ${pct(you.gcdShare)} of your global cooldowns, the peers' ${peerPct(gcds)}.`}
+          </p>
+        </div>
+      </div>
+      <div className="mana-sources">
+        {rows.map((r) => (
+          <div className="mana-source" key={r.name} title={r.each.map((x) => `${x.name}: ${x.n.toFixed(1)}`).join('\n')}>
+            <span className="spell-name small">
+              {r.icon && <img src={abilityIcon(r.icon)} alt="" />}
+              {r.name}
+            </span>
+            <div className="share-bars">
+              <div className="share-bar you" style={{ width: `${(r.you / max) * 100}%` }} />
+              <div className="share-bar peer" style={{ width: `${(r.peers / max) * 100}%` }} />
+            </div>
+            <span className="mono small">
+              {r.you.toFixed(1)} <span className="muted">/ {r.peers.toFixed(1)}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -512,7 +593,7 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
         </div>
         <div className="mana-sources">
           {you.threat.byAbility.map((b) => {
-            const peer = med(a.peers.map((p) => p.threat.byAbility.find((x) => x.name === b.name)?.share ?? 0));
+            const peer = med(onYours(a).map((p) => p.threat.byAbility.find((x) => x.name === b.name)?.share ?? 0));
             return (
               <div className="mana-source" key={b.name}>
                 <span className="spell-name small">
@@ -531,6 +612,7 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
           })}
         </div>
       </section>
+      <CastTable analysis={a} />
       {you.holding && (
         <section className="panel">
           <div className="panel-head">
@@ -720,7 +802,7 @@ export function TankPage({ analysis: a, tab, onTab, onRaid, picker }: { analysis
             <FixAndFindings
               findings={a.findings}
               warnings={a.warnings}
-              alone={!a.peers.length}
+              alone={!a.peers.length || (!advicePeers(a.peers).length && `Too few peers tanked ${a.you.tanked} to compare with, so nothing is ranked.`)}
               sub="What makes you harder to kill and easier to tank behind, judged on what's in your hands."
               onTab={onTab}
             />

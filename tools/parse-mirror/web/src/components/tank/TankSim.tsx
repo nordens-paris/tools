@@ -89,7 +89,7 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
   }
 
   const you = sim.players.find((p) => p.you);
-  const hasPeers = sim.players.some((p) => !p.you);
+  const hasPeers = sim.players.some((p) => !p.you && !p.otherTarget);
   const base = sim.scenarios[0];
   const swaps = sim.scenarios.slice(1);
   const max = Math.max(...sim.players.map((p) => Math.max(p.actualTps, p.simTps)), 1);
@@ -100,8 +100,8 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
           <div>
             <h2>Threat next to what your gear can do</h2>
             <p className="sub">
-              Each tank simmed with their own gear, talents and raid buffs, tanking this boss with the WoWSims rotation ({fmt(sim.iterations)} iterations). The sim is a perfect player, so everyone lands below 100% over the kill; what matters is your
-              percentage next to the peers'.
+              Each tank simmed with their own gear, talents and raid buffs, tanking this boss with the WoWSims rotation ({fmt(sim.iterations)} iterations). The boss swings at each as often as it did in their kill. The sim is a perfect player, so most land below 100% over the kill; what matters
+              is your percentage next to the peers'.
             </p>
           </div>
           {you && hasPeers && (
@@ -146,7 +146,7 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
                   <td className="num mono">{fmt(p.actualTps)}</td>
                   <td className="num mono muted">{fmt(p.simTps)}</td>
                   <td className="num mono">{pctText(p.threatPct)}</td>
-                  <td className={`num mono strong ${hasPeers ? tone(p.relativePct) : ''}`}>{hasPeers ? pctText(p.relativePct) : '–'}</td>
+                  <td className={`num mono strong ${hasPeers && !p.otherTarget ? tone(p.relativePct) : ''}`}>{hasPeers && !p.otherTarget ? pctText(p.relativePct) : '–'}</td>
                   <td className="num mono small">
                     {fmt(p.actualOpenerTps)} / {fmt(p.simOpenerTps)} <span className="muted">({pctText(p.openerPct)})</span>
                   </td>
