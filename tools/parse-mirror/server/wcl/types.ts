@@ -9,7 +9,9 @@ export interface WclFight {
   kill?: boolean;
   /** Players in the fight (5 for a dungeon). */
   size?: number;
-  /** Dungeon runs: the pulls in the run. A run isn't a boss fight (see dropDungeonRuns). */
+  /** Set by raidBossesOnly on a dungeon run or a dungeon's boss: no boss fight here. */
+  dungeon?: boolean;
+  /** Dungeon runs: the pulls in the run. */
   dungeonPulls?: { boss: number }[];
   /** The game's map ID (Hyjal Summit 2981), not Warcraft Logs' ranking zone: see rankingZoneOf. */
   zoneID?: number;

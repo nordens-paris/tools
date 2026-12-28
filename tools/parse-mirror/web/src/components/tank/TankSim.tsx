@@ -100,7 +100,7 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
           <div>
             <h2>Threat next to what your gear can do</h2>
             <p className="sub">
-              Each tank simmed with their own gear, talents and raid buffs, tanking this boss with the WoWSims rotation ({fmt(sim.iterations)} iterations). The sim is a perfect player, so everyone lands below 100%; what matters is your
+              Each tank simmed with their own gear, talents and raid buffs, tanking this boss with the WoWSims rotation ({fmt(sim.iterations)} iterations). The sim is a perfect player, so everyone lands below 100% over the kill; what matters is your
               percentage next to the peers'.
             </p>
           </div>
@@ -118,7 +118,7 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
                 <th>Role</th>
                 <th className="num">
                   Threat
-                  <Hint text="Threat per second on the boss in the log." />
+                  <Hint text="Threat per second on the boss in the log, over the time they were alive." />
                 </th>
                 <th className="num">Sim</th>
                 <th className="num">
@@ -131,7 +131,7 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
                 </th>
                 <th className="num">
                   Opener
-                  <Hint text="Threat per second over 10 s from your first attack (the sim starts fighting at once): the log, the sim, and the log as a share of the sim." />
+                  <Hint text="Threat per second over 10 s from your first attack: the log, the sim, and the log as a share of the sim. A simmed warrior casts Sunder Armor when you did, so putting them up doesn't count against you. Ten seconds are short: with lucky crits you can beat the sim." />
                 </th>
                 <th />
               </tr>
@@ -167,8 +167,8 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
           <div>
             <h2>Damage taken from the boss's melee</h2>
             <p className="sub">
-              Per second the boss was swinging at you (your swings taken × its swing timer, so its casts, moves and phases don't count): the log next to the sim, which keeps your active mitigation and debuffs up perfectly and is healed as you were in the log. Taking clearly more than the sim points at mitigation that was down, crushing blows or
-              debuffs missing on the boss; taking less is usually avoidance luck or the boss swinging at others.
+              Per second the boss was swinging at you (your swings taken × its swing timer, so its casts, moves and phases don't count): the log next to the sim, which keeps your active mitigation up perfectly, has the raid’s debuffs as long as they were up, and is healed as you were in the log. Taking clearly more than the sim points at mitigation that was down, crushing blows or,
+              for a warrior or bear, debuffs of your own you didn’t keep up; taking less is usually avoidance luck or the boss swinging at others.
             </p>
           </div>
         </div>

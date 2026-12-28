@@ -49,20 +49,43 @@ test('an Infernal used within the hour before the pull was on cooldown; one afte
   assert.equal(cooling.severity, 'info');
   assert.match(cooling.detail, /on Old Gloomlurker 20 min before this pull/);
   const [later] = infernalFindings(lock(210, 840), top, 'top players', [{ fight: 'The Wild King', beforePullSec: -1800 }]);
-  assert.equal(later.fix?.dps, 94);
-  assert.match(later.detail, /on The Wild King 30 min after this pull/);
+  assert.deepEqual([later.severity, later.title, later.fix], ['info', 'You saved your Infernal', undefined]);
+  assert.match(later.detail, /on The Wild King 30 min after this pull.*about 94 DPS/);
   // Over an hour away either way: no bearing on this pull.
-  assert.match(infernalFindings(lock(210, 840), top, 'top players', [{ beforePullSec: 4000 }, { beforePullSec: -4000 }])[0].detail, /pick the boss it does most on/);
+  assert.match(infernalFindings(lock(210, 840), top, 'top players', [{ beforePullSec: 4000 }, { beforePullSec: -4000 }])[0].detail, /you used none within an hour of this pull/);
 });
 
 test('Inferno casts are placed on the log’s fights, and one before the pull counts from 0 s', async () => {
   const fights = { fights: [{ id: 1, boss: 3337, name: 'Bandalar', start_time: 60_000, end_time: 260_000 }, { id: 2, boss: 0, name: 'Trash', start_time: 300_000, end_time: 400_000 }] } as unknown as WclFightsResponse;
   let filter = '';
   const client = { events: async (...a: unknown[]) => ((filter = (a[4] as { filter: string }).filter), [{ timestamp: 80_000 }, { timestamp: 310_000 }]) };
-  const uses = await infernoUses(client as never, 'x', fights, 1, 'Lock');
+  const uses = await infernoUses(client as never, 'x', fights, 1, { id: 7, name: 'Lock' });
   assert.deepEqual(uses, [{ fight: 'Bandalar', beforePullSec: -20 }, { fight: undefined, beforePullSec: -250 }]);
   assert.match(filter, /ability\.id=1122 and source\.name="Lock"/);
   assert.deepEqual(withPrepullInfernal(lock(100, 1, 500))[0].times, [0]);
   assert.equal(withPrepullInfernal(lock(100, 1, 500, 12))[0].times[0], 12);
   assert.deepEqual(withPrepullInfernal(lock(100, 1)), []);
+});
+
+test('an Infernal summoned before a pull has no cast in the log: its fights give it away', async () => {
+  const min = (m: number) => m * 60_000;
+  const fights = {
+    fights: [
+      { id: 1, boss: 3337, name: 'Bandalar', start_time: min(3), end_time: min(5) },
+      { id: 2, boss: 0, name: 'Trash', start_time: min(6), end_time: min(7) },
+      { id: 3, boss: 3339, name: 'Old Gloomlurker', start_time: min(36), end_time: min(38) },
+      { id: 4, boss: 3345, name: 'Ala’ro', start_time: min(86), end_time: min(87) },
+      { id: 5, boss: 3345, name: 'Ala’ro', start_time: min(95), end_time: min(98) },
+    ],
+    friendlyPets: [
+      { id: 34, name: '지옥불정령', guid: 89, petOwner: 7, fights: [{ id: 1 }, { id: 2 }, { id: 4 }] },
+      { id: 35, name: 'Infernal', guid: 89, petOwner: 8, fights: [{ id: 3 }] },
+    ],
+  } as unknown as WclFightsResponse;
+  // Only Ala'ro's was cast during a fight.
+  const client = { events: async () => [{ timestamp: min(86.5) }] };
+  const uses = (fight: number) => infernoUses(client as never, 'x', fights, fight, { id: 7, name: 'Lock' });
+  assert.deepEqual(await uses(3), [{ fight: 'Bandalar', beforePullSec: 33 * 60 }, { fight: 'Ala’ro', beforePullSec: -50.5 * 60 }]);
+  assert.equal(infernalFindings(lock(210, 840), top, 'top players', await uses(3))[0].title, 'Your Infernal was on cooldown');
+  assert.match(infernalFindings(lock(210, 840), top, 'top players', await uses(5))[0].detail, /on an earlier try 9 min before this pull/);
 });

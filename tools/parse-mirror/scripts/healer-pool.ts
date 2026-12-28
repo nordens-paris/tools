@@ -5,7 +5,10 @@
 //
 //   npx tsx --env-file=.env scripts/healer-pool.ts [--raid=hyjal|barrow|onyxia] [--guilds=n] [--kills=n]
 //     [--second=n] [--boss=3488] [--per-hour=1500] [--plan] [--reports=code,code]
+//   npx tsx --env-file=.env scripts/healer-pool.ts --again
 //
+// --again measures the kills already collected once more, with the metrics as they are now: for when a habit's
+// definition changes. No requests while the kills are still in .cache/wcl.
 // Without --raid, all three raids. About 2-3 requests per kill (healer-night.ts), about 1,100 in all. The hourly budget (3,600 points on older keys) may be shared with the hosted site, so it
 // keeps to --per-hour, one kill at a time, and stops at the first rate limit. Saved after every kill: run it again to
 // go on where it stopped. --plan only picks the raids. --reports takes these logs instead of picking any.
@@ -153,7 +156,34 @@ async function collect(p: Pick, raid: Raid, perNight: number) {
   return todo.length;
 }
 
+/** Every collected kill measured again, each night fetched as it was the first time (so the cache has it). */
+async function measureAgain() {
+  const nights = new Map<string, PoolSample[]>();
+  for (const s of samples) nights.set(s.report, [...(nights.get(s.report) ?? []), s]);
+  const fresh: PoolSample[] = [];
+  for (const [report, was] of nights) {
+    await pace();
+    const fights = await client.fights(report);
+    const kills = [...new Set(was.map((s) => s.fight))].map((id) => fights.fights.find((f) => f.id === id)!);
+    for (const data of await fetchHealerNight(client, report, kills, fights)) {
+      const model = new FightModel(data);
+      const { guild, night, page } = was[0];
+      for (const [id, spec] of model.healers) {
+        const m = healerMetrics(model, id);
+        fresh.push({ guild, night, page, report, fight: data.fight.id, bossId: data.fight.boss, boss: data.fight.name, name: m.name, spec: spec.label, m });
+      }
+    }
+  }
+  console.log(`Measured again: ${samples.length} healer kills before, ${fresh.length} now, ${client.quota().requestsLastHour} requests`);
+  samples.splice(0, samples.length, ...fresh);
+  save();
+}
+
 const given = text('reports')?.split(',');
+if (args.includes('--again')) {
+  await measureAgain();
+  process.exit();
+}
 try {
   for (const [key, raid] of Object.entries(RAIDS)) {
     if (ONLY ? key !== ONLY : BOSS && !(BOSS >= raid.from && BOSS <= raid.to)) continue;

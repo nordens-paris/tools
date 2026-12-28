@@ -8,10 +8,10 @@ import type {
   HealerRow,
   HealerSpellCompare,
 } from '../../../shared/types.ts';
-import { healingKept, scoreInputs } from '../../../shared/healerScore.ts';
+import { MIN_REACTIONS, healingKept, scoreInputs } from '../../../shared/healerScore.ts';
 import type { WclReader } from '../../wcl/reader.ts';
 import { BadRequest } from '../../errors.ts';
-import { median } from '../stats.ts';
+import { forLength, median, shareAgainst } from '../stats.ts';
 import { fetchHealerFight } from './data.ts';
 import { healerDeaths, healerMetrics, ownDeath, ownOverheal } from './metrics.ts';
 import { FightModel } from './model.ts';
@@ -53,7 +53,7 @@ export async function analyzeHealer(
   log(`Finding ${spec.label}s in well-run raids like yours`);
   let group = await findHealerPeers(
     client,
-    { encounterId: model.data.fight.boss, spec, tankShareIcon: you.tankShareIcon, healers: model.healers.size, dtpsPerHealer: model.raidDtps / Math.max(1, model.healers.size), report },
+    { encounterId: model.data.fight.boss, spec, tankShareIcon: you.tankShareIcon, healers: model.healers.size, dtpsPerHealer: model.raidDtpsRanked / Math.max(1, model.healers.size), report },
     log,
   );
   log(`Collecting ${group.peers.length} peers`);
@@ -115,7 +115,7 @@ export async function analyzeHealer(
 
 /** The other healers of a spec in your own kill, as peers. */
 function sameKillPeers(model: FightModel, source: number, icon: string): PeerMetrics[] {
-  const raid = { healers: model.healers.size, dtpsPerHealer: model.raidDtps / Math.max(1, model.healers.size), deaths: model.deaths().length, durationSec: model.durationSec };
+  const raid = { healers: model.healers.size, dtpsPerHealer: model.raidDtpsRanked / Math.max(1, model.healers.size), deaths: model.deaths().length, durationSec: model.durationSec };
   return [...model.healers]
     .filter(([id, s]) => id !== source && s.icon === icon)
     .map(([id]) => {
@@ -150,24 +150,35 @@ function row(
 }
 
 const cdCount = (h: HealerMetrics, names: string[]) => h.cooldowns.filter((c) => names.includes(c.name) && !c.from).length;
+/** A count from a peer's kill as it would be on yours: more potions fit in a longer kill. */
+const onYourKill = (get: (h: HealerMetrics) => number, you: HealerMetrics) => (h: HealerMetrics) => forLength(get(h), h.durationSec, you.durationSec);
+const SCALED = 'The peers’ counts are scaled to the length of your kill.';
 // Peers' kills are shorter or longer than yours, so time-based rows are shares, not seconds.
 const ofKill = (sec: number | undefined, h: HealerMetrics) => (sec === undefined || !h.durationSec ? null : sec / h.durationSec);
 const below10 = (h: HealerMetrics) => ofKill(h.mana?.secBelow10, h);
 const cancelLost = (h: HealerMetrics) => ofKill(h.cancels.secLost, h);
 const idleShare = (h: HealerMetrics) => (h.idleWhileNeeded.ofSec ? h.idleWhileNeeded.sec / h.idleWhileNeeded.ofSec : null);
-const upkeep = (name: string, field: 'uptime' | 'stack3' = 'uptime') => (h: HealerMetrics) => h.upkeep.find((u) => u.name === name)?.[field] ?? null;
+/** The reaction time, when there were enough of them to say something. */
+export const reactionSec = (h: Pick<HealerMetrics, 'reaction'>) => (h.reaction.timed >= MIN_REACTIONS ? h.reaction.medianSec : null);
+/** A share of the drops they were there for, against all the peers' drops together. */
+function dropRow(key: string, label: string, you: HealerMetrics, peers: HealerMetrics[], hits: (r: HealerMetrics['reaction']) => number, hint: string): HealerRow {
+  const { pooled, ...s } = shareAgainst({ hits: hits(you.reaction), of: you.reaction.drops }, peers.map((p) => ({ hits: hits(p.reaction), of: p.reaction.drops })));
+  return { key, label, ...s, median: pooled, format: 'pct', higherIsBetter: true, pooled: true, hint: `${hint} Next to all the peers’ drops together; only a gap bigger than luck is colored.` };
+}
+const upkeep = (name: string, field: 'uptime' | 'stack3' | 'average' = 'uptime') => (h: HealerMetrics) => h.upkeep.find((u) => u.name === name)?.[field] ?? null;
 
 function judgedRows(you: HealerMetrics, peers: HealerMetrics[]): HealerRow[] {
   const rows = [
-    row('hpm', 'Healing per mana', you, peers, (h) => h.mana?.healPerMana, 'dec', true, 'Effective healing per point of mana spent.'),
-    row('ownOverheal', 'Overheal by your own choice', you, peers, ownOverheal, 'pct', false, 'Heal bigger than the gap when you committed, as a share of all your healing.'),
-    row('potions', 'Mana potions and runes', you, peers, (h) => cdCount(h, [POTION, ...RUNES]), 'int', true),
-    row('cooldowns', 'Other cooldowns used', you, peers, (h) => h.cooldowns.filter((c) => ![POTION, ...RUNES].includes(c.name) && !c.from).length, 'int', true),
+    row('hpm', 'Healing per mana', you, peers, (h) => h.mana?.healPerMana, 'dec', true, 'Effective healing per point of mana spent on heals. Mana on dispels, totems and damage is left out and shown under Context.'),
+    row('ownOverheal', 'Overheal by your own choice', you, peers, ownOverheal, 'pct', false, 'Heal bigger than the gap when you committed, as a share of all your healing. A heal over time counts its whole run against what was missing when you cast it.'),
+    row('potions', 'Mana potions and runes', you, peers, onYourKill((h) => cdCount(h, [POTION, ...RUNES]), you), 'int', true, SCALED),
+    row('cooldowns', 'Other cooldowns used', you, peers, onYourKill((h) => h.cooldowns.filter((c) => ![POTION, ...RUNES].includes(c.name) && !c.from).length, you), 'int', true, SCALED),
     row('below10', 'Time under 10% mana', you, peers, below10, 'pct', false, 'Share of the kill.'),
     row('cancelLost', 'Time lost to cancelled casts', you, peers, cancelLost, 'pct', false, 'Share of the kill spent on casts you cancelled.'),
     row('idle', 'Idle while someone you heal was low', you, peers, idleShare, 'pct', false, 'Share of the time a player you heal was under 70% that you weren’t casting.'),
-    row('reaction', 'Reaction to a drop below 50%', you, peers, (h) => h.reaction.medianSec, 'sec', false, 'Median time from a player you heal dropping below 50% to your next heal landing on them.'),
-    row('first', 'First to heal after a drop', you, peers, (h) => h.reaction.firstResponder, 'pct', true),
+    row('reaction', 'Reaction to a drop below 50%', you, peers, reactionSec, 'sec', false, 'Median time from a player you heal dropping below 50% to your heal, shield or heal over time landing on them. Heals you had already started aren’t counted, and it takes three reactions on the kill to show a time.'),
+    dropRow('answered', 'Drops you answered', you, peers, (r) => r.answered, 'Of the times a player you heal dropped below 50%, how often a heal, shield or heal over time from you landed on them within 6 s.'),
+    dropRow('first', 'First to heal after a drop', you, peers, (r) => (r.firstResponder ?? 0) * r.drops, 'Drops from while you were dead aren’t counted.'),
     row('saves', 'Saves per minute', you, peers, (h) => (h.durationSec ? h.saves / (h.durationSec / 60) : null), 'dec', true, 'Someone under 25% your heal brought back, who lived 5 more seconds.'),
     row('preheal', 'Tank preheals that landed usefully', you, peers, (h) => h.tankPreheal?.prehealEffective, 'pct', true),
     row('es', 'Earth Shield uptime', you, peers, upkeep('Earth Shield'), 'pct', true),
@@ -177,7 +188,11 @@ function judgedRows(you: HealerMetrics, peers: HealerMetrics[]): HealerRow[] {
   return rows.filter((r) => r.you !== null || nums(r.peers).length);
 }
 
+/** The spells whose upkeep is judged; the rest are shown as how many players had them at a time. */
+const JUDGED_UPKEEP = ['Earth Shield', 'Lifebloom'];
+
 function contextRows(you: HealerMetrics, peers: HealerMetrics[]): HealerRow[] {
+  const kept = [...new Set([you, ...peers].flatMap((h) => h.upkeep.map((u) => u.name)))].filter((n) => !JUDGED_UPKEEP.includes(n));
   return [
     row('hps', 'HPS', you, peers, (h) => h.hps, 'num'),
     row('share', 'Share of the raid’s healing', you, peers, (h) => h.shareOfRaid, 'pct'),
@@ -187,9 +202,18 @@ function contextRows(you: HealerMetrics, peers: HealerMetrics[]): HealerRow[] {
     row('tanks', 'Healing on tanks', you, peers, (h) => h.tankShare, 'pct'),
     row('overheal', 'Overheal (all causes)', you, peers, (h) => h.overhealPct, 'pct'),
     row('othersFilled', 'Overheal: others filled the gap first', you, peers, (h) => h.overheal.othersFilled, 'pct'),
-    row('manaEnd', 'Mana at the end', you, peers, (h) => h.mana?.end, 'pct'),
+    row('manaOther', 'Mana on dispels, totems and damage', you, peers, (h) => (h.mana?.spent ? h.mana.other / h.mana.spent : null), 'pct', undefined, otherMana(you)),
+    row('manaEnd', 'Mana at the end', you, peers, (h) => (h.deadAtEnd ? null : h.mana?.end), 'pct', undefined, 'Healers who were dead at the end are left out.'),
     row('activity', 'Time spent casting', you, peers, (h) => h.activity, 'pct'),
+    // Nobody with it counts as none kept up.
+    ...kept.map((n) => row(`up-${n}`, `Players with your ${n} at a time`, you, peers, (h) => upkeep(n, 'average')(h) ?? 0, 'dec')),
   ];
+}
+
+/** What the mana that wasn't for heals went to, for the row's hint. */
+function otherMana(h: HealerMetrics) {
+  const top = h.mana?.otherSpells.slice(0, 3) ?? [];
+  return `Share of your mana, left out of healing per mana.${top.length ? ` Yours: ${top.map((s) => `${s.name} ${Math.round(s.amount)}`).join(', ')}.` : ''}`;
 }
 
 function compareSpells(you: HealerMetrics, peers: HealerMetrics[]): HealerSpellCompare[] {
@@ -296,7 +320,7 @@ function healerFindings(you: HealerMetrics, peers: HealerMetrics[], spells: Heal
       title: `Under 10% mana for ${you.mana.secBelow10} s (${pct(below10(you) ?? 0)} of the kill), peers ${pct(low)}`,
       detail: 'Use mana cooldowns earlier, or lower ranks while the raid is stable.',
     });
-  } else if (you.mana && you.mana.end >= 0.35 && you.mana.end > median(peers.map((p) => p.mana?.end ?? 0)) + 0.15) {
+  } else if (you.mana && !you.deadAtEnd && you.mana.end >= 0.35 && you.mana.end > (med(peers.map((p) => (p.deadAtEnd ? null : p.mana?.end))) ?? 1) + 0.15) {
     out.push({ severity: 'low', tab: 'Mana', title: `Ended the kill with ${pct(you.mana.end)} mana`, detail: 'Mana left at the end is healing you could have done: bigger ranks or more casts were affordable.' });
   }
   // Upkeep
@@ -327,9 +351,9 @@ function healerFindings(you: HealerMetrics, peers: HealerMetrics[], spells: Heal
       detail: `That's ${pct(yourIdle)} of the time they were low; peers ${pct(idle)}. Moving and out-of-range time count too.`,
     });
   }
-  const rx = med(peers.map((p) => p.reaction.medianSec));
-  if (you.reaction.medianSec !== undefined && rx !== null && you.reaction.answered >= 5 && you.reaction.medianSec > rx + 1) {
-    out.push({ severity: 'low', tab: 'Response', title: `Slower to react: ${you.reaction.medianSec.toFixed(1)} s, peers ${rx.toFixed(1)} s`, detail: 'Median time from a player you heal dropping below 50% to your next heal landing on them.' });
+  const rx = med(peers.map(reactionSec));
+  if (you.reaction.medianSec !== undefined && rx !== null && you.reaction.timed >= 5 && you.reaction.medianSec > rx + 1) {
+    out.push({ severity: 'low', tab: 'Response', title: `Slower to react: ${you.reaction.medianSec.toFixed(1)} s, peers ${rx.toFixed(1)} s`, detail: 'Median time from a player you heal dropping below 50% to your heal, shield or heal over time landing on them, over those you started after the drop.' });
   }
   // Deaths you had time to prevent: tanks for tank healers.
   if (you.role !== 'raid') {

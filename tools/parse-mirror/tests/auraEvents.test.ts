@@ -90,9 +90,9 @@ test("a player's own debuffs, Death Wish and damage taken come with the fight's 
   const war = await collectPlayerFight(fury.client, warriorFury, 'TestReport000001', 1, 1);
   const wish = war.fight.buffs.find((b) => b.name === 'Death Wish');
   assert.deepEqual([wish?.uptimePct, wish?.uses, wish?.starts], [30, 1, [10]]);
-  // 2,200 damage with absorbs and overkill, 2.5 rage per 243.6, over 100 s.
+  // 2,200 damage with absorbs and overkill, twice 60% of 2.5 rage per 243.6 (no melee swings), over 100 s.
   assert.equal(war.fight.rageFromDamageTaken?.mainSource, 'Cleave');
-  assert.ok(Math.abs(war.fight.rageFromDamageTaken!.perMinute - ((2200 * 2.5) / 243.6) * 0.6) < 0.2, String(war.fight.rageFromDamageTaken!.perMinute));
+  assert.ok(Math.abs(war.fight.rageFromDamageTaken!.perMinute - ((2200 * 2.5 * 1.2) / 243.6) * 0.6) < 0.2, String(war.fight.rageFromDamageTaken!.perMinute));
   assert.ok(!fury.asked.some((a) => a.startsWith('table/damage-taken')));
 });
 

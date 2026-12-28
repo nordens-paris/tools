@@ -1,5 +1,6 @@
 // Which idle gaps the comparison group had too (boss mechanics, movement) and which only you had.
 // Pure: no Warcraft Logs calls, so it's tested on synthetic players.
+import { aliveSec } from '../../shared/death.ts';
 import type { GapAlignment, IdleGap, IdleShare } from '../../shared/types.ts';
 
 /** The boss's health from a player's own hits: one point per second, `pct` 0..100. */
@@ -74,23 +75,28 @@ function allSpans(p: GapPlayer): Span[][] {
 
 const hasHp = (p: GapPlayer) => (p.bossHp?.length ?? 0) > 0;
 
-/** How many of `others` had a gap at the same point of the fight as `gap` of `p`. */
-function sharedBy(p: GapPlayer, gap: { start: number; duration: number }, others: GapPlayer[], align: GapAlignment): number {
+/** For each of `others`, which of their gaps (by index) are at the same point of the fight as `gap` of `p`. */
+function sameGaps(p: GapPlayer, gap: { start: number; duration: number }, others: GapPlayer[], align: GapAlignment): number[][] {
+  const indices = <T>(xs: T[], hit: (x: T) => boolean) => xs.flatMap((x, i) => (hit(x) ? [i] : []));
   if (align === 'time') {
     const lo = gap.start - TIME_SLACK_SEC;
     const hi = gap.start + gap.duration + TIME_SLACK_SEC;
-    return others.filter((o) => o.gaps.some((g) => g.start <= hi && g.start + g.duration >= lo)).length;
+    return others.map((o) => indices(o.gaps, (g) => g.start <= hi && g.start + g.duration >= lo));
   }
   const mine = hpSpans(p.bossHp, gap);
-  if (!mine.length) return 0;
-  return others.filter((o) => allSpans(o).some((theirs) => spansOverlap(mine, theirs))).length;
+  if (!mine.length) return others.map(() => []);
+  return others.map((o) => indices(allSpans(o), (theirs) => spansOverlap(mine, theirs)));
 }
+
+/** How many of `others` had a gap at the same point of the fight as `gap` of `p`. */
+const sharedBy = (p: GapPlayer, gap: { start: number; duration: number }, others: GapPlayer[], align: GapAlignment) =>
+  sameGaps(p, gap, others, align).filter((same) => same.length).length;
 
 /** The players a gap is compared with: for HP alignment, only those with boss health. */
 const comparable = (others: GapPlayer[], align: GapAlignment) => (align === 'hp' ? others.filter(hasHp) : others);
 
 /** Shared = at least half of the players compared with had a gap there too. */
-export const isShared = (sharedBy: number, compared: number) => compared > 0 && sharedBy >= Math.ceil(compared / 2);
+const isShared = (sharedBy: number, compared: number) => compared > 0 && sharedBy >= Math.ceil(compared / 2);
 
 /** Share of a player's gap time that at least half of the others had too. */
 function sharedShare(p: GapPlayer, others: GapPlayer[], align: GapAlignment): number | undefined {
@@ -120,11 +126,15 @@ export interface SharedGaps {
   /** Every gap of the player, with how many of the others had one there. */
   gaps: IdleGap[];
   sharedSec: number;
-  /** Gap time most of the others didn't have. */
+  /** The rest of the gap time. */
   avoidableSec: number;
 }
 
-/** Marks each of a player's gaps as shared or not against the others. */
+/**
+ * How much of each of a player's gaps the others had too. A gap is shared for as long as at least half of them were idle
+ * at that point, so a short mechanic doesn't excuse a long gap there. It goes by how long they were idle, not by where
+ * their gaps end: a mechanic takes the same seconds on every kill, but not the same boss health.
+ */
 export function shareGaps(p: GapPlayer, others: GapPlayer[], align: GapAlignment): SharedGaps {
   // Without boss health in your own hits there's nothing to line up by health.
   const useAlign: GapAlignment = align === 'hp' && !hasHp(p) ? 'time' : align;
@@ -132,13 +142,18 @@ export function shareGaps(p: GapPlayer, others: GapPlayer[], align: GapAlignment
   let sharedSec = 0;
   let avoidableSec = 0;
   const gaps = p.gaps.map((g): IdleGap => {
-    const n = sharedBy(p, g, pool, useAlign);
-    if (isShared(n, pool.length)) sharedSec += g.duration;
-    else avoidableSec += g.duration;
+    const same = sameGaps(p, g, pool, useAlign);
+    const idle = same.map((indices, o) => indices.reduce((s, i) => s + pool[o].gaps[i].duration, 0)).sort((a, b) => b - a);
+    // At least half of them were idle there for this long. One gap of theirs can excuse two of yours: a slower kill has
+    // more of the fight's usual pauses in the same boss health.
+    const sec = round1(Math.min(g.duration, idle[Math.ceil(pool.length / 2) - 1] ?? 0));
+    sharedSec += sec;
+    avoidableSec += g.duration - sec;
     const { start, end } = gapHp(p.bossHp, g);
     return {
       ...g,
-      sharedBy: n,
+      sharedBy: same.filter((indices) => indices.length).length,
+      sharedSec: sec,
       ...(start ? { bossHpStart: Math.round(start.pct * 10) / 10 } : {}),
       ...(end ? { bossHpEnd: Math.round(end.pct * 10) / 10 } : {}),
     };
@@ -177,7 +192,7 @@ export function bossHpTimeline(
 
 /** What `markSharedGaps` needs of a collected player (PlayerFightRaw has it). */
 export interface CollectedGaps {
-  fight: { durationSec: number; dps: number; idleSec: number; gaps: IdleGap[]; idleShare?: IdleShare };
+  fight: { durationSec: number; diedAtSec?: number; backAtSec?: number; dps: number; idleSec: number; gaps: IdleGap[]; idleShare?: IdleShare };
   allGaps: { start: number; duration: number }[];
   bossHp?: BossHpPoint[];
 }
@@ -185,8 +200,8 @@ export interface CollectedGaps {
 const asGapPlayer = (p: CollectedGaps): GapPlayer => ({ durationSec: p.fight.durationSec, gaps: p.allGaps, bossHp: p.bossHp });
 
 /**
- * Marks every player's gaps as shared or not: yours against the whole group, each top player's
- * against the rest of the group. Sets `gaps[].sharedBy`, the boss health at each gap, and
+ * Marks how much of every player's gaps was shared: yours against the whole group, each top player's
+ * against the rest of the group. Sets `gaps[].sharedBy` and `sharedSec`, the boss health at each gap, and
  * `idleShare`. Casters also get the avoidable time's cost: the seconds times the DPS while casting.
  */
 export function markSharedGaps(you: CollectedGaps, top: CollectedGaps[], caster: boolean): void {
@@ -197,7 +212,7 @@ export function markSharedGaps(you: CollectedGaps, top: CollectedGaps[], caster:
     const r = shareGaps(asGapPlayer(p), others, align);
     const byStart = new Map(r.gaps.map((g) => [g.start, g]));
     p.fight.gaps = p.fight.gaps.map((g) => byStart.get(g.start) ?? g);
-    const busySec = p.fight.durationSec - p.fight.idleSec;
+    const busySec = aliveSec(p.fight) - p.fight.idleSec;
     p.fight.idleShare = {
       align: r.align,
       compared: r.compared,

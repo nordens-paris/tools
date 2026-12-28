@@ -12,6 +12,9 @@ import { RowTable, fmtRow, iconOf, pct, rowTone } from '../healer/HealerTables.t
 import { TankOpener } from './TankOpener.tsx';
 import { TankSim } from './TankSim.tsx';
 
+/** The peers' median as a percent, and a dash without peers: 0% would say they never did it. */
+const peerPct = (xs: number[]) => (xs.length ? pct(med(xs)) : '–');
+
 
 const ROLE: Record<TankMetrics['role'], string> = { main: 'Main tank', off: 'Off-tank', adds: 'Add tank' };
 const MATCH: Record<TankAnalysis['group']['match'], { label: string; pill: string }> = {
@@ -74,7 +77,7 @@ function TankKpis({ analysis: a }: { analysis: TankAnalysis }) {
         label={label}
         hint={hint ?? r.hint}
         value={r.key === 'ehp' && r.you !== null ? k(r.you) : fmtRow(r.format, r.you)}
-        sub={`Peer median ${r.key === 'ehp' && r.median !== null ? k(r.median) : fmtRow(r.format, r.median)}`}
+        sub={`${r.pooled ? 'Peers together' : 'Peer median'} ${r.key === 'ehp' && r.median !== null ? k(r.median) : fmtRow(r.format, r.median)}`}
         delta={tone === 'neutral' || r.you === null || r.median === null ? undefined : (r.you - r.median) * scale}
         deltaUnit={r.format === 'pct' ? ' pts' : ''}
         digits={r.format === 'dec' ? 1 : 0}
@@ -89,7 +92,7 @@ function TankKpis({ analysis: a }: { analysis: TankAnalysis }) {
       {kpi('crush', 'Crushes per 100 swings')}
       {blocker ? kpi('coverage', `Swings under ${a.you.mitigation[0]?.name ?? 'mitigation'}`) : kpi('avoid', 'Swings avoided')}
       {kpi('opener', 'Opening threat (10 s)')}
-      {kpi('tps', 'Threat per second')}
+      {kpi('tps', 'Threat on your target')}
     </section>
   );
 }
@@ -128,7 +131,7 @@ function PeerMatch({ analysis: a, onTab }: { analysis: TankAnalysis; onTab: (t: 
             <tr>
               <td>Share of the boss's melee</td>
               <td className="num mono">{pct(a.you.swingShare)}</td>
-              <td className="num mono">{pct(med(a.peers.map((p) => p.swingShare)))}</td>
+              <td className="num mono">{peerPct(a.peers.map((p) => p.swingShare))}</td>
             </tr>
           </tbody>
         </table>
@@ -169,7 +172,7 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
         <div className="panel-head">
           <div>
             <h2>Effective health</h2>
-            <p className="sub">Health ÷ (1 − armor reduction) against a level 63 boss: how much physical damage it takes to kill you from full. Health is measured from big hits (raid buffs and forms included).</p>
+            <p className="sub">Health ÷ (1 − armor reduction) against a level 63 boss: how much physical damage it takes to kill you from full. Raid buffs and forms are included; a Stoneshield potion’s armor and the 25% from a healer’s crit (Ancestral Fortitude, Inspiration) aren’t, as they come and go.</p>
           </div>
         </div>
         <div className="ov-rows">
@@ -183,6 +186,11 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
             </div>
           ))}
         </div>
+        {a.you.survivability.armorPotion && (
+          <div className="muted small">
+            With {a.you.survivability.armorPotion.name} up ({pct(a.you.survivability.armorPotion.uptime)} of the kill): {k(a.you.survivability.armorPotion.effectiveHealth)}.
+          </div>
+        )}
       </section>
       <div className="grid-2">
         <section className="panel">
@@ -193,6 +201,7 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
                 A boss crits a tank 5.6% of the time unless defense and talents take it away (440 defense).
                 {a.you.className === 'Warrior' && ' Shield Block pushes crits off its attack table while it’s up, so a warrior is crit immune with it up and rarely has 440 defense in current gear.'}
                 {a.you.className === 'Druid' && ' A bear has nothing that pushes crits off the table and can’t reach 440 defense in current gear, so it takes some crits; armor and health carry it through them.'}
+                {a.you.className === 'Paladin' && ' 440 defense is out of reach in current gear, so a paladin takes some crits; Holy Shield’s block pushes them off the table only with enough avoidance.'}
               </p>
             </div>
           </div>
@@ -205,11 +214,11 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
                 </tr>
                 <tr>
                   <td>Less chance to be crit</td>
-                  <td className={`num mono ${g.critImmune ? 'tone-good' : a.you.className === 'Paladin' ? 'tone-bad' : ''}`}>{g.critReduction.toFixed(2)}% of 5.6%</td>
+                  <td className={`num mono ${g.critImmune ? 'tone-good' : ''}`}>{g.critReduction.toFixed(2)}% of 5.6%</td>
                 </tr>
                 <tr>
                   <td>Crits taken on this kill</td>
-                  <td className={`num mono ${a.you.swings.crit ? 'tone-bad' : ''}`}>{a.you.swings.crit}</td>
+                  <td className="num mono">{a.you.swings.crit}</td>
                 </tr>
                 {block?.critsUncovered !== undefined && (
                   <tr>
@@ -223,7 +232,7 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
             <p className="muted">No gear in the log for this kill.</p>
           )}
           <div className="muted small">
-            {a.you.className === 'Druid' ? 'Bears can only get there from defense on gear.' : a.you.className === 'Warrior' ? 'Anticipation gives 4 defense per rank; Shield Block covers the rest while it’s up.' : 'Paladins need 440 defense (Anticipation gives 4 per rank).'}
+            {a.you.className === 'Druid' ? 'Bears can only get there from defense on gear.' : a.you.className === 'Warrior' ? 'Anticipation gives 4 defense per rank; Shield Block covers the rest while it’s up.' : 'Anticipation gives a paladin 4 defense per rank.'}
           </div>
         </section>
         <section className="panel">
@@ -234,7 +243,7 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
                 <Hint text="Stats on your items and enchants. Mitigation share = stamina, armor, defense, avoidance and block, out of those plus threat stats (strength, agility, hit, expertise, attack power, spell damage). Bears count agility half each." />
               </h2>
               <p className="sub">
-                {g ? `${pct(g.mitigationLean)} of your gear's stat budget is mitigation (peers ${pct(med(a.peers.map((p) => p.gear?.mitigationLean ?? 0)))}).` : ''}
+                {g ? `${pct(g.mitigationLean)} of your gear's stat budget is mitigation (peers ${peerPct(a.peers.map((p) => p.gear?.mitigationLean ?? 0))}).` : ''}
               </p>
             </div>
           </div>
@@ -253,7 +262,7 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
                   <tr key={key}>
                     <td>{label}</td>
                     <td className="num mono">{fmt(st[key] ?? 0)}</td>
-                    <td className="num mono">{fmt(med(a.peers.map((p) => p.gear?.stats[key] ?? 0)))}</td>
+                    <td className="num mono">{a.peers.length ? fmt(med(a.peers.map((p) => p.gear?.stats[key] ?? 0))) : '–'}</td>
                   </tr>
                 ))}
             </tbody>
@@ -325,7 +334,7 @@ function Swings({ analysis: a }: { analysis: TankAnalysis }) {
                 <td className="num mono">{r.m.swings.total}</td>
                 <td className="num mono strong">{pct(r.m.swings.avoided)}</td>
                 {OUTCOMES.map((o) => (
-                  <td key={o.key} className={`num mono ${(o.key === 'crit' || o.key === 'crush') && r.m.swings[o.key] ? 'tone-bad' : r.m.swings[o.key] ? '' : 'muted'}`}>
+                  <td key={o.key} className={`num mono ${r.m.swings[o.key] ? '' : 'muted'}`}>
                     {r.m.swings[o.key]}
                   </td>
                 ))}
@@ -352,7 +361,7 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
           <div className="panel-head">
             <div>
               <h2>Active mitigation</h2>
-              <p className="sub">Uptime, and more to the point, the share of the swings you took while it was up. Crushing blows can't land while it's up.</p>
+              <p className="sub">Uptime, and more to the point, the share of the swings you took while it was up. {you.className === 'Warrior' ? "Crushing blows can't land while it's up; about 9 in 100 swings without it crush." : 'It pushes crushing blows off the boss’s attack table when your avoidance and block fill it.'}</p>
             </div>
           </div>
           <table className="t">
@@ -376,8 +385,8 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
                   </td>
                   <td className="num mono">{pct(m.uptime)}</td>
                   <td className="num mono strong">{pct(m.swingsCovered)}</td>
-                  <td className="num mono">{pct(med(a.peers.map((p) => p.mitigation.find((x) => x.name === m.name)?.swingsCovered ?? 0)))}</td>
-                  <td className={`num mono ${m.crushesUncovered ? 'tone-bad' : ''}`}>{m.crushesUncovered}</td>
+                  <td className="num mono">{peerPct(a.peers.map((p) => p.mitigation.find((x) => x.name === m.name)?.swingsCovered ?? 0))}</td>
+                  <td className="num mono">{m.crushesUncovered}</td>
                 </tr>
               ))}
             </tbody>
@@ -389,7 +398,7 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
           <div className="panel-head">
             <div>
               <h2>Debuffs on the boss</h2>
-              <p className="sub">Uptime of the debuffs a tank keeps on the enemy, from anyone in the raid (it doesn't matter who applied them), next to the peers; Lacerate only counts your own. Demoralizing Shout/Roar and Thunder Clap make every hit on you smaller or slower.</p>
+              <p className="sub">Uptime of the debuffs a tank keeps on the boss (not on its adds), from anyone in the raid (it doesn't matter who applied them), next to the peers; Lacerate only counts your own. Demoralizing Shout/Roar and Thunder Clap make every hit on you smaller or slower.</p>
             </div>
           </div>
           <table className="t">
@@ -412,7 +421,7 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
                       </span>
                     </td>
                     <td className="num mono">{pct(mine?.uptime ?? 0)}</td>
-                    <td className="num mono">{pct(med(a.peers.map((p) => p.bossDebuffs.find((d) => d.name === n)?.uptime ?? 0)))}</td>
+                    <td className="num mono">{peerPct(a.peers.map((p) => p.bossDebuffs.find((d) => d.name === n)?.uptime ?? 0))}</td>
                   </tr>
                 );
               })}
@@ -431,13 +440,13 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
               <tr>
                 <td>Tanking stance / form / aura</td>
                 <td className={`num mono ${you.tankAuraUptime < 0.9 ? 'tone-bad' : ''}`}>{pct(you.tankAuraUptime)}</td>
-                <td className="num mono muted">peers {pct(med(a.peers.map((p) => p.tankAuraUptime)))}</td>
+                <td className="num mono muted">peers {peerPct(a.peers.map((p) => p.tankAuraUptime))}</td>
               </tr>
               {you.catFormUptime !== undefined && (
                 <tr>
                   <td>Cat Form</td>
                   <td className={`num mono ${you.catFormUptime > 0.05 ? 'tone-bad' : ''}`}>{pct(you.catFormUptime)}</td>
-                  <td className="num mono muted">peers {pct(med(a.peers.map((p) => p.catFormUptime ?? 0)))}</td>
+                  <td className="num mono muted">peers {peerPct(a.peers.map((p) => p.catFormUptime ?? 0))}</td>
                 </tr>
               )}
             </tbody>
@@ -451,7 +460,7 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
 function Threat({ analysis: a }: { analysis: TankAnalysis }) {
   const you = a.you;
   const rows = rowsOf(a);
-  const max = Math.max(...rows.flatMap((r) => [r.m.threat.tps, ...r.m.threat.opener]), 1);
+  const max = Math.max(...rows.map((r) => r.m.threat.onTanked), 1);
   return (
     <>
       <section className="panel">
@@ -459,7 +468,7 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
           <div>
             <h2>Threat</h2>
             <p className="sub">
-              Threat per second from your damage and abilities with WoWSims' threat values (stance, form, talents and Righteous Fury included; rage and mana gains and your own heals count, as in WoWSims Forever). The first seconds are what the DPS can open on.
+              Threat per second from your damage and abilities with WoWSims' threat values (stance, form, talents and Righteous Fury included; rage and mana gains and your own heals count, as in WoWSims Forever). The first seconds are what the DPS can open on. Over the kill, threat on the enemy you tanked is what's judged (the bar); all enemies adds what you did to adds.
             </p>
           </div>
         </div>
@@ -470,7 +479,8 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
               <th className="num">First 5 s</th>
               <th className="num">First 10 s</th>
               <th className="num">First 20 s</th>
-              <th className="num">Whole kill</th>
+              <th className="num">Kill, your target</th>
+              <th className="num">Kill, all enemies</th>
               <th />
             </tr>
           </thead>
@@ -478,14 +488,14 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
             {rows.map((r) => (
               <tr key={r.name} className={r.you ? 'you' : ''}>
                 <td>{r.name}</td>
-                {[...r.m.threat.opener, r.m.threat.tps].map((v, i) => (
+                {[...r.m.threat.opener, r.m.threat.onTanked, r.m.threat.tps].map((v, i) => (
                   <td key={i} className="num mono">
                     {fmt(v)}
                   </td>
                 ))}
                 <td style={{ width: '30%' }}>
                   <div className="ov-track" style={{ height: 8 }}>
-                    <div className={`ov-seg ${r.you ? 'ov-others' : 'ov-hot'}`} style={{ width: `${(r.m.threat.tps / max) * 100}%` }} />
+                    <div className={`ov-seg ${r.you ? 'ov-others' : 'ov-hot'}`} style={{ width: `${(r.m.threat.onTanked / max) * 100}%` }} />
                   </div>
                 </td>
               </tr>
@@ -644,7 +654,10 @@ function PeerTable({ analysis: a }: { analysis: TankAnalysis }) {
               <th className="num">Deaths</th>
               <th className="num">Boss share</th>
               <th className="num">Effective health</th>
-              <th className="num">TPS</th>
+              <th className="num">
+                TPS
+                <Hint text="Threat per second on the enemy they tanked." />
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -660,7 +673,7 @@ function PeerTable({ analysis: a }: { analysis: TankAnalysis }) {
               <td className="num mono">–</td>
               <td className="num mono">{pct(a.you.swingShare)}</td>
               <td className="num mono">{k(a.you.survivability.effectiveHealth)}</td>
-              <td className="num mono">{fmt(a.you.threat.tps)}</td>
+              <td className="num mono">{fmt(a.you.threat.onTanked)}</td>
             </tr>
             {a.peers.map((p) => (
               <tr key={`${p.peer.report}:${p.name}`}>
@@ -680,7 +693,7 @@ function PeerTable({ analysis: a }: { analysis: TankAnalysis }) {
                 <td className="num mono">{p.peer.raid.deaths}</td>
                 <td className="num mono">{pct(p.peer.swingShare)}</td>
                 <td className="num mono">{k(p.survivability.effectiveHealth)}</td>
-                <td className="num mono">{fmt(p.threat.tps)}</td>
+                <td className="num mono">{fmt(p.threat.onTanked)}</td>
               </tr>
             ))}
           </tbody>

@@ -39,6 +39,7 @@ export const warriorArms: SpecConfig = {
     notes: [
       'Talents come from the log; the rotation is WoWSims Forever’s Arms APL.',
       'Recklessness, Death Wish and Retaliation are used when you first used them in the log, or never if you didn’t.',
+      'Your sim gets the rage from the hits you took, and the Enrages they started, at the times in the log. The compared players’ sims get theirs.',
       'Stance dancing (Berserker Stance between Overpowers), Sunder Armor and Hamstring weaving are switched on or off by whether you did them.',
     ],
     knockOn: 'extra rage, Deep Wounds and Overpower procs',

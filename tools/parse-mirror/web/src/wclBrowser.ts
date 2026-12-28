@@ -7,9 +7,9 @@
 // Where the game's rankings are only on Warcraft Logs' v2 API (WoW Forever), which a v1 key can't
 // read, rankings and parses come from the server instead (/api/wcl/*, on its own v2 credentials).
 import type { WclReader } from '../../server/wcl/reader.ts';
-import type { WclCombatantInfo, WclEvent, WclFightsResponse, WclParse, WclRaidRankingsResponse, WclRankingsResponse, WclTableAuras } from '../../server/wcl/types.ts';
-import { Limiter, allPages, fetchJson, reportOfEndpoint, slimEvent } from '../../server/wcl/fetchCore.ts';
-import { dropDungeonRuns, normalizeCombatantInfo } from '../../server/wcl/forever.ts';
+import type { WclEvent, WclFightsResponse, WclParse, WclRaidRankingsResponse, WclRankingsResponse, WclTableAuras } from '../../server/wcl/types.ts';
+import { Limiter, allPages, debuffsOnFilter, fetchJson, reportOfEndpoint, slimEvent } from '../../server/wcl/fetchCore.ts';
+import { pullInfos, raidBossesOnly } from '../../server/wcl/forever.ts';
 import { game } from './game.ts';
 import { readStored, writeStored } from './wclStore.ts';
 
@@ -51,8 +51,8 @@ export class BrowserWcl implements WclReader {
 
   fights(report: string) {
     if (!this.fightLists.has(report)) {
-      // Stored raw (as Warcraft Logs sent it); dungeon runs leave the boss lists after.
-      const list = this.finishedFights(report).then(dropDungeonRuns);
+      // Stored raw (as Warcraft Logs sent it); dungeons leave the boss lists after.
+      const list = this.finishedFights(report).then(raidBossesOnly);
       list.catch(() => this.fightLists.delete(report));
       this.fightLists.set(report, list);
     }
@@ -113,6 +113,11 @@ export class BrowserWcl implements WclReader {
     return this.table<WclTableAuras>('debuffs', report, params);
   }
 
+  /** Debuffs on some enemies only (as on the server): on a boss without its adds. */
+  debuffsOn(report: string, start: number, end: number, npcs: number[], sourceName?: string) {
+    return this.table<WclTableAuras>('debuffs', report, { start, end, hostility: 1, filter: debuffsOnFilter(npcs, sourceName) });
+  }
+
   /** Rankings and parses from the server's v2 client; the visitor's key isn't sent. */
   private fromServer<T>(path: string, params: Record<string, string | number>): Promise<T> {
     const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
@@ -168,8 +173,7 @@ export class BrowserWcl implements WclReader {
   }
 
   async combatantInfos(report: string, start: number, end: number) {
-    const events = await this.events('summary', report, start, Math.min(end, start + 1000), { filter: 'type="combatantinfo"' });
-    return (events.filter((e) => e.type === 'combatantinfo') as (WclCombatantInfo & { sourceID: number })[]).map(normalizeCombatantInfo);
+    return pullInfos((from, to) => this.events('summary', report, from, to, { filter: 'type="combatantinfo"' }), start, end);
   }
 }
 

@@ -22,7 +22,7 @@ export function tankRow(t: TankMetrics): TankRaidRow {
     crushes: t.swings.crush,
     swings: t.swings.total,
     coverage: t.mitigation[0]?.swingsCovered,
-    tps: t.threat.tps,
+    tps: t.threat.onTanked,
     opener: t.threat.opener[1],
     cooldowns: t.cooldowns.length,
     threatDrops: t.threatDrops.length,

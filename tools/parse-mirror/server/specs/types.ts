@@ -1,5 +1,6 @@
 // A spec module describes everything spec-specific: what to track in the logs,
 // which talent presets to assume, and how to build the WoWSims player.
+import type { TankDebuff } from '../analysis/debuffCasts.ts';
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import type { SimPlayerSetup } from '../sim/request.ts';
 import type { WclClient } from '../wcl/client.ts';
@@ -93,6 +94,10 @@ export interface SpecConfig {
   petUptime?: boolean;
   /** Rage class: track rage gained from damage taken (standing in boss AoE is a real strategy). */
   rageFromDamageTaken?: boolean;
+  /** Tank sims: keep when each boss debuff was up on the clock, for the opener (sim/tank.ts). */
+  tankOpener?: boolean;
+  /** Tank sims: debuffs the rotation puts up itself. Those the player mostly cast don't come from the raid too (sim/tank.ts). */
+  tankDebuffs?: TankDebuff[];
   /**
    * A Warcraft Logs resource type (101 rage) to read at the pull, for the sim's starting value: the last
    * reading in the RESOURCE_LOOKBACK_MS before the pull, else 0 (rage decays out of combat, unlogged).

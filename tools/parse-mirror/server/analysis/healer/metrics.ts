@@ -3,7 +3,7 @@
 import { type OwnDeath, ownDeathOf } from '../../../shared/death.ts';
 import type { HealerDeath, HealerFightSummary, HealerMetrics, HealerRole, HealerSpellRow, HealerUpkeep } from '../../../shared/types.ts';
 import { BadRequest } from '../../errors.ts';
-import { AUTO_HEALS, DISPELS, HEALER_COOLDOWNS, HOTS } from '../../specs/healers.ts';
+import { AUTO_HEALS, DISPELS, HEALER_COOLDOWNS, HOTS, SHIELDS } from '../../specs/healers.ts';
 import { median } from '../stats.ts';
 import { type FightModel, type LogEvent, manaOf } from './model.ts';
 
@@ -15,27 +15,126 @@ const REACTION_PCT = 50;
 const SAVE_PCT = 25;
 /** A heal landing this soon after a drop is the same server tick, not a reaction. */
 const SAME_TICK_MS = 150;
+/** A heal later than this after a drop doesn't answer it. */
+const ANSWER_MS = 6000;
+
+/** Heals over time put on someone the healer picked. */
+const AIMED_HOTS = new Set([...HOTS].filter((n) => n !== 'Wild Growth'));
 
 const isDirectHeal = (e: LogEvent) => e.type === 'heal' && !e.tick && !AUTO_HEALS.has(e.ability?.name ?? '');
 
+/** The latest a heal or buff lands after the cast it came from. */
+const LAND_MS = 1500;
+
+/**
+ * A player's casts (cast starts and finished casts, oldest first), paired. A cast start ends with its own cast within
+ * 5 s; another cast start first means it was cancelled. Other casts in between (trinkets, racials, off-GCD items used
+ * while casting) don't end it.
+ */
+class CastLog {
+  /** Per cast start: its finished cast (none if cancelled) and when it ended. */
+  private readonly ends = new Map<number, { j?: number; end: number }>();
+  /** When each finished cast was begun, by its place in `casts`. */
+  private readonly begun = new Map<number, number>();
+  private readonly byName = new Map<string, number[]>();
+
+  constructor(readonly casts: LogEvent[]) {
+    for (const [i, e] of casts.entries()) {
+      if (e.type === 'begincast') {
+        const f = this.finish(i);
+        this.ends.set(i, f);
+        if (f.j !== undefined) this.begun.set(f.j, e.timestamp);
+      } else if (e.ability) {
+        const list = this.byName.get(e.ability.name);
+        if (list) list.push(i);
+        else this.byName.set(e.ability.name, [i]);
+      }
+    }
+  }
+
+  private finish(i: number): { j?: number; end: number } {
+    const e = this.casts[i];
+    for (let j = i + 1; j < this.casts.length; j++) {
+      const x = this.casts[j];
+      if (x.timestamp - e.timestamp > 5000 || x.type === 'begincast') return { end: x.timestamp - e.timestamp > 5000 ? e.timestamp + 1500 : x.timestamp };
+      if (x.type === 'cast' && x.ability?.guid === e.ability?.guid) return { j, end: x.timestamp };
+    }
+    return { end: e.timestamp + 1500 };
+  }
+
+  finishOf(i: number) {
+    return this.ends.get(i)!;
+  }
+
+  /** Whether a finished cast had a cast start. */
+  hadStart(j: number) {
+    return this.begun.has(j);
+  }
+
+  /**
+   * The cast behind a heal or buff that landed at `t` on `target`: the last of that name before it, on that target if
+   * there is one (Chain Heal's jumps and group heals land on others). `start`: when it was begun, for a spell with a
+   * cast time.
+   */
+  behind(name: string | undefined, t: number, target: number | undefined): { cast: LogEvent; start?: number } | undefined {
+    const list = (name && this.byName.get(name)) || [];
+    let any: number | undefined;
+    for (let k = list.length - 1; k >= 0; k--) {
+      const x = this.casts[list[k]];
+      // The log can put the landing a moment before the cast.
+      if (x.timestamp > t + 50) continue;
+      if (x.timestamp < t - LAND_MS) break;
+      any ??= list[k];
+      if (x.targetID === target) {
+        any = list[k];
+        break;
+      }
+    }
+    return any === undefined ? undefined : { cast: this.casts[any], start: this.begun.get(any) };
+  }
+}
+
+/** A heal, shield or heal over time a player put on someone: when it landed and when they chose it. */
+interface Answer {
+  t: number;
+  /** The cast start, or the cast for an instant. */
+  chosen: number;
+  source: number;
+}
+
 interface HealsByTarget {
-  /** Players' chosen heals, oldest first. */
-  direct: Map<number, LogEvent[]>;
-  /** The same from anyone, and shields. */
+  /** What players chose to put on each target, oldest first. */
+  answers: Map<number, Answer[]>;
+  /** Direct heals and shields from anyone. */
   savers: Map<number, LogEvent[]>;
+  /** Each player's casts. */
+  casts: Map<number, CastLog>;
 }
 const healIndexes = new WeakMap<FightModel, HealsByTarget>();
 /** Everyone's heals per target, once per fight: each healer looks through them for every HP drop. */
 function healsByTarget(m: FightModel) {
   let index = healIndexes.get(m);
   if (index) return index;
-  index = { direct: new Map(), savers: new Map() };
-  const add = (to: Map<number, LogEvent[]>, e: LogEvent) => (to.get(e.targetID!) ?? to.set(e.targetID!, []).get(e.targetID!)!).push(e);
+  const casts = new Map<number, LogEvent[]>();
+  const push = <T,>(to: Map<number, T[]>, key: number, v: T) => void (to.get(key)?.push(v) ?? to.set(key, [v]));
+  for (const e of m.casts) if (e.sourceID !== undefined && (e.type === 'cast' || e.type === 'begincast')) push(casts, e.sourceID, e);
+  index = { answers: new Map(), savers: new Map(), casts: new Map([...casts].map(([id, list]) => [id, new CastLog(list)])) };
   for (const e of m.healing) {
     if (e.targetID === undefined || !((e.amount ?? 0) > 0)) continue;
-    if (isDirectHeal(e) && e.sourceID !== undefined && m.players.has(e.sourceID)) add(index.direct, e);
-    if (isDirectHeal(e) || e.type === 'absorbed') add(index.savers, e);
+    if (isDirectHeal(e) && e.sourceID !== undefined && m.players.has(e.sourceID)) {
+      const from = index.casts.get(e.sourceID)?.behind(e.ability?.name, e.timestamp, e.targetID);
+      push(index.answers, e.targetID, { t: e.timestamp, chosen: from?.start ?? from?.cast.timestamp ?? e.timestamp, source: e.sourceID });
+    }
+    if (isDirectHeal(e) || e.type === 'absorbed') push(index.savers, e.targetID, e);
   }
+  // Heals over time and shields answer a drop as much as a heal does. Only from a cast: a buff can come from a proc.
+  for (const e of m.buffs) {
+    if ((e.type !== 'applybuff' && e.type !== 'refreshbuff') || e.targetID === undefined || e.sourceID === undefined || !m.players.has(e.targetID)) continue;
+    if (!HOTS.has(e.ability?.name ?? '') && !SHIELDS.has(e.ability?.name ?? '')) continue;
+    const from = index.casts.get(e.sourceID)?.behind(e.ability!.name, e.timestamp, e.targetID);
+    if (from) push(index.answers, e.targetID, { t: e.timestamp, chosen: from.start ?? from.cast.timestamp, source: e.sourceID });
+  }
+  for (const list of index.answers.values()) list.sort((a, b) => a.t - b.t);
   healIndexes.set(m, index);
   return index;
 }
@@ -45,7 +144,9 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
   if (!spec) throw new BadRequest(`${m.name(id)} isn't one of this fight's healers`);
   const { T0, T1, durationSec: dur } = m;
   const mine = m.healing.filter((e) => e.sourceID === id);
-  const mc = m.casts.filter((e) => e.sourceID === id && (e.type === 'cast' || e.type === 'begincast'));
+  const { answers, savers, casts } = healsByTarget(m);
+  const log = casts.get(id) ?? new CastLog([]);
+  const mc = log.casts;
   const effective = mine.reduce((s, e) => s + (e.amount ?? 0), 0);
   const absorbed = mine.filter((e) => e.type === 'absorbed').reduce((s, e) => s + (e.amount ?? 0), 0);
   const overhealTotal = mine.filter((e) => e.type === 'heal').reduce((s, e) => s + (e.overheal ?? 0), 0);
@@ -87,6 +188,14 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
   if (own.length) {
     const max = Math.max(...own.map((x) => x.mana.max));
     const spent = mc.filter((e) => e.type === 'cast' && e.resourceActor === 1).reduce((s, e) => s + (manaOf(e)?.cost ?? 0), 0);
+    // Mana on spells that never heal (dispels, totems, damage) isn't part of how well they healed for their mana.
+    const heals = new Set([...HOTS, ...SHIELDS, ...AUTO_HEALS, ...mine.map((e) => e.ability?.name)]);
+    const other = new Map<string, number>();
+    for (const e of mc) {
+      const cost = e.type === 'cast' && e.resourceActor === 1 && e.ability && !heals.has(e.ability.name) ? (manaOf(e)?.cost ?? 0) : 0;
+      if (cost) other.set(e.ability!.name, (other.get(e.ability!.name) ?? 0) + cost);
+    }
+    const otherSpent = [...other.values()].reduce((s, v) => s + v, 0);
     let below10 = 0;
     for (let i = 1; i < own.length; i++) if (own[i - 1].mana.current / max < 0.1) below10 += own[i].t - own[i - 1].t;
     const curve: { t: number; pct: number }[] = [];
@@ -99,7 +208,9 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
       lowest: Math.min(...own.map((x) => x.mana.current)) / max,
       end: own[own.length - 1].mana.current / max,
       secBelow10: Math.round(below10 / 1000),
-      healPerMana: spent ? effective / spent : 0,
+      healPerMana: spent > otherSpent ? effective / (spent - otherSpent) : 0,
+      other: otherSpent,
+      otherSpells: [...other].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount),
     };
   }
   const manaPctAt = (t: number) => (mana && manaAt(t) !== undefined ? manaAt(t)! / mana.max : undefined);
@@ -150,19 +261,7 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     .sort((a, b) => b.effective - a.effective || b.casts - a.casts)
     .map(({ rankSet, ...r }) => (rankSet.size > 1 ? { ...r, ranks: [...rankSet].sort((a, b) => a - b) } : r));
 
-  // Cast pairs (cast start -> finished cast), cancels, and tank preheals. A cast start ends with
-  // its own cast within 5 s; another cast start first means it was cancelled. Other casts in
-  // between (trinkets, racials, off-GCD items used while casting) don't end it.
-  const finishOf = (i: number): { j?: number; end: number } => {
-    const e = mc[i];
-    for (let j = i + 1; j < mc.length; j++) {
-      const x = mc[j];
-      if (x.timestamp - e.timestamp > 5000 || x.type === 'begincast') return { end: x.timestamp - e.timestamp > 5000 ? e.timestamp + 1500 : x.timestamp };
-      if (x.type === 'cast' && x.ability?.guid === e.ability?.guid) return { j, end: x.timestamp };
-    }
-    return { end: e.timestamp + 1500 };
-  };
-  const finished = new Set<number>();
+  // Cancels and tank preheals, from the cast pairs (cast start -> finished cast).
   const begins = mc.filter((e) => e.type === 'begincast');
   const cancels: { lost: number; topped: boolean }[] = [];
   const preheal: number[] = [];
@@ -174,13 +273,12 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     const e = mc[i];
     if (e.type === 'cast' && e.targetID !== undefined && m.players.has(e.targetID) && !HOTS.has(e.ability?.name ?? '')) lastDirectTarget = e.targetID;
     if (e.type !== 'begincast') continue;
-    const { j, end } = finishOf(i);
+    const { j, end } = log.finishOf(i);
     if (j === undefined) {
       // A cast start has no target; guess the last direct heal's target, and whether it was topped.
       cancels.push({ lost: (end - e.timestamp) / 1000, topped: lastDirectTarget !== undefined && m.hpAt(lastDirectTarget, end) >= 95 });
       continue;
     }
-    finished.add(j);
     const next = mc[j];
     const tgt = next.targetID;
     if (tgt === undefined || !m.players.has(tgt)) continue;
@@ -198,57 +296,58 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
   let othersFilled = 0;
   let bounces = 0;
   for (const x of mine) {
-    if (x.type !== 'heal' || x.tick || !x.overheal || x.targetID === undefined || !m.players.has(x.targetID)) continue;
+    if (x.type !== 'heal' || x.tick || !x.overheal || x.targetID === undefined) continue;
     const name = x.ability?.name ?? '';
     // Procs and auto heals fire on their own: their overheal is nobody's choice.
     if (AUTO_HEALS.has(name)) continue;
     if (name === 'Chain Heal') {
-      const c = mc.find((e) => e.type === 'cast' && e.ability?.name === 'Chain Heal' && x.timestamp - e.timestamp >= 0 && x.timestamp - e.timestamp < 1500);
+      const c = log.behind(name, x.timestamp, undefined)?.cast;
       if (c && c.targetID !== x.targetID) {
         bounces += x.overheal;
         continue;
       }
     }
-    let begin: LogEvent | undefined;
-    for (let i = begins.length - 1; i >= 0; i--) {
-      const b = begins[i];
-      if (b.timestamp >= x.timestamp) continue;
-      if (b.timestamp < x.timestamp - 4500) break;
-      if (b.ability?.guid === x.ability?.guid) {
-        begin = b;
-        break;
-      }
+    // A pet's health isn't followed, so nothing says whether the gap was there.
+    if (!m.players.has(x.targetID)) {
+      othersFilled += x.overheal;
+      continue;
     }
-    const tDecide = begin ? begin.timestamp : x.timestamp - 1;
+    const tDecide = log.behind(name, x.timestamp, x.targetID)?.start ?? x.timestamp - 1;
     const gap = ((100 - m.hpAt(x.targetID, tDecide)) / 100) * m.maxHp(x.targetID).value;
     const size = (x.amount ?? 0) + x.overheal;
     const own = Math.min(x.overheal, Math.max(0, size - gap));
     ownChoice += own;
     othersFilled += x.overheal - own;
   }
-  const tickOver = mine.reduce((s, e) => s + (e.tick ? (e.overheal ?? 0) : 0), 0);
+  // Heals over time by the same measure, over their whole run: what one had in it beyond what was missing when it was
+  // cast. Wild Growth picks its own targets, so its ticks are nobody's choice.
+  const hotOver = hotChoice(m, id, log);
+  ownChoice += hotOver;
+  const tickOver = mine.reduce((s, e) => s + (e.tick ? (e.overheal ?? 0) : 0), 0) - hotOver;
   const procOver = mine.reduce((s, e) => s + (!e.tick && AUTO_HEALS.has(e.ability?.name ?? '') ? (e.overheal ?? 0) : 0), 0);
   const ov = overhealTotal || 1;
 
-  // Reaction: assigned targets dropping below 50% -> this healer's first chosen heal on them.
-  const { direct, savers } = healsByTarget(m);
+  // Reaction: assigned targets dropping below 50% -> this healer's first chosen heal, shield or heal over time on them.
+  // One already on its way at the drop answers it, but says nothing about how fast they reacted.
   const rts: number[] = [];
   let drops = 0;
+  let answered = 0;
   let first = 0;
   for (const d of m.drops(REACTION_PCT)) {
-    if (!assigned.has(d.id) || !m.alive(d.id, d.t)) continue;
+    if (!assigned.has(d.id) || !m.alive(d.id, d.t) || !m.alive(id, d.t)) continue;
     drops++;
-    const after = (direct.get(d.id) ?? []).filter((x) => x.timestamp > d.t + SAME_TICK_MS && x.timestamp < d.t + 6000);
-    const mineAfter = after.find((x) => x.sourceID === id);
-    if (mineAfter) rts.push((mineAfter.timestamp - d.t) / 1000);
-    if (after[0]?.sourceID === id) first++;
+    const after = (answers.get(d.id) ?? []).filter((x) => x.t > d.t + SAME_TICK_MS && x.t < d.t + ANSWER_MS);
+    const mineAfter = after.find((x) => x.source === id);
+    if (mineAfter) answered++;
+    if (mineAfter && mineAfter.chosen > d.t + SAME_TICK_MS) rts.push((mineAfter.t - d.t) / 1000);
+    if (after[0]?.source === id) first++;
   }
 
   // Saves: someone below 25% pulled back by this healer (a heal or shield of 10%+ of their HP)
   // within 3 s, who then lived 5 s more.
   let saves = 0;
   for (const d of m.drops(SAVE_PCT)) {
-    if (!m.alive(d.id, d.t + 5000)) continue;
+    if (!m.livedOn(d.id, d.t, 5000)) continue;
     const big = 0.1 * m.maxHp(d.id).value;
     const h = (savers.get(d.id) ?? []).find((x) => x.timestamp >= d.t && x.timestamp < d.t + 3000 && (x.amount ?? 0) > big);
     if (h?.sourceID === id) saves++;
@@ -262,8 +361,8 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
   };
   for (let i = 0; i < mc.length; i++) {
     const e = mc[i];
-    if (e.type === 'begincast') mark(e.timestamp, finishOf(i).end);
-    else if (!finished.has(i)) mark(e.timestamp, e.timestamp + 1500);
+    if (e.type === 'begincast') mark(e.timestamp, log.finishOf(i).end);
+    else if (!log.hadStart(i)) mark(e.timestamp, e.timestamp + 1500);
   }
   let aliveTicks = 0;
   let busyTicks = 0;
@@ -281,15 +380,21 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     }
   }
 
+  const dead = m.deadSec(id);
+
   // Upkeep of the spec's buffs/HoTs on others.
   const upkeep: HealerUpkeep[] = [];
   for (const buff of spec.upkeep) {
     const up = new Map<number, number>();
     const open = new Map<number, number>();
+    const seen = new Set<number>();
     let icon: string | undefined;
     for (const e of m.buffs) {
-      if (e.sourceID !== id || e.ability?.name !== buff || e.targetID === undefined) continue;
+      if (e.sourceID !== id || e.ability?.name !== buff || e.targetID === undefined || !m.players.has(e.targetID)) continue;
       icon ??= e.ability.abilityIcon;
+      // First seen running out or refreshed: it was up from before the pull.
+      if ((e.type === 'removebuff' || e.type === 'refreshbuff') && !seen.has(e.targetID)) open.set(e.targetID, T0);
+      seen.add(e.targetID);
       if (e.type === 'applybuff') open.set(e.targetID, e.timestamp);
       else if (e.type === 'removebuff' && open.has(e.targetID)) {
         up.set(e.targetID, (up.get(e.targetID) ?? 0) + e.timestamp - open.get(e.targetID)!);
@@ -299,7 +404,7 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     for (const [t, from] of open) up.set(t, (up.get(t) ?? 0) + T1 - from);
     if (!up.size) continue;
     const [main, ms] = [...up].sort((a, b) => b[1] - a[1])[0];
-    const row: HealerUpkeep = { name: buff, icon, target: m.name(main), uptime: ms / (T1 - T0), targets: up.size };
+    const row: HealerUpkeep = { name: buff, icon, target: m.name(main), uptime: ms / (T1 - T0), targets: up.size, average: [...up.values()].reduce((s, v) => s + v, 0) / Math.max(1, T1 - T0 - dead * 1000) };
     if (buff === 'Lifebloom') row.stack3 = stack3Uptime(m, id, main);
     upkeep.push(row);
   }
@@ -308,6 +413,8 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     source: id,
     name: m.name(id),
     durationSec: dur,
+    ...(dead > 0 ? { deadSec: dead } : {}),
+    ...(m.alive(id, T1) ? {} : { deadAtEnd: true }),
     icon: spec.icon,
     specLabel: spec.label,
     hps: dur ? effective / dur : 0,
@@ -350,7 +457,7 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
             reactiveEffective: reactive.length ? reactive.reduce((s, v) => s + v, 0) / reactive.length : undefined,
           }
         : undefined,
-    reaction: { drops, answered: rts.length, medianSec: rts.length ? median(rts) : undefined, firstResponder: drops ? first / drops : undefined },
+    reaction: { drops, answered, timed: rts.length, medianSec: rts.length ? median(rts) : undefined, firstResponder: drops ? first / drops : undefined },
     saves,
     activity: aliveTicks ? busyTicks / aliveTicks : 0,
     idleWhileNeeded: { sec: idle / 10, ofSec: need / 10 },
@@ -358,6 +465,37 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     dispels: mc.filter((e) => e.type === 'cast' && DISPELS.has(e.ability?.name ?? '')).length,
     context: { raidHealers: m.healers.size, raidDtps: m.raidDtps, healPerRaidDamage: m.raidDtps * dur ? effective / (m.raidDtps * dur) : 0 },
   };
+}
+
+/**
+ * Overheal from this healer's heals over time that was their own choice: for each one cast on someone, how much more it
+ * had in it than was missing when it landed, up to what its ticks overhealed.
+ */
+function hotChoice(m: FightModel, id: number, log: CastLog) {
+  // Each target's heals over time in turn: what was missing at the cast, and what the ticks came to.
+  const running = new Map<string, { gap: number; size: number; over: number }>();
+  let own = 0;
+  const close = (key: string) => {
+    const h = running.get(key);
+    if (h) own += Math.min(h.over, Math.max(0, h.size - h.gap));
+    running.delete(key);
+  };
+  const cast = m.buffs.filter((e) => e.sourceID === id && (e.type === 'applybuff' || e.type === 'refreshbuff') && AIMED_HOTS.has(e.ability?.name ?? ''));
+  const ticks = m.healing.filter((e) => e.sourceID === id && e.tick && AIMED_HOTS.has(e.ability?.name ?? ''));
+  for (const e of [...cast, ...ticks].sort((a, b) => a.timestamp - b.timestamp)) {
+    if (e.targetID === undefined || !m.players.has(e.targetID)) continue;
+    const name = e.ability!.name;
+    const key = `${name}:${e.targetID}`;
+    if (e.tick) {
+      const h = running.get(key);
+      if (h) (h.size += (e.amount ?? 0) + (e.overheal ?? 0)), (h.over += e.overheal ?? 0);
+      continue;
+    }
+    close(key);
+    if (log.behind(name, e.timestamp, e.targetID)) running.set(key, { gap: ((100 - m.hpAt(e.targetID, e.timestamp)) / 100) * m.maxHp(e.targetID).value, size: 0, over: 0 });
+  }
+  for (const key of [...running.keys()]) close(key);
+  return own;
 }
 
 /** Seconds as Teron's ghost: up to 60 after Shadow of Death runs out, until the fight ends. */
@@ -373,8 +511,8 @@ function ghostSec(m: FightModel, id: number) {
 function carrionSwarmSec(m: FightModel, id: number) {
   const swarm = m.data.debuffs?.carrionSwarm;
   if (!swarm) return undefined;
-  // It stops counting when they die: it isn't why they healed less after that.
-  const end = m.deaths().find((d) => d.id === id)?.t ?? m.T1;
+  // It stops counting when they die (for good): it isn't why they healed less after that.
+  const end = m.alive(id, m.T1) ? m.T1 : (m.deaths().findLast((d) => d.id === id)?.t ?? m.T1);
   let ms = 0;
   let since: number | undefined;
   for (const e of swarm) {

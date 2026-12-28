@@ -1,6 +1,7 @@
 // Builds a WoWSims RaidSimRequest (protojson) for one player.
 import type { ConsumeUse } from '../../shared/types.ts';
 import type { SimAdd } from '../analysis/adds.ts';
+import type { LoggedHit } from '../analysis/hits.ts';
 import { SIM_SLOT_ORDER, type PlayerFightRaw } from '../analysis/collect.ts';
 import type { DetectedConsumes } from '../data/consumes.ts';
 import { consumableById, PotionClass } from '../data/consumes.ts';
@@ -44,6 +45,8 @@ export interface SimPlayerSetup {
   skipSpells?: number[];
   /** Target dummies in the raid (spec.sim.targetDummies). */
   targetDummies?: number;
+  /** A tank's opener: the rotation casts a spell when the player did (seconds), and no other times (sim/tank.ts). */
+  castAt?: { spellId: number; atSec: number[] };
   /** What the player did, for spec.sim.aplVariables: cast names and pet summons, and their own auras. */
   used?: PlayerUse;
 }
@@ -84,6 +87,7 @@ export const encounterOf = (raw: PlayerFightRaw) => ({
   name: raw.encounterName,
   executeProportion: raw.executeProportion,
   ...(raw.adds?.length ? { adds: raw.adds } : {}),
+  ...(raw.hits?.length ? { hits: raw.hits } : {}),
 });
 
 /** The preset target id of wowsims-patches/timed-adds.patch: an add that spawns and dies at its inputs' times. */
@@ -345,6 +349,12 @@ export function loadRotation(spec: SpecConfig, player: SimPlayerSetup) {
       apl.priorityList.unshift(item);
     }
   }
+  // A sequence goes through its casts once, each when its time has come.
+  if (player.castAt) {
+    for (const item of apl.priorityList) if (castsSpell(item.action, player.castAt.spellId)) item.hide = true;
+    const { spellId, atSec } = player.castAt;
+    if (atSec.length) apl.priorityList.unshift({ action: { sequence: { name: 'Casts from the log', actions: atSec.map((sec) => ({ condition: atOrAfter(sec), castSpell: { spellId: { spellId } } })) } } });
+  }
   // The stance swaps before the pull were for a cooldown that no longer goes there (Protection's Battle Stance for
   // Retaliation): with nothing else before the pull needing another stance, they'd only cost rage.
   if (droppedStanceCast && home && apl.prepullActions) {
@@ -382,8 +392,10 @@ export function buildRequest(opts: {
   player: SimPlayerSetup;
   env: SimEnvironment;
   durationSec: number;
-  encounter: { id: number; name: string; executeProportion?: number; adds?: SimAdd[] };
+  encounter: { id: number; name: string; executeProportion?: number; adds?: SimAdd[]; hits?: LoggedHit[] };
   iterations: number;
+  /** Where in the random numbers the iterations start: the number of iterations other sims of the same run did before (debuffSplit.ts). */
+  firstIteration?: number;
   /** Return every iteration's DPS too (SimDps.values), for the noise of differences between sims. */
   allValues?: boolean;
   /** Tank sims: the player tanks the boss, which swings like it did in the log (see sim/tank.ts). */
@@ -436,6 +448,8 @@ export function buildRequest(opts: {
               // hunter waiting on Auto Shot re-runs the whole rotation every 10 ms, 5x slower.
               reactionTimeMs: 100,
               ...(opts.tank ? { inFrontOfTarget: true } : {}),
+              // Rage and Enrage from the hits a warrior took. In a tank sim the boss itself hits them.
+              ...(!opts.tank && encounter.hits?.length ? { loggedHits: encounter.hits } : {}),
               ...(opts.tankHealing ? { healingModel: { hps: opts.tankHealing, cadenceSeconds: 2 } } : {}),
             },
           ],
@@ -491,6 +505,6 @@ export function buildRequest(opts: {
         })),
       ],
     },
-    simOptions: { iterations: opts.iterations, randomSeed: '1', ...(opts.allValues ? { saveAllValues: true } : {}) },
+    simOptions: { iterations: opts.iterations, randomSeed: String(1 + (opts.firstIteration ?? 0)), ...(opts.allValues ? { saveAllValues: true } : {}) },
   };
 }

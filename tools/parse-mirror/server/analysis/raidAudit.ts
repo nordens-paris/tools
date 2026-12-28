@@ -12,7 +12,7 @@ import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclFights
 import { auraBands } from './auraEvents.ts';
 import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength, tableUptime } from './auraSlots.ts';
 import { WCL_SLOTS, hitChance } from './collect.ts';
-import { normalizeCombatantInfo } from '../wcl/forever.ts';
+import { isPullInfo, normalizeCombatantInfo } from '../wcl/forever.ts';
 import { LONG_BUFFS, assumedClassBuffs, buffEventsIn, longBuffPct, longBuffUptimes, raidLogEvents } from './longBuffs.ts';
 import { missingElixirs } from './elixirs.ts';
 import { assumedEventBuffs, bringsBuff } from './eventBuffs.ts';
@@ -106,7 +106,7 @@ export const fetchRaidLog = (client: Pick<WclClient, 'events'>, report: string, 
 
 /** One kill's part of the raid log: everyone's combatant info at the pull, and the deaths, potions and runes. */
 export function killEvents(log: WclEvent[], f: WclFight) {
-  const infos = (log.filter((e) => e.type === 'combatantinfo' && e.timestamp >= f.start_time && e.timestamp <= f.start_time + 1000) as unknown as Info[]).map(normalizeCombatantInfo);
+  const infos = (log.filter((e) => isPullInfo(e, f.start_time)) as unknown as Info[]).map(normalizeCombatantInfo);
   // Pre-pull potions are drunk a second or two before the pull.
   const events = log.filter((e) => (e.type === 'cast' || e.type === 'death') && e.timestamp >= f.start_time - 5000 && e.timestamp <= f.end_time);
   return { infos, events };
@@ -122,9 +122,9 @@ export function latestPull(log: WclEvent[], kills: WclFight[], source: number): 
   return undefined;
 }
 
-/** When the player died on the kill (their first death), as `{ diedAtSec }`, or nothing. */
+/** When the player died on the kill (their first death, not a hunter's Feign Death), as `{ diedAtSec }`, or nothing. */
 export function diedAt(events: WclEvent[], f: WclFight, source: number) {
-  const death = events.find((e) => e.type === 'death' && e.targetID === source && e.timestamp >= f.start_time && e.timestamp <= f.end_time);
+  const death = events.find((e) => e.type === 'death' && !e.feign && e.targetID === source && e.timestamp >= f.start_time && e.timestamp <= f.end_time);
   return death ? { diedAtSec: Math.round((death.timestamp - f.start_time) / 1000) } : {};
 }
 
@@ -228,6 +228,43 @@ export function withKillSpecs(players: WclActor[], damage: Pick<WclTableEntries,
     const icon = p.icon.includes('-') ? undefined : damage.entries.find((e) => e.id === p.id)?.icon;
     return icon?.startsWith(`${p.icon}-`) ? { ...p, icon } : p;
   });
+}
+
+/**
+ * A player's place among the DPS on one kill, by damage. `players` with the spec they played on it (withKillSpecs), so a
+ * healer or tank who changed spec during the raid isn't counted. `among`: their place among only the melee, or only the
+ * ranged, when there were others of those. Undefined when the player wasn't a DPS there.
+ */
+export function placeAmongDps(players: WclActor[], damage: Pick<WclTableEntries, 'entries'>, source: number): RaidBoss['raidRank'] {
+  const total = (id: number) => damage.entries.find((e) => e.id === id)?.total ?? 0;
+  const dps = players.filter((p) => !NOT_DPS.has(p.icon)).sort((a, b) => total(b.id) - total(a.id));
+  const placeIn = (list: WclActor[]) => ({ rank: list.findIndex((p) => p.id === source) + 1, of: list.length });
+  const you = dps.find((p) => p.id === source);
+  if (!you) return undefined;
+  const melee = MELEE_OR_TANK.test(you.icon);
+  const same = dps.filter((p) => MELEE_OR_TANK.test(p.icon) === melee);
+  return { ...placeIn(dps), ...(same.length > 1 ? { among: { role: melee ? 'melee' : 'ranged', ...placeIn(same) } } : {}) };
+}
+
+/**
+ * The players who were DPS on at least half of the kills they were at, with the spec they played on most of those and
+ * the kills they were DPS on (by index). `kills` hold each kill's players with their spec on it (withKillSpecs).
+ */
+export function raidDps(kills: WclActor[][]): (WclActor & { dpsOn: Set<number> })[] {
+  const seen = new Map<number, { actor: WclActor; at: number; dpsOn: Set<number>; icons: Map<string, number> }>();
+  kills.forEach((players, i) => {
+    for (const p of players) {
+      const s = seen.get(p.id) ?? { actor: p, at: 0, dpsOn: new Set<number>(), icons: new Map<string, number>() };
+      seen.set(p.id, s);
+      s.at++;
+      if (NOT_DPS.has(p.icon)) continue;
+      s.dpsOn.add(i);
+      s.icons.set(p.icon, (s.icons.get(p.icon) ?? 0) + 1);
+    }
+  });
+  return [...seen.values()]
+    .filter((s) => s.dpsOn.size > 0 && s.dpsOn.size >= s.at / 2)
+    .map((s) => ({ ...s.actor, icon: [...s.icons].sort((a, b) => b[1] - a[1])[0][0], dpsOn: s.dpsOn }));
 }
 
 /** Battle Shout on one kill, over the melee DPS and tanks there (withKillSpecs). */

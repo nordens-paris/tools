@@ -2,6 +2,7 @@
 // players, players a step ahead, other logs of the same boss), or vs the sim of their own setup alone.
 import crypto from 'node:crypto';
 
+import { aliveSec } from '../../shared/death.ts';
 import type { AnalysisResult, ComparisonGroup, Finding, MetricRow, PlayerFight } from '../../shared/types.ts';
 import { BadRequest } from '../errors.ts';
 import { mayBeDps, specForIcon, specNameFor, supportedSpecs } from '../specs/index.ts';
@@ -79,8 +80,8 @@ export async function analyze(
   const fight = findFight(fights, fightId);
   if (!fight.boss) {
     throw new BadRequest(
-      fight.dungeonPulls?.length
-        ? `"${fight.name}" is a dungeon run. Parse Mirror analyzes raid bosses: pick a raid boss kill.`
+      fight.dungeon
+        ? `"${fight.name}" is from a dungeon. Parse Mirror analyzes raid bosses: pick a raid boss kill.`
         : `"${fight.name}" is trash, not a boss fight. Pick a boss kill.`,
     );
   }
@@ -166,7 +167,7 @@ export async function analyze(
   // Only when the group summoned an Infernal and you didn't: was yours on cooldown, or used later?
   const infernos =
     spec.className === 'Warlock' && !usedInfernal(you.fight) && top.some((t) => usedInfernal(t.fight))
-      ? await infernoUses(client, report, fights, fightId, actor.name).catch(() => undefined)
+      ? await infernoUses(client, report, fights, fightId, actor).catch(() => undefined)
       : undefined;
   const groupFindings = buildFindings(spec, you.fight, top.map((t) => t.fight), metrics, group, infernos);
   // A tank is judged by threat and staying alive, not by a DPS rotation: say so, and leave out the
@@ -192,7 +193,7 @@ export async function analyze(
       detail: {
         dots: `${counts}, ${fought} and put its DoTs on them too. It has no other AoE, so your other damage on them can put you over 100% of it. The ${group.players} each had theirs in their own sims.`,
         aoe: `${counts}, ${fought} and switched to its AoE spells while three or more targets were up. The ${group.players} each had theirs in their own sims.`,
-        none: `${counts}, ${fought} but the sim's ${spec.specName} rotation${spec.wcl.actorType === 'Warlock' ? ' without Hellfire (you cast none)' : ''} has no AoE: it stays on the boss, and only what hits several targets by itself reaches the adds. Your damage on them can put you over 100% of it.`,
+        none: `${counts}, ${fought} but the sim's ${spec.specName} rotation${spec.wcl.actorType === 'Warlock' ? ' without Hellfire (you cast none)' : spec.key === 'mage-fire' ? ' without Flamestrike, Blast Wave and Arcane Explosion (you cast none)' : ''} has no AoE: it stays on the boss, and only what hits several targets by itself reaches the adds. Your damage on them can put you over 100% of it.`,
       }[onAdds],
     });
   }
@@ -501,10 +502,12 @@ function row(
   };
 }
 
-function buildMetrics(spec: SpecConfig, you: PlayerFight, top: PlayerFight[]): AnalysisResult['metrics'] {
+export function buildMetrics(spec: SpecConfig, you: PlayerFight, top: PlayerFight[]): AnalysisResult['metrics'] {
   const cpm = (p: PlayerFight, name: string) => p.casts.find((c) => c.name === name)?.perMinute ?? 0;
   const icon = (name: string) => [you, ...top].flatMap((p) => p.casts).find((c) => c.name === name)?.icon;
-  const uptime = (p: PlayerFight, name: string) => p.buffs.find((b) => b.name === name)?.uptimePct ?? 0;
+  // Of the time the player was alive: a death ends their buffs, and their debuffs run out.
+  const whileAlive = (p: PlayerFight, pct: number) => (aliveSec(p) > 0 ? Math.min(100, (pct * p.durationSec) / aliveSec(p)) : 0);
+  const uptime = (p: PlayerFight, name: string) => whileAlive(p, p.buffs.find((b) => b.name === name)?.uptimePct ?? 0);
   const buffIcon = (name: string) => [you, ...top].flatMap((p) => p.buffs).find((b) => b.name === name)?.icon;
 
   // Rows where nobody has a value (e.g. an untalented ability) are just noise.
@@ -567,7 +570,7 @@ function buildMetrics(spec: SpecConfig, you: PlayerFight, top: PlayerFight[]): A
         row(`up:${name}`, name, uptime(you, name), top.map((p) => uptime(p, name)), true, { icon: buffIcon(name), unit: '%' }),
       ),
       ...(spec.debuffUptimes ?? []).map((name) => {
-        const up = (p: PlayerFight) => p.ownDebuffs.find((d) => d.name === name)?.uptimePct ?? 0;
+        const up = (p: PlayerFight) => whileAlive(p, p.ownDebuffs.find((d) => d.name === name)?.uptimePct ?? 0);
         const dIcon = [you, ...top].flatMap((p) => p.ownDebuffs).find((d) => d.name === name)?.icon;
         return row(`debuff:${name}`, `${name} (on boss)`, up(you), top.map(up), null, { icon: dIcon, unit: '%' });
       }),

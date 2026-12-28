@@ -81,6 +81,56 @@ test('timed adds (wowsims-patches/timed-adds.patch) come and go at their times a
   assert.ok(Math.abs(late.dps.avg - alone.dps.avg) < 1, `${late.dps.avg} with an add after the fight vs ${alone.dps.avg}`);
 });
 
+test('logged hits (wowsims-patches/logged-hits.patch) give their rage and Enrage, and nothing else', async () => {
+  const sim = await loadSim();
+  const run = (loggedHits?: object[]) => {
+    const [party, ...parties] = request.raid.parties;
+    const [player, ...players] = party.players;
+    const req = { ...request, raid: { ...request.raid, parties: [{ ...party, players: [{ ...player, ...(loggedHits ? { loggedHits } : {}) }, ...players] }, ...parties] } };
+    const out = JSON.parse(sim(JSON.stringify(req))!);
+    assert.equal(out.error?.message, undefined);
+    const got = out.raidMetrics.parties[0].players[0];
+    type Metric = { id: { spellId?: number; otherId?: string }; type?: string; gain?: number; uptimeSecondsAvg?: number };
+    const iterations = request.simOptions.iterations;
+    return {
+      dps: got.dps.avg as number,
+      rage: (got.resources as Metric[]).filter((r) => r.type === 'ResourceTypeRage' && r.id.otherId === 'OtherActionDamageTaken').reduce((s, r) => s + r.gain!, 0) / iterations,
+      enrage: (got.auras as Metric[]).find((a) => a.id.spellId === 12880)?.uptimeSecondsAvg ?? 0,
+    };
+  };
+  const alone = run();
+  const rage = Array.from({ length: 20 }, (_, i) => ({ atSec: 2 + i, rage: 6 }));
+  const fed = run(rage);
+  assert.ok(Math.abs(fed.rage - alone.rage - 120) < 0.01, `${fed.rage} rage with 120 logged, ${alone.rage} without`);
+  assert.ok(fed.dps > alone.dps, `${fed.dps} with rage from hits, ${alone.dps} without`);
+  assert.ok(Math.abs(fed.enrage - alone.enrage) < 0.01, 'rage alone starts no Enrage');
+  // Up for as long as in the log, also longer than one Enrage lasts, and a crit's does more.
+  const enraged = run([{ atSec: 5, enrageSec: 20 }]);
+  const crit = run([{ atSec: 5, enrageSec: 20, enrageCrit: true }]);
+  assert.ok(Math.abs(enraged.enrage - alone.enrage - 20) < 0.1, `Enrage up ${enraged.enrage} s, ${alone.enrage} without`);
+  assert.ok(crit.dps > enraged.dps && enraged.dps > alone.dps, `${crit.dps}, ${enraged.dps}, ${alone.dps}`);
+});
+
+test('logged Sunders (wowsims-patches/logged-sunders.patch) land when they did and run out', async () => {
+  const sim = await loadSim();
+  // Without the player's own abilities: only swings, and what the raid brings.
+  const run = (debuffs: object) => {
+    const [party, ...parties] = request.raid.parties;
+    const [player, ...players] = party.players;
+    const rotation = { type: 'TypeAPL', priorityList: [{ action: { autocastOtherCooldowns: {} } }] };
+    const req = { ...request, raid: { ...request.raid, debuffs, parties: [{ ...party, players: [{ ...player, rotation }, ...players] }, ...parties] } };
+    const out = JSON.parse(sim(JSON.stringify(req))!);
+    assert.equal(out.error?.message, undefined);
+    const sunder = out.encounterMetrics.targets[0].auras.find((a: { id: { spellId?: number } }) => a.id.spellId === 11597);
+    return { dps: out.raidMetrics.parties[0].players[0].dps.avg as number, up: (sunder?.uptimeSecondsAvg ?? 0) as number };
+  };
+  const [none, two, five, all] = [run({}), run({ sunderArmor: true, loggedSunders: [2, 10] }), run({ sunderArmor: true, loggedSunders: [2, 2, 2, 2, 10] }), run({ sunderArmor: true })];
+  assert.equal(none.up, 0);
+  // From 2 s to 30 s after the last one.
+  assert.ok(Math.abs(two.up - 38) < 0.1 && Math.abs(five.up - 38) < 0.1, `${two.up} s, ${five.up} s`);
+  assert.ok(none.dps < two.dps && two.dps < five.dps && five.dps < all.dps, [none, two, five, all].map((r) => r.dps).join(', '));
+});
+
 test("the worker's upload stays small with many adds and keeps every ability's totals", async () => {
   const sim = await loadSim();
   const boss = request.encounter.targets[0];

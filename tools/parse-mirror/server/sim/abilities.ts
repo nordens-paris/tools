@@ -9,7 +9,7 @@ import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { mergeByName, simRatesByName } from './luck.ts';
 import type { SimPlayerMetrics } from './runner.ts';
 
-export function abilityRows(raw: PlayerFightRaw, sim: SimPlayerMetrics, iterations: number, luck: LuckSummary): AbilityPlay[] {
+export function abilityRows(raw: PlayerFightRaw, sim: SimPlayerMetrics, iterations: number, luck: Pick<LuckSummary, 'abilities'>): AbilityPlay[] {
   const sec = raw.fight.durationSec;
   if (!sec || !iterations) return [];
   const rates = simRatesByName(sim, true);

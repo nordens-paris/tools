@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 
-import type { TankAnalysis, TankMetrics, TankOpenerAction, TankOpenerVerdict } from '../../../../shared/types.ts';
+import type { TankAnalysis, TankMetrics, TankOpenerAction, TankOpenerVerdict, TankSunders } from '../../../../shared/types.ts';
 import { abilityIcon, fmt } from '../../format.ts';
 import { Hint } from '../Hint.tsx';
 
@@ -16,12 +16,15 @@ const OUTCOME_CLASS: Partial<Record<TankOpenerAction['outcome'], string>> = {
 };
 const VERDICT: Record<TankOpenerVerdict['verdict'], { cls: string; text: string }> = {
   fine: { cls: 'lucky', text: 'Your opening threat is on par with the peers.' },
+  sunders: { cls: 'lucky', text: 'Your opening threat was lower than the peers’, but you had five Sunder Armor up early, which is worth more to the raid, and the boss didn’t turn on anyone but a tank.' },
   start: { cls: 'unlucky', text: 'Your opening threat was low, mostly because you started fighting later than the peers.' },
   luck: { cls: '', text: 'Your opening threat was low, mostly from bad luck.' },
   rotation: { cls: 'unlucky', text: 'Your opening threat was low, mostly from the rotation and gear once you were fighting.' },
   mixed: { cls: 'unlucky', text: 'Your opening threat was low: a later start, luck and the rotation each played a part.' },
 };
 const sec = (v?: number | null) => (v === undefined || v === null ? '–' : `${v.toFixed(1)} s`);
+/** Who cast the first five Sunder Armor. */
+const sundersBy = (s: TankSunders, own: string) => [...(s.own ? [`${own} ${s.own}`] : []), ...s.others.map((o) => `${o.name} ${o.casts}`)].join(' · ') || 'none cast';
 const per = (m: TankMetrics, v: number) => v / m.opener.windowSec;
 
 /** The abilities a tank used most in the opener (not auto attacks), most-used first. */
@@ -75,7 +78,7 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
       {v ? (
         <div className={`verdict ${VERDICT[v.verdict].cls}`}>
           <strong>{v.verdict === 'fine' && v.tps >= v.peerTps * 1.25 ? 'Your opening threat was well above the peers’.' : VERDICT[v.verdict].text}</strong>
-          {v.verdict !== 'fine' && <GapSplit v={v} />}
+          {v.verdict !== 'fine' && v.verdict !== 'sunders' && <GapSplit v={v} />}
           {v.reasons.length > 0 && (
             <ul>
               {v.reasons.map((r) => (
@@ -128,6 +131,20 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
             Avoided {o.avoided}/{o.attacks} (≈{o.expectedAvoided.toFixed(1)}) · crits {o.crits}/{o.landed} (≈{o.expectedCrits.toFixed(1)})
           </span>
         </div>
+        {o.sunders && (
+          <div className="luck-stat">
+            <span className="eyebrow">
+              Five Sunder Armor
+              <Hint text="How long after your first attack on the enemy you opened on it had five Sunder Armor, and who cast them. A tank alone can have them up in about 6 s; two Fury Warriors casting two each leave you one. Casts that missed don't count." />
+            </span>
+            <span className={`v ${v?.sunders ? (v.sunders.slow ? 'tone-bad' : 'tone-good') : ''}`}>{o.sunders.fiveSec === undefined ? 'never' : sec(o.sunders.fiveSec)}</span>
+            <span className="muted small">
+              {sundersBy(o.sunders, 'You')}
+              {o.sunders.missed ? ` · ${o.sunders.missed} of yours missed` : ''}
+              {v?.sunders?.peers !== undefined ? ` · peers ${sec(v.sunders.peers)}` : ''}
+            </span>
+          </div>
+        )}
       </div>
       <div className="table-scroll">
         <table className="t compact">
@@ -198,6 +215,12 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
                 <th className="num">Crits</th>
                 <th className="num">Avoided</th>
                 <th className="num">GCDs</th>
+                {o.sunders && (
+                  <th className="num">
+                    5 Sunders
+                    <Hint text="Seconds from their first attack on the enemy they opened on to five Sunder Armor, and how many of the five they cast themselves." />
+                  </th>
+                )}
                 <th>Opened with</th>
               </tr>
             </thead>
@@ -220,6 +243,7 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
                     <td className="num mono">
                       {ro.gcds}/{ro.possibleGcds}
                     </td>
+                    {o.sunders && <td className="num mono nowrap">{ro.sunders ? `${ro.sunders.fiveSec === undefined ? 'never' : sec(ro.sunders.fiveSec)} (${ro.sunders.own})` : '–'}</td>}
                     <td className="small">{openedWith(r.m) || '–'}</td>
                   </tr>
                 );

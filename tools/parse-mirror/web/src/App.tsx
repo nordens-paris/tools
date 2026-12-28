@@ -499,7 +499,7 @@ export function App() {
               <DeathBanner
                 death={a.you.diedAtSec !== undefined ? { atSec: a.you.diedAtSec, backAtSec: a.you.backAtSec } : undefined}
                 durationSec={a.you.durationSec}
-                counts="DPS, idle time and Execution count the whole kill, so the time you were dead weighs on all of them: your sim fought all of it."
+                counts="DPS counts the whole kill, and Time dead in the DPS gap shows what that cost. Execution, idle time, casts and uptimes only count the time you were alive."
               />
               <SummaryCards analysis={a} sim={sim} />
 

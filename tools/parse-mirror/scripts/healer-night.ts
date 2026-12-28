@@ -3,7 +3,7 @@
 // separate views come back mostly empty), and the deaths and the spec icons once for the whole night. About 4 requests a
 // night and 1-2 per kill, against 6-7 per kill. The result is the same HealerFightData the app builds
 // (server/analysis/healer/data.ts), so the metrics are the app's own.
-import { FIELDS, gameNames, type ActorTableEntry, type HealerFightData } from '../server/analysis/healer/data.ts';
+import { FIELDS, gameNames, petsOf, type ActorTableEntry, type HealerFightData } from '../server/analysis/healer/data.ts';
 import { specNameFor } from '../server/specs/trees.ts';
 import { normalizeCombatantInfo } from '../server/wcl/forever.ts';
 import type { WclReader } from '../server/wcl/reader.ts';
@@ -75,6 +75,7 @@ export async function fetchHealerNight(client: WclReader, report: string, kills:
       report,
       fight,
       players,
+      pets: petsOf(fl),
       healing: mine.filter((e) => HEALING.includes(e.type)),
       damage,
       casts: mine.filter((e) => CASTS.includes(e.type) && ids.has(e.sourceID!) && e.ability?.guid !== 1),

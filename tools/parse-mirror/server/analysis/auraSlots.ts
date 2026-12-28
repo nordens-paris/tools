@@ -23,17 +23,19 @@ export const BUFF_SLOTS: AuraSlot[] = [{ name: 'Leader of the Pack or Moonkin Au
 /** The slot an aura or a slot name stands for, or none. */
 export const slotFor = (slots: AuraSlot[], name: string) => slots.find((s) => s.name === name || s.members.includes(name));
 
-/** How long the bands cover together, overlaps counted once ([from, to] pairs in any one unit). */
-export function coveredLength(bands: [number, number][]): number {
-  let total = 0;
-  let end = -Infinity;
+/** The bands with overlapping ones joined, in order ([from, to] pairs in any one unit). */
+export function joinBands(bands: [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
   for (const [from, to] of [...bands].sort((a, b) => a[0] - b[0])) {
-    if (to <= end) continue;
-    total += to - Math.max(from, end);
-    end = to;
+    const last = out.at(-1);
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+    else out.push([from, to]);
   }
-  return total;
+  return out;
 }
+
+/** How long the bands cover together, overlaps counted once. */
+export const coveredLength = (bands: [number, number][]) => joinBands(bands).reduce((s, [from, to]) => s + to - from, 0);
 
 /** The time a log table's auras were up together (ms), from their bands; without bands the longest one's. */
 export function tableUptime(auras: { totalUptime: number; bands?: { startTime: number; endTime: number }[] }[]): number {

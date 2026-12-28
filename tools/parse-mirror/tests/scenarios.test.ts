@@ -8,6 +8,7 @@ import type { StoredAnalysis } from '../server/analysis/analyze.ts';
 import type { PlayerFightRaw } from '../server/analysis/collect.ts';
 import type { SimDps } from '../server/sim/runner.ts';
 import { groupIterationsFor, limited, runScenarios } from '../server/sim/scenarios.ts';
+import { simScale } from '../shared/dpsGap.ts';
 import { specs } from '../server/specs/index.ts';
 
 const you = JSON.parse(readFileSync('tests/fixtures/fury-fight.json', 'utf8')) as PlayerFightRaw;
@@ -55,7 +56,10 @@ test('compared players get half your iterations, and still a ± and the right si
     const actions = [{ id: { spellId: BLOODTHIRST }, targets: [{ casts: 10 * n, hits: 10 * n, damage: 100 * encounter.duration * n }] }];
     return { avg: 1003, stdev: 2, values, player: { dps: { avg: 1003, stdev: 2 }, actions, auras: [], pets: [], resources: [] } as unknown as SimDps['player'] };
   };
-  const result = await runScenarios(stored(), run, 1000);
+  // Without boss debuffs, whose times would split the sims (debuffSplit.ts).
+  const s = stored();
+  const plain = (p: PlayerFightRaw) => ({ ...p, fight: { ...p.fight, bossDebuffs: [] } });
+  const result = await runScenarios({ ...s, you: plain(you), top: [plain(peer)] }, run, 1000);
   assert.deepEqual([...counts.get(PEER_SEC)!], [500]);
   // Your kill time: your sims and what-ifs at 1000, the compared player's setup at 500.
   assert.deepEqual([...counts.get(Math.round(you.fight.durationSec))!].sort((a, b) => a - b), [500, 1000]);
@@ -67,6 +71,22 @@ test('compared players get half your iterations, and still a ± and the right si
   assert.equal(bloodthirst(theirs).simCasts, bloodthirst(mine).simCasts);
   // Never under 250, and never more than yours.
   assert.deepEqual([2500, 500, 300, 250, 100].map(groupIterationsFor), [1250, 250, 250, 250, 100]);
+});
+
+test('a debuff up for part of the kill splits a sim into parts that add up to its iterations', async () => {
+  const s = stored();
+  const requests: { seed: number; n: number; sunder: boolean }[] = [];
+  const base = fakeRun(() => false);
+  const run = async (request: unknown): Promise<SimDps> => {
+    const { encounter, simOptions, raid } = request as { encounter: { duration: number }; simOptions: { iterations: number; randomSeed: string }; raid: { debuffs: { sunderArmor?: boolean } } };
+    if (Math.round(encounter.duration) === PEER_SEC) requests.push({ seed: Number(simOptions.randomSeed), n: simOptions.iterations, sunder: !!raid.debuffs.sunderArmor });
+    return base(request);
+  };
+  // Sunder up for the first three quarters of the compared player's kill.
+  const sunder = { id: 11597, name: 'Sunder Armor', uses: 1, uptimePct: 75, bands: [[0, PEER_SEC * 0.75]] as [number, number][] };
+  await runScenarios({ ...s, top: [{ ...peer, fight: { ...peer.fight, bossDebuffs: [sunder] } }] }, run, 1000);
+  assert.deepEqual(requests.slice(0, 2), [{ seed: 1, n: 375, sunder: true }, { seed: 376, n: 125, sunder: false }]);
+  assert.equal(requests.reduce((sum, r) => sum + r.n, 0) % 500, 0);
 });
 
 test('the limit on sims at once holds when one finishes just as another is asked for', async () => {
@@ -92,6 +112,78 @@ test('the limit on sims at once holds when one finishes just as another is asked
     await Promise.all(calls);
     assert.equal(most, 1, `${steps} steps after`);
   }
+});
+
+test('execution is scaled by the group only with three players or more, as in the gap tiles', async () => {
+  // The compared players did twice your DPS on the same sim.
+  const run = async (n: number, partial = false) => {
+    const s = stored();
+    s.top = Array.from({ length: n }, (_, i) => ({
+      ...peer,
+      fight: { ...peer.fight, name: `Peer ${i}`, rank: i + 1, simComparableDps: you.fight.simComparableDps * 2 },
+      // A main hand WoWSims doesn't have: too much missing to compare their sim.
+      ...(partial ? { combatant: { ...peer.combatant!, gear: peer.combatant!.gear.map((g, slot) => (slot === 15 ? { ...g, id: 99_999_999 } : g)) } } : {}),
+    }));
+    const { execution } = await runScenarios(s, fakeRun(() => false), 20);
+    return { mine: execution.find((e) => !e.rank)!, execution };
+  };
+  for (const n of [1, 2]) {
+    const { mine, execution } = await run(n);
+    assert.equal(simScale(execution), 1);
+    assert.ok(Math.abs(mine.relativePct - mine.executionPct) < 1e-9, `${n} players: ${mine.relativePct} against ${mine.executionPct}`);
+  }
+  const three = await run(3);
+  assert.ok(Math.abs(three.mine.relativePct - 50) < 1e-9, String(three.mine.relativePct));
+  // Nobody left to compare with isn't 0%.
+  const none = await run(3, true);
+  assert.ok(none.execution.filter((e) => e.rank).every((e) => e.partialSim));
+  assert.ok(none.mine.relativePct > 0 && Math.abs(none.mine.relativePct - none.mine.executionPct) < 1e-9);
+});
+
+test('a player who died is held against the sim of the time they were alive, by when the others did their damage', async () => {
+  // Bloodthirst evenly over the kill, Execute only in its last fifth.
+  const pace = { Bloodthirst: Array<number>(20).fill(100), Execute: Array.from({ length: 20 }, (_, i) => (i >= 16 ? 200 : 0)) };
+  const run = async (request: unknown): Promise<SimDps> => {
+    const { encounter, simOptions } = request as { encounter: { duration: number }; simOptions: { iterations: number } };
+    const n = simOptions.iterations;
+    const action = (spellId: number, dps: number, casts: number) => ({ id: { spellId }, targets: [{ casts: casts * n, hits: casts * n, damage: dps * encounter.duration * n }] });
+    return { avg: 1000, stdev: 0, values: Array<number>(n).fill(1000), player: { dps: { avg: 1000, stdev: 0 }, actions: [action(23894, 600, 20), action(20662, 400, 10)], auras: [], pets: [], resources: [] } as unknown as SimDps['player'] };
+  };
+  const mineOf = async (fight: Partial<PlayerFightRaw['fight']>, paced = true) => {
+    const s = stored();
+    s.you = { ...you, fight: { ...you.fight, ...fight } };
+    s.top = [1, 2, 3].map((rank) => ({ ...peer, fight: { ...peer.fight, name: `Peer ${rank}`, rank }, ...(paced ? { pace } : {}) }));
+    return (await runScenarios(s, run, 20)).execution.find((e) => !e.rank)!;
+  };
+  const sec = you.fight.durationSec;
+  const lived = await mineOf({});
+  assert.equal(lived.deadSimDps, undefined);
+  assert.ok(Math.abs(lived.executionPct - you.fight.simComparableDps / 10) < 1e-9);
+  // Dead from halfway: the others did 1800 of their 2800 after it.
+  const died = await mineOf({ diedAtSec: sec / 2 });
+  assert.ok(Math.abs(died.deadSimDps! - (1000 * 1800) / 2800) < 1e-6, String(died.deadSimDps));
+  assert.ok(Math.abs(died.executionPct - (100 * you.fight.simComparableDps) / ((1000 * 1000) / 2800)) < 1e-6);
+  const of = (name: string) => died.abilities!.find((a) => a.name === name)!;
+  assert.ok(Math.abs(of('Execute').simDps) < 1e-9 && Math.abs(of('Execute').simCasts) < 1e-9);
+  assert.ok(Math.abs(of('Bloodthirst').simCasts - 10) < 1e-9);
+  // The abilities add up to the sim of the time alive, all of it Bloodthirst here.
+  assert.ok(Math.abs(of('Bloodthirst').simDps - 1_000_000 / 2800) < 1e-6);
+  // Brought back at 70%: a fifth of the Bloodthirst, no Execute.
+  assert.ok(Math.abs((await mineOf({ diedAtSec: sec * 0.5, backAtSec: sec * 0.7 })).deadSimDps! - 400_000 / 2800) < 1e-6);
+  // Nobody to go by: the share of the time.
+  assert.ok(Math.abs((await mineOf({ diedAtSec: sec / 2 }, false)).deadSimDps! - 500) < 1e-6);
+});
+
+test('debuffs up for part of the kill get a what-if with them up all fight, others none', async () => {
+  const keys = async (bands: [number, number][]) => {
+    const sec = you.fight.durationSec;
+    const bossDebuffs = [{ id: 11597, name: 'Sunder Armor', icon: '', uses: 1, uptimePct: 50, bands: bands.map(([a, b]): [number, number] => [a * sec, b * sec]) }];
+    const s = stored();
+    const result = await runScenarios({ ...s, you: { ...you, fight: { ...you.fight, bossDebuffs } } }, fakeRun(() => false), 20);
+    return result.scenarios.find((x) => x.key === 'debuffs')?.changes;
+  };
+  assert.deepEqual(await keys([[0, 0.5]]), ['Sunder Armor (50% → 100% of the kill)']);
+  assert.equal(await keys([[0, 1]]), undefined);
 });
 
 test('your own sim failing fails the run', async () => {

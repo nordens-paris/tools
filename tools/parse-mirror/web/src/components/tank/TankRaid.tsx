@@ -73,7 +73,10 @@ export function TankBossTable({ raid, onOpen, loading }: { raid: RaidSummary; on
                 Crushes
                 <Hint text="Crushing blows taken, of the swings you took. In brackets: share of swings under Holy Shield / Shield Block." />
               </th>
-              <th className="num">TPS</th>
+              <th className="num">
+                TPS
+                <Hint text="Threat per second on the enemy you tanked." />
+              </th>
               <th className="num">Opener</th>
               <th />
             </tr>
@@ -96,7 +99,7 @@ export function TankBossTable({ raid, onOpen, loading }: { raid: RaidSummary; on
                       </td>
                       <td className="num mono strong">{k(t.effectiveHealth)}</td>
                       <td className="num mono">{pct(t.avoided)}</td>
-                      <td className={`num mono ${t.crushes && t.coverage !== undefined ? 'tone-bad' : ''}`}>
+                      <td className={`num mono ${t.crushes >= 2 && t.coverage !== undefined && t.coverage < 0.5 ? 'tone-bad' : ''}`}>
                         {t.crushes}/{t.swings}
                         {t.coverage !== undefined && <span className="muted"> ({pct(t.coverage)})</span>}
                       </td>

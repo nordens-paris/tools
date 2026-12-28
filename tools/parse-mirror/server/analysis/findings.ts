@@ -4,7 +4,7 @@ import { ENCHANT_SLOTS, enchantable, itemInfo } from '../data/db.ts';
 import { talentPoints } from '../data/talents.ts';
 import { castLabel, type SpecConfig } from '../specs/types.ts';
 import { RACIALS } from './collect.ts';
-import { isShared } from './gaps.ts';
+import { aliveSec } from '../../shared/death.ts';
 import { INFERNO, infernalFindings, type InfernoUse } from './infernal.ts';
 import { median, mostCommon as mostCommonBy } from './stats.ts';
 import { addNames } from './adds.ts';
@@ -163,29 +163,31 @@ export function buildFindings(
     const longest = you.gaps.slice(0, 3).map((g) => `${fmt(g.duration)}s at ${fmtClock(g.start)}`).join(', ');
     const idleShare = you.idleShare;
     if (idleShare && idleShare.compared > 0) {
-      // Gaps most of the group had too are mechanics or movement; only the rest counts against you,
-      // and only what's more than the group's own unshared gaps (they have some too).
+      // Idle time most of the group had too is mechanics or movement; only the rest counts against you,
+      // and only what's more than the group's own (they have some too).
       const groupAvoidable = median(top.map((p) => p.idleShare?.avoidableSec).filter((x): x is number => x !== undefined));
       const excess = idleShare.avoidableSec - groupAvoidable;
-      const excessPct = you.durationSec ? (excess / you.durationSec) * 100 : 0;
+      const excessPct = aliveSec(you) > 0 ? (excess / aliveSec(you)) * 100 : 0;
       const excessDps = idleShare.avoidableDps !== undefined && idleShare.avoidableSec > 0 ? (idleShare.avoidableDps * excess) / idleShare.avoidableSec : undefined;
       const mine = you.gaps
-        .filter((g) => !isShared(g.sharedBy ?? 0, idleShare.compared))
+        .map((g) => ({ ...g, own: g.duration - (g.sharedSec ?? 0) }))
+        .filter((g) => g.own >= 0.5)
+        .sort((a, b) => b.own - a.own)
         .slice(0, 3)
-        .map((g) => `${fmt(g.duration)}s at ${fmtClock(g.start)}${g.bossHpStart !== undefined ? ` (boss ${fmt(g.bossHpStart, 0)}%)` : ''}`)
+        .map((g) => `${fmt(g.own)}s at ${fmtClock(g.start)}${g.bossHpStart !== undefined ? ` (boss ${fmt(g.bossHpStart, 0)}%)` : ''}`)
         .join(', ');
       const by = idleShare.align === 'hp' ? 'at the same boss health' : 'at the same time';
-      const sharedLine = idleShare.sharedSec >= 1 ? ` ${fmt(idleShare.sharedSec, 0)}s more were gaps most of them also had ${by} (mechanics, movement), so they don't count.` : '';
+      const sharedLine = idleShare.sharedSec >= 1 ? ` ${fmt(idleShare.sharedSec, 0)}s more don't count: most of them were idle that long ${by} too (mechanics, movement).` : '';
       if (excessPct >= 2) {
         findings.push({
           severity: excessPct >= 5 ? 'high' : 'medium',
           area: 'Rotation',
           title: 'Time not casting',
           detail:
-            `${fmt(idleShare.avoidableSec, 0)}s of your idle time was in gaps most of the ${G} didn't have, vs a median of ${fmt(groupAvoidable, 0)}s for them` +
+            `${fmt(idleShare.avoidableSec, 0)}s of your idle time was more than most of the ${G} had at that point, vs a median of ${fmt(groupAvoidable, 0)}s for them` +
             `${excessDps !== undefined ? `: about ${fmt(excessDps, 0)} DPS` : ''}.` +
             `${mine ? ` Longest: ${mine}.` : ''}${sharedLine}`,
-          fix: { title: 'Close the gaps between casts', text: `${fmt(idleShare.avoidableSec, 0)} s idle that most ${G} didn't have. Their own median is ${fmt(groupAvoidable, 0)} s.` },
+          fix: { title: 'Close the gaps between casts', text: `${fmt(idleShare.avoidableSec, 0)} s idle where most ${G} weren't. Their own median is ${fmt(groupAvoidable, 0)} s.` },
         });
       } else if (you.gaps.length) {
         findings.push({
@@ -194,7 +196,7 @@ export function buildFindings(
           title: 'Gaps between casts',
           detail:
             `Casting ${fmt(active.you, 0)}% of the fight (the ${G}: ${fmt(active.median, 0)}%). ` +
-            `Your gaps that most of them didn't have add up to ${fmt(idleShare.avoidableSec, 0)}s, about what they had (${fmt(groupAvoidable, 0)}s).${sharedLine}`,
+            `The idle time most of them didn't have adds up to ${fmt(idleShare.avoidableSec, 0)}s, about what they had (${fmt(groupAvoidable, 0)}s).${sharedLine}`,
         });
       }
     } else if (active.you < active.median - 3) {
@@ -222,7 +224,9 @@ export function buildFindings(
       fix: { title: 'Use more global cooldowns', text: `${fmt(active.you, 0)}% of the fight on the GCD, the ${G} used ${fmt(active.median, 0)}%.` },
     });
   }
-  for (const name of spec.expectedAbilities) {
+  // These are for the execute phase (the boss's last 20%), and you can't be blamed for one you weren't alive for.
+  const missedExecute = you.diedAtSec !== undefined && you.backAtSec === undefined && you.diedAtSec < you.durationSec * 0.85;
+  for (const name of missedExecute ? [] : spec.expectedAbilities) {
     const m = metrics.casts.find((c) => c.key === `cpm:${name}`);
     if (!m) continue;
     const users = m.top.filter((v) => (v ?? 0) > 0).length;
@@ -273,6 +277,9 @@ export function buildFindings(
 
   // Cooldowns. Early uses are collected into one finding.
   if (spec.className === 'Warlock') findings.push(...infernalFindings(you, top, G, infernos));
+  // You died for good before the point of the kill where most of them first used it.
+  const deadBefore = (uses: { at: number; durationSec: number }[]) =>
+    you.diedAtSec !== undefined && you.backAtSec === undefined && you.diedAtSec / you.durationSec < median(uses.map((u) => u.at / u.durationSec));
   const early: { name: string; use: FirstUse }[] = [];
   for (const name of spec.cooldowns.map((c) => castLabel(spec, c))) {
     const yours = you.cooldowns.find((c) => c.name === name);
@@ -296,7 +303,7 @@ export function buildFindings(
           detail: `You don't have it equipped. Its on-use is in their sims through their gear; the Gear tab and the gear what-if show what trinkets like it are worth to you.`,
         });
       }
-    } else if (!yours && most(topUses.length)) {
+    } else if (!yours && most(topUses.length) && !deadBefore(topUses)) {
       findings.push({
         severity: MAJOR_COOLDOWNS.includes(name) ? 'high' : 'medium',
         area: 'Cooldowns',
@@ -386,7 +393,7 @@ export function buildFindings(
       severity: 'info',
       area: 'Rotation',
       title: `${Gc} took damage for rage`,
-      detail: `${standers.map((p) => p.name).join(', ')} got up to ${Math.round(Math.max(...standers.map((p) => p.rageFromDamageTaken!.perMinute)))} rage/min from damage taken${sources.length ? `, mostly ${sources.join(', ')}` : ''}, vs your ${Math.round(rage.you)}. That rage goes into extra Heroic Strikes and bigger Executes; the sim can't model it, so it shows up as execution above 100%.`,
+      detail: `${standers.map((p) => p.name).join(', ')} got up to ${Math.round(Math.max(...standers.map((p) => p.rageFromDamageTaken!.perMinute)))} rage/min from damage taken${sources.length ? `, mostly ${sources.join(', ')}` : ''}, vs your ${Math.round(rage.you)}. That rage goes into extra Heroic Strikes and Cleaves. The sims get it at the times in the log, and the Sim tab shows what it's worth: Hits taken.`,
     });
   }
 

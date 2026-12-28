@@ -1,4 +1,4 @@
-import { NOISE_Z } from '../../../shared/dpsGap.ts';
+import { chanceDps, luckVerdict } from '../../../shared/dpsGap.ts';
 import type { SimPlayerResult } from '../../../shared/types.ts';
 import { fmt, fmtSigned } from '../format.ts';
 import { Hint } from './Hint.tsx';
@@ -11,17 +11,18 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
   const topLuck = top.length ? top.reduce((s, t) => s + t.luck.luckPct, 0) / top.length : 0;
   const z = l.critZ;
   // How far crit and miss rolls alone move DPS on 95% of kills like this one.
-  const chance = l.critSeDps !== undefined ? NOISE_Z * Math.hypot(l.critSeDps, l.avoidSeDps ?? 0) : undefined;
+  const chance = chanceDps(l);
   // Spells can be partially resisted, and full resists count as misses.
   const spells = l.resistPct !== undefined;
   const showResists = l.abilities.some((a) => a.resistPct !== undefined);
   // Misses and resists are small numbers: their axes end at the largest one, or 20%.
   const avoidMax = Math.max(20, ...l.abilities.flatMap((a) => [a.avoidPct, a.expectedAvoidPct]));
   const resistMax = Math.max(20, ...l.abilities.flatMap((a) => [a.resistPct ?? 0, a.expectedResistPct ?? 0]));
+  const luck = luckVerdict(l);
   const verdict =
-    Math.abs(l.luckPct) < 3
-      ? { cls: '', text: `Normal luck: RNG changed your DPS by ${fmtSigned(l.luckPct, 1)}%, well within normal variation. The difference to ${G.noun} is about setup and play.` }
-      : l.luckPct > 0
+    luck === 'normal'
+      ? { cls: '', text: `Normal luck: RNG changed your DPS by ${fmtSigned(l.luckPct, 1)}%${chance !== undefined ? `, within the ±${fmt(chance)} DPS that crit and miss rolls give by chance alone` : ', well within normal variation'}. The difference to ${G.noun} is about setup and play.` }
+      : luck === 'lucky'
         ? { cls: 'lucky', text: `Lucky parse: good crit/hit${spells ? '/resist' : ''} rolls and procs added about ${fmt(l.luckDps)} DPS (${fmtSigned(l.luckPct, 1)}%).` }
         : { cls: 'unlucky', text: `Unlucky parse: crit/hit${spells ? '/resist' : ''} rolls and procs cost you about ${fmt(-l.luckDps)} DPS (${fmtSigned(l.luckPct, 1)}%). Part of your gap is RNG, not play.` };
   const parts = [

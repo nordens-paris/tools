@@ -1,10 +1,22 @@
-// Splits each top player's real DPS difference to you into gear & buffs, kill time, play and luck.
+// Splits each top player's real DPS difference to you into gear & buffs, kill time, hits taken, time dead, play and luck.
 // The sim's numbers are scaled by how much of their simmed DPS the top players turn into luck-free
 // real DPS (their median), so an overall sim bias doesn't show up as play. The parts add up exactly.
 import type { AbilityPlay, SimPlayerResult } from './types.ts';
 
-export const GAP_PARTS = ['gear', 'kill', 'play', 'luck'] as const;
+export const GAP_PARTS = ['gear', 'kill', 'hits', 'dead', 'play', 'luck'] as const;
 export type GapPart = (typeof GAP_PARTS)[number];
+/** Parts that are only there for some: warriors who were hit, and kills someone died on. */
+const SOMETIMES: GapPart[] = ['hits', 'dead'];
+/** How far crit and miss rolls alone move this player's DPS on 95% of kills like theirs. Undefined when it isn't known. */
+export const chanceDps = (l: Pick<SimPlayerResult['luck'], 'critSeDps' | 'avoidSeDps'>) => (l.critSeDps ? NOISE_Z * Math.hypot(l.critSeDps, l.avoidSeDps ?? 0) : undefined);
+/** Luck within what chance alone gives is normal. Without that range, under 3% of the DPS. */
+export function luckVerdict(l: Pick<SimPlayerResult['luck'], 'critSeDps' | 'avoidSeDps' | 'luckDps' | 'luckPct'>): 'normal' | 'lucky' | 'unlucky' {
+  const chance = chanceDps(l);
+  if (chance !== undefined ? Math.abs(l.luckDps) <= chance : Math.abs(l.luckPct) < 3) return 'normal';
+  return l.luckDps > 0 ? 'lucky' : 'unlucky';
+}
+/** The parts to show: one of SOMETIMES only when it's a real number for someone in the group. */
+export const shownParts = (split: Record<GapPart, number>[]) => GAP_PARTS.filter((key) => !SOMETIMES.includes(key) || split.some((p) => Math.abs(p[key]) >= 0.5));
 
 function median(xs: number[]): number {
   const s = [...xs].sort((a, b) => a - b);
@@ -18,23 +30,42 @@ export const groupRows = (rows: SimPlayerResult[]) => rows.filter((e) => e.rank 
 /** Groups smaller than this are too few to scale the sim by: one or two players' own play would set it. */
 export const MIN_SCALE_ROWS = 3;
 
+/** Whether the group is large enough to scale the sims by. Without it, execution is against each player's own sim. */
+export const simIsScaled = (rows: SimPlayerResult[]) => groupRows(rows).filter((e) => e.simDps > 0).length >= MIN_SCALE_ROWS;
+
+/** The sim of a player's setup for the time they were alive: what their real DPS is held against. */
+export const aliveSimDps = (p: SimPlayerResult) => p.simDps - (p.deadSimDps ?? 0);
+
 /**
  * Median of (real − luck) / sim DPS over the top players; 1 when there's too little to go on (a small
  * reference group, or baseline mode's one "Your sim" row, which is 1 by construction).
  */
 export function simScale(rows: SimPlayerResult[]): number {
-  const ratios = groupRows(rows).filter((e) => e.simDps > 0).map((e) => (e.actualDps - e.luck.luckDps) / e.simDps);
-  return ratios.length >= MIN_SCALE_ROWS ? median(ratios) : 1;
+  if (!simIsScaled(rows)) return 1;
+  return median(groupRows(rows).filter((e) => e.simDps > 0).map((e) => (e.actualDps - e.luck.luckDps) / aliveSimDps(e)));
+}
+
+/** How far the sims can sit from what the group really did before the split between setup and play is doubtful. */
+const FIT = { from: 0.85, to: 1.15 };
+/** The sim's scale when it's outside FIT: the scaling takes out the group's typical miss, not that setups differ in it. */
+export function poorFit(rows: SimPlayerResult[]): number | undefined {
+  const k = simScale(rows);
+  return k < FIT.from || k > FIT.to ? k : undefined;
 }
 
 export function gapParts(e: SimPlayerResult, you: SimPlayerResult, k: number): Record<GapPart, number> {
   // What's left of real DPS after luck and the scaled sim: how well they played their setup.
-  const play = (p: SimPlayerResult) => p.actualDps - p.luck.luckDps - k * p.simDps;
+  const play = (p: SimPlayerResult) => p.actualDps - p.luck.luckDps - k * aliveSimDps(p);
   // Older saved results have no sim on your kill time; then kill time stays inside "gear & buffs".
-  const onYourTime = e.simDpsOnYourTime ?? e.simDps;
+  const unhit = (p: SimPlayerResult) => p.simDps - (p.hitsSimDps ?? 0);
+  const onYourTime = e.simDpsOnYourTime ?? unhit(e);
   return {
-    gear: k * (onYourTime - you.simDps),
-    kill: k * (e.simDps - onYourTime),
+    gear: k * (onYourTime - unhit(you)),
+    kill: k * (unhit(e) - onYourTime),
+    // Rage and Enrage from the hits they took, less the same for you.
+    hits: k * ((e.hitsSimDps ?? 0) - (you.hitsSimDps ?? 0)),
+    // What your setup would have done while you were dead, less the same for them.
+    dead: k * ((you.deadSimDps ?? 0) - (e.deadSimDps ?? 0)),
     play: play(e) - play(you),
     luck: e.luck.luckDps - you.luck.luckDps,
   };
@@ -61,16 +92,19 @@ export function gapNoise(rows: SimPlayerResult[], you: SimPlayerResult): GapNois
   const k = simScale(rows);
   const avgSe = (f: (e: SimPlayerResult) => number | undefined) => meanOf(others.map((e) => f(e) ?? 0));
   const group = you.noise?.group;
-  const sim: Record<'gear' | 'kill' | 'play', number> = group
-    ? { gear: group.gearSe, kill: group.killSe, play: group.playSe }
+  const sim: Record<'gear' | 'kill' | 'hits' | 'play', number> = group
+    ? { gear: group.gearSe, kill: group.killSe, hits: group.hitsSe ?? 0, play: group.playSe }
     : {
         gear: avgSe((e) => e.noise?.gearSe),
         kill: avgSe((e) => e.noise?.killSe),
+        hits: avgSe((e) => e.noise?.hitsSe) + (you.noise?.hitsSe ?? 0),
         play: avgSe((e) => e.noise?.simSe) + (you.noise?.simSe ?? 0),
       };
+  // Time dead is a share of a player's own sim, with that share of its noise.
+  const deadSe = (p: SimPlayerResult) => (p.simDps > 0 ? ((p.noise?.simSe ?? 0) * (p.deadSimDps ?? 0)) / p.simDps : 0);
   // The group's luck estimates and yours come from separate sims.
   const luckSe = Math.hypot(avgSe((e) => e.luck.estimateSeDps), you.luck.estimateSeDps ?? 0);
-  const se: Record<GapPart, number> = { gear: k * sim.gear, kill: k * sim.kill, play: Math.hypot(k * sim.play, luckSe), luck: luckSe };
+  const se: Record<GapPart, number> = { gear: k * sim.gear, kill: k * sim.kill, hits: k * sim.hits, dead: k * (avgSe(deadSe) + deadSe(you)), play: Math.hypot(k * sim.play, luckSe), luck: luckSe };
   return { parts: Object.fromEntries(GAP_PARTS.map((part) => [part, { se: se[part], half: NOISE_Z * se[part] }])) as GapNoise['parts'] };
 }
 
@@ -152,7 +186,7 @@ function spread(xs: (number | undefined)[]): { group?: number; range?: [number, 
 }
 
 /**
- * Splits Play (real − luck − k × sim) by ability: play_a = real_a − luck_a − k × sim_a, with the
+ * Splits Play (real − luck − k × the sim while alive) by ability: play_a = real_a − luck_a − k × sim_a, with the
  * luck that isn't on any one ability (knock-on, procs) shared out by damage. What's left of a
  * player's play after the shown abilities is "other". The gap per ability is the group's average
  * play_a minus yours, like the tiles, so the gaps and other add up to the Play tile exactly.
@@ -165,7 +199,7 @@ export function playByAbility(rows: SimPlayerResult[], you: SimPlayerResult, k: 
   if (!you.abilities?.length) return undefined;
   const mineAll = you.abilities;
   const others = groupRows(rows);
-  const playOf = (p: SimPlayerResult) => p.actualDps - p.luck.luckDps - k * p.simDps;
+  const playOf = (p: SimPlayerResult) => p.actualDps - p.luck.luckDps - k * aliveSimDps(p);
   // Each ability's luck: its direct luck plus its share of the rest of the player's luck.
   const luckOf = (p: SimPlayerResult, a: AbilityPlay) => {
     const all = p.abilities ?? [];
@@ -181,7 +215,11 @@ export function playByAbility(rows: SimPlayerResult[], you: SimPlayerResult, k: 
   const castsPct = (a?: AbilityPlay) => (a && a.simCasts > 0 ? a.casts / a.simCasts : undefined);
   const perCastPct = (p: SimPlayerResult, a?: AbilityPlay) =>
     a && a.casts > 0 && a.simCasts > 0 && a.simDps > 0 ? (a.realDps - luckOf(p, a)) / a.casts / (a.simDps / a.simCasts) : undefined;
-  const perMinute = (p: SimPlayerResult, casts: number) => (p.durationSec ? casts / (p.durationSec / 60) : undefined);
+  // Of the time alive, as the sim's casts are.
+  const perMinute = (p: SimPlayerResult, casts: number) => {
+    const alive = (p.durationSec ?? 0) - (p.deadSec ?? 0);
+    return alive > 0 ? casts / (alive / 60) : undefined;
+  };
 
   const names = new Set([...mineAll.map((a) => a.name), ...others.flatMap((e) => (e.abilities ?? []).map((a) => a.name))]);
   const shown: AbilityGapRow[] = [];

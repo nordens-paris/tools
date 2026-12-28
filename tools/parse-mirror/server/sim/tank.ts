@@ -10,24 +10,33 @@
 // EnemyWeaponDamage with a 0.5 damage spread and no creature melee mod; 0.00052 before WoWSims 1.0.52), with the boss's 320 attack power lowered by
 // Demoralizing Shout (rank 5 at level 60: 204, core/spelldata 11556) as much as it was up, and Thunder
 // Clap's slower attacks (−20% melee haste, swings 1.2× as long) taken out of the swing time.
-// WoWSims then applies its own debuffs: the warrior and bear rotations keep Demoralizing Shout/Roar
-// and Thunder Clap up themselves.
+// WoWSims then has the raid's debuffs on the boss as long as they were up in the log (debuffSplit.ts), in the opener's
+// ten seconds too. When one isn't up, the warrior and bear rotations put up their own. What a warrior tank mostly cast
+// themself isn't the raid's: the simmed tank casts it, and stacks Sunder Armor on top of the other warriors', which land
+// when they did in the log (wowsims-patches/logged-sunders.patch).
 //
 // The simmed tank is healed for what they took per second in the log (all damage, more than the boss's melee alone),
 // so their health stays up as it did in the raid: WoWSims Forever's Protection rotation uses Last Stand, Shield Wall
 // and potions at low health, which with no healing would go off on every pull and cut the simmed damage taken.
-import type { TankSimPlayer, TankSimResult, TankSimScenario } from '../../shared/types.ts';
+import { aliveShare } from '../../shared/death.ts';
+import type { AuraUptime, TankMetrics, TankSimPlayer, TankSimResult, TankSimScenario } from '../../shared/types.ts';
 import { collectPlayerFight, type PlayerFightRaw } from '../analysis/collect.ts';
 import type { StoredTank, TankSimInput } from '../analysis/tank/compare.ts';
+import { coveredLength } from '../analysis/auraSlots.ts';
+import { mostlyOwn } from '../analysis/debuffCasts.ts';
 import { median } from '../analysis/stats.ts';
 import { tankSimSpecs } from '../specs/tank-sim.ts';
+import type { SpecConfig } from '../specs/types.ts';
 import type { WclClient } from '../wcl/client.ts';
-import { buildRequest, encounterOf, environmentOf, setupFromRaw, unknownItems, type BossMelee, type SimPlayerSetup } from './request.ts';
-import type { SimEnvironment } from './environment.ts';
+import { detectedWithUptimes, forTank, simWithDebuffs } from './debuffSplit.ts';
+import { encounterOf, environmentOf, raidAurasOf, setupFromRaw, unknownItems, type BossMelee, type SimPlayerSetup } from './request.ts';
+import { buildEnvironment, type SimEnvironment } from './environment.ts';
 import { CLI_PARALLEL, limited, type SimRun } from './scenarios.ts';
 
 /** The opener window the sims are run for, as in the tank metrics. */
 const OPENER_SEC = 10;
+/** How long a Sunder Armor lasts. */
+const SUNDER_SEC = 30;
 /**
  * Iterations per tank sim, at most: averages of threat and damage taken settle much faster than a
  * DPS sim's luck analysis needs, and a tank sim (boss swinging, parries, blocks) is slower to run.
@@ -37,7 +46,6 @@ const BOSS_AP = 320;
 const AP_COEFFICIENT = 0.00102;
 const DEMO_SHOUT_AP = 204;
 const THUNDER_CLAP_SLOW = 1.2;
-const REGULAR = 'TristateEffectRegular';
 
 const uptime = (raw: PlayerFightRaw, names: string[]) => Math.max(0, ...raw.fight.bossDebuffs.filter((d) => names.includes(d.name)).map((d) => d.uptimePct / 100));
 const DEMO = ['Demoralizing Shout', 'Demoralizing Roar'];
@@ -55,21 +63,48 @@ function bossFrom(boss: NonNullable<TankSimInput['boss']>, yours: PlayerFightRaw
   };
 }
 
+/** The raid's buffs, and its debuffs on the boss with the times they were up. */
+export function tankEnvironment(raw: PlayerFightRaw, spec: SpecConfig): SimEnvironment {
+  const bossDebuffs = fromRaid(raw, spec, raw.fight.bossDebuffs);
+  return forTank(spec, withSunders(environmentOf({ ...raw, fight: { ...raw.fight, bossDebuffs } }, spec), raw, 0, raw.fight.durationSec));
+}
+
+/** The boss debuffs without those the simmed tank puts up, and without Sunder Armor, which withSunders adds. */
+function fromRaid(raw: PlayerFightRaw, spec: SpecConfig, debuffs: AuraUptime[]): AuraUptime[] {
+  if (!raw.debuffCasts) return debuffs;
+  const own = mostlyOwn(raw.debuffCasts);
+  const left = new Set((spec.tankDebuffs ?? []).filter((d) => d.stacks || own.has(d.name)).map((d) => d.name));
+  return debuffs.filter((d) => !left.has(d.name));
+}
+
+/** Adds the other warriors' Sunder Armor on the boss in these seconds of the kill; those before them have landed at 0. */
+function withSunders(env: SimEnvironment, raw: PlayerFightRaw, from: number, to: number): SimEnvironment {
+  const landed = (raw.debuffCasts ?? []).filter((c) => c.name === 'Sunder Armor' && !c.own && c.onBoss && c.atSec > from - SUNDER_SEC && c.atSec < to).map((c) => Math.max(0, c.atSec - from));
+  if (!landed.length) return env;
+  return { ...env, debuffs: { ...env.debuffs, sunderArmor: true, loggedSunders: landed }, detected: [...env.detected, `Sunder Armor (${landed.length} from other warriors)`] };
+}
+
+/** The same with the debuffs of the opener: those up in its ten seconds in the log, from the tank's first attack. */
+export function openerEnvironment(raw: PlayerFightRaw, spec: SpecConfig, startSec: number): SimEnvironment {
+  const inOpener = (raw.debuffTimes ?? []).flatMap((d) => {
+    if (!d.bands) return [d];
+    const bands = d.bands.map(([from, to]): [number, number] => [Math.max(0, from - startSec), Math.min(OPENER_SEC, to - startSec)]).filter(([from, to]) => to > from);
+    return bands.length ? [{ ...d, bands, uptimePct: (100 * coveredLength(bands)) / OPENER_SEC }] : [];
+  });
+  const { bossDebuffs } = raidAurasOf({ ...raw, fight: { ...raw.fight, bossDebuffs: fromRaid(raw, spec, inOpener) } }, spec);
+  const { debuffs, partialDebuffs } = buildEnvironment([], bossDebuffs, { durationSec: OPENER_SEC });
+  return forTank(spec, withSunders({ ...environmentOf(raw, spec), debuffs, partialDebuffs }, raw, startSec, startSec + OPENER_SEC));
+}
+
 /**
- * The raid's debuffs on the boss, plus Demoralizing Shout and Thunder Clap when someone else kept
- * them up (a paladin's rotation has neither; warriors and bears apply their own).
+ * The Sunder Armor the tank cast in their opener, which the simmed one casts at the same times (and no others), like the
+ * log's cooldowns. Putting them up is right when nobody else does, but costs threat: this way the opener compares what
+ * each did with the rest of their global cooldowns.
  */
-function tankEnvironment(raw: PlayerFightRaw, className: string): SimEnvironment {
-  const env = structuredClone(environmentOf(raw, tankSimSpecs[className]));
-  if (className !== 'Warrior' && className !== 'Druid' && uptime(raw, DEMO) >= 0.5) {
-    env.debuffs.demoralizingShout = true;
-    env.detected.push('Demoralizing Shout');
-  }
-  if (className !== 'Warrior' && uptime(raw, THUNDER_CLAP) >= 0.5) {
-    env.debuffs.thunderClap = true;
-    env.detected.push('Thunder Clap');
-  }
-  return env;
+export function openingSunders(spec: SpecConfig, { opener }: Pick<TankMetrics, 'opener'>): SimPlayerSetup['castAt'] {
+  const sunder = spec.tankDebuffs?.find((d) => d.stacks);
+  const start = opener.startSec ?? 0;
+  return sunder && { spellId: sunder.id, atSec: opener.actions.filter((a) => a.name === sunder.name && a.t >= start && a.t <= start + OPENER_SEC).map((a) => a.t - start) };
 }
 
 async function collect(client: WclClient, className: string, p: TankSimInput['players'][number]): Promise<PlayerFightRaw> {
@@ -110,8 +145,12 @@ export async function runTankSims(
   const boss = bossFrom(simInput.boss, yours);
 
   const runLimited = limited(run, parallel);
-  const sim = (player: SimPlayerSetup, raw: PlayerFightRaw, durationSec: number, healing: number) =>
-    runLimited(buildRequest({ spec, player, env: tankEnvironment(raw, className), durationSec, encounter: encounterOf(raw), iterations, tank: boss, tankHealing: healing }));
+  // Over the whole kill and over the opener, each with the raid's debuffs as they were up then.
+  const simBoth = (player: SimPlayerSetup, raw: PlayerFightRaw, { durationSec, metrics }: TankSimInput['players'][number]) => {
+    const sim = (env: SimEnvironment, sec: number, setup = player) =>
+      simWithDebuffs(runLimited, { spec, player: setup, env, durationSec: sec, encounter: encounterOf(raw), iterations, tank: boss, tankHealing: metrics.dtps });
+    return Promise.all([sim(tankEnvironment(raw, spec), durationSec), sim(openerEnvironment(raw, spec, metrics.opener.startSec ?? 0), OPENER_SEC, { ...player, castAt: openingSunders(spec, metrics) })]);
+  };
   const out = (r: Awaited<ReturnType<SimRun>>) => ({ tps: r.player.threat?.avg ?? 0, dtps: r.player.dtps?.avg ?? 0 });
 
   // Each tank's own setup over their kill and over the opener.
@@ -127,7 +166,7 @@ export async function runTankSims(
     return undefined;
   };
   const own = players.map(({ p, raw }) => {
-    const both = Promise.all([sim(setupFromRaw(raw, spec), raw, p.durationSec, p.metrics.dtps), sim(setupFromRaw(raw, spec), raw, OPENER_SEC, p.metrics.dtps)]);
+    const both = simBoth(setupFromRaw(raw, spec), raw, p);
     return p.you ? both : both.catch(leftOut(`${p.name}'s sims`));
   });
 
@@ -143,8 +182,7 @@ export async function runTankSims(
   const yourSetup = setupFromRaw(yours, spec);
   const swapSims = swaps.map((s) => {
     const setup = { ...yourSetup, gear: s.x.raw.combatant!.gear };
-    const healing = simInput.players[0].metrics.dtps;
-    return Promise.all([sim(setup, yours, simInput.players[0].durationSec, healing), sim(setup, yours, OPENER_SEC, healing)]).catch(leftOut(`the “${s.label}” swap`));
+    return simBoth(setup, yours, simInput.players[0]).catch(leftOut(`the “${s.label}” swap`));
   });
 
   const [ownResults, swapResults] = await Promise.all([Promise.all(own), Promise.all(swapSims)]);
@@ -154,15 +192,17 @@ export async function runTankSims(
   });
   const rows: TankSimPlayer[] = simmed.map(({ p, got }) => {
     const [full, opener] = got.map(out);
+    // The simmed tank never dies: threat over the time they were alive.
+    const threat = p.metrics.threat.onTanked / aliveShare({ deadSec: p.metrics.deadSec, durationSec: p.durationSec });
     const actualOpener = p.metrics.opener.threat / p.metrics.opener.windowSec;
     return {
       name: p.name,
       ...(p.you ? { you: true } : {}),
       role: p.metrics.role,
       swingShare: p.metrics.swingShare,
-      actualTps: p.metrics.threat.onTanked,
+      actualTps: threat,
       simTps: full.tps,
-      threatPct: full.tps ? (p.metrics.threat.onTanked / full.tps) * 100 : 0,
+      threatPct: full.tps ? (threat / full.tps) * 100 : 0,
       relativePct: 0,
       actualOpenerTps: actualOpener,
       simOpenerTps: opener.tps,
@@ -200,7 +240,7 @@ export async function runTankSims(
     players: rows,
     notes: [
       `The boss swings ${boss.dualWield ? 'two weapons, each' : ''} every ${boss.swingSpeed.toFixed(2)} s before slows and hits for ${Math.round(simInput.boss.hitBeforeArmor)} on average before armor, as it did on ${simInput.boss.from} in your raid. Only its melee is simmed, not its other abilities.`.replace('  ', ' '),
-      `Raid buffs detected for you: ${tankEnvironment(yours, className).detected.join(', ') || 'none'}.`,
+      `Raid buffs detected for you: ${detectedWithUptimes(tankEnvironment(yours, spec)).join(', ') || 'none'}. Debuffs up for part of the kill are simmed for that part, and the opener has those up in its ten seconds.`,
       `Your talents: ${yours.fight.talentSource === 'log' ? 'from the log' : 'the WoWSims preset (no talent tree in the log)'} (${yours.fight.talents}).`,
       ...spec.sim.notes,
       'Threat counts damage, abilities, rage, mana and your own heals on the boss (WoWSims’ values, as on the Threat tab). The sim tanks the boss the whole kill; off-tanks are compared with peers in the same role, where that cancels out.',

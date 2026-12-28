@@ -10,7 +10,7 @@ import { WclClient } from '../server/wcl/client.ts';
 import { SHIPPED_DIR } from '../server/wcl/shippedLogs.ts';
 import type { WclActor, WclEvent, WclFight } from '../server/wcl/types.ts';
 import { bossName, fmtTime } from '../web/src/format.ts';
-import { DISCORD_MAX, buildRecap, rangeNote, recapText, together } from '../web/src/recap.ts';
+import { DISCORD_MAX, buildRecap, lowDebuffs, rangeNote, recapText, together } from '../web/src/recap.ts';
 
 type Player = GuildSummary['players'][number];
 type Consumes = NonNullable<Player['fights'][number]['consumes']>;
@@ -200,6 +200,9 @@ test('a debuff is only a gap when the raid could have had it up', () => {
   // One paladin has one judgement; with a second on boss two, the other judgement was theirs to give.
   assert.deepEqual(lines(raid({ bosses, players: [paladin(1, { 1: READY, 2: READY })], debuffs: judgements }), DEBUFFS), ['None, the raid kept its debuffs up.']);
   assert.deepEqual(lines(raid({ bosses, players: [paladin(1, { 1: READY, 2: READY }), paladin(2, { 2: READY })], debuffs: judgements }), DEBUFFS), ['Judgement of the Crusader: not used on Two']);
+  // The overview's count follows the same rule.
+  assert.equal(lowDebuffs(raid({ bosses, players: [paladin(1, { 1: READY, 2: READY })], debuffs: judgements })), 0);
+  assert.equal(lowDebuffs(raid({ bosses, players: [paladin(1, { 1: READY, 2: READY }), paladin(2, { 2: READY })], debuffs: judgements })), 1);
   // Nobody there to bring it.
   const mark = [debuff('Sunder', 'Paladin', { 1: 98 }), debuff("Hunter's Mark", 'Hunter', { 1: 0 })];
   assert.deepEqual(lines(raid({ players: [paladin(1, { 1: READY })], debuffs: mark }), DEBUFFS), ['None, the raid kept its debuffs up.']);

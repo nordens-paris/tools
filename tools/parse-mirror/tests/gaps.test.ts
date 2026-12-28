@@ -22,8 +22,10 @@ test('gaps at the same boss health are shared, even at different seconds', () =>
   assert.equal(r.compared, 3);
   assert.equal(r.gaps[0].sharedBy, 3);
   assert.equal(r.gaps[1].sharedBy, 0);
-  assert.equal(r.sharedSec, 4);
-  assert.equal(r.avoidableSec, 3);
+  // Two of the three stood still for 2 s or more there: 2 of your 4 s are shared.
+  assert.equal(r.gaps[0].sharedSec, 2);
+  assert.equal(r.sharedSec, 2);
+  assert.equal(r.avoidableSec, 5);
   assert.equal(r.gaps[0].bossHpStart, 50);
   assert.equal(r.gaps[0].bossHpEnd, 48);
   // By the clock, none of them line up.
@@ -36,6 +38,19 @@ test('shared needs at least half of the group', () => {
   const without = player(100, []);
   assert.equal(shareGaps(you, [withGap, without, without, without], 'hp').avoidableSec, 2);
   assert.equal(shareGaps(you, [withGap, withGap, without, without], 'hp').sharedSec, 2);
+});
+
+test('a short gap of theirs excuses only that long of yours', () => {
+  const group = [player(100, [[50, 1]]), player(100, [[50, 1.5]]), player(100, [[50, 1]])];
+  const long = shareGaps(player(100, [[48, 10]]), group, 'time');
+  assert.deepEqual([long.sharedSec, long.avoidableSec], [1, 9]);
+  // A longer gap of theirs doesn't excuse more than yours lasted.
+  assert.equal(shareGaps(player(100, [[50, 1]]), [player(100, [[48, 10]])], 'time').sharedSec, 1);
+  // One gap of theirs can excuse two of yours near it: a slower kill has more pauses in the same boss health.
+  const two = shareGaps(player(100, [[48, 2], [51, 2]]), [player(100, [[49, 3]])], 'time');
+  assert.deepEqual(two.gaps.map((g) => g.sharedSec), [2, 2]);
+  // Two of theirs within one of yours add up.
+  assert.equal(shareGaps(player(100, [[48, 6]]), [player(100, [[48, 2], [51, 2]])], 'time').sharedSec, 4);
 });
 
 test('the alignment that lines up more of the group is chosen', () => {
@@ -63,7 +78,7 @@ test('without boss health in your hits, gaps line up by the clock', () => {
   const you = player(100, [[60, 3]], []);
   const r = shareGaps(you, [player(100, [[61, 2]]), player(100, [[59, 2]])], 'hp');
   assert.equal(r.align, 'time');
-  assert.equal(r.sharedSec, 3);
+  assert.equal(r.sharedSec, 2);
 });
 
 test('boss health is a ratio with maxHitPoints, a percent without it, or scaled by the most seen', () => {
@@ -87,9 +102,10 @@ test('markSharedGaps sets idleShare and the cost at the DPS while casting', () =
   const top = [collected(player(100, [[50, 4]]), 1000), collected(player(120, [[60, 4]]), 1000), collected(player(80, [[40, 4]]), 1000)];
   markSharedGaps(you, top, true);
   assert.equal(you.fight.idleShare?.align, 'hp');
-  assert.equal(you.fight.idleShare?.avoidableSec, 5);
-  // 5 s at 900 DPS over 90 busy seconds: 900 × 100 / 90 while casting, × 5 / 100 of the kill.
-  assert.equal(you.fight.idleShare?.avoidableDps, 50);
+  // 5 s alone, and 1 s more than the group's 4 s at the mechanic.
+  assert.equal(you.fight.idleShare?.avoidableSec, 6);
+  // 6 s at 900 DPS over 90 busy seconds: 900 × 100 / 90 while casting, × 6 / 100 of the kill.
+  assert.equal(you.fight.idleShare?.avoidableDps, 60);
   assert.equal(you.fight.gaps.find((g) => g.start === 50)?.sharedBy, 3);
   // Each top player against the rest: their one gap is shared by both others.
   assert.equal(top[0].fight.idleShare?.avoidableSec, 0);

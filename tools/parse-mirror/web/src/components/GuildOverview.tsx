@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import type { GuildFight, GuildSummary } from '../../../shared/types.ts';
 import { downloadCsv } from '../csv.ts';
 import { bossName, fmt, fmtDate, itemIcon, medianOf as median, wclReportUrl, wclUrl } from '../format.ts';
-import { missingBasics, missingConsumes as missing } from '../recap.ts';
+import { lowDebuffs, missingBasics, missingConsumes as missing } from '../recap.ts';
 import { Hint } from './Hint.tsx';
 import { DebuffsPanel, GearPanel, PlayerName, RaidBuffsPanel } from './RaidChecks.tsx';
 import { pctClass } from './RaidOverview.tsx';
@@ -67,7 +67,7 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
   for (const f of cells) for (const m of missing(f)) missCounts.set(m, (missCounts.get(m) ?? 0) + 1);
   const mostMissed = [...missCounts].sort((a, b) => b[1] - a[1])[0];
   const gearToFix = guild.players.filter((p) => p.gearIssues.length).length;
-  const lowDebuffs = guild.debuffs.reduce((n, d) => n + guild.bosses.filter((b) => (d.uptime[b.fight] ?? 0) < d.target - 25).length, 0);
+  const debuffGaps = lowDebuffs(guild);
   const dpsKills = dps.flatMap((p) => Object.values(p.fights));
   const potionShare = dpsKills.length ? (dpsKills.filter((f) => f.potions.length).length / dpsKills.length) * 100 : undefined;
 
@@ -159,10 +159,10 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
         <div className="kpi">
           <span className="eyebrow">Debuff gaps</span>
           <span className="kpi-value">
-            {lowDebuffs}
+            {debuffGaps}
             <span className="unit">low</span>
           </span>
-          <span className="kpi-sub">Raid debuffs well under target, counted per kill</span>
+          <span className="kpi-sub">Raid debuffs well under what the raid could keep up, counted per kill</span>
         </div>
       </section>
 

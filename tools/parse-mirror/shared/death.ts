@@ -1,5 +1,6 @@
 // The analysed player's own death on a kill, shown at the top of every analysis: the time they were dead counts as
-// fight time in DPS, healing and the comparisons, so it explains a low number.
+// fight time in DPS and healing, so it explains a low number. A DPS player's Execution, idle time, casts
+// and uptimes leave it out, and the DPS gap has it as a part of its own.
 
 /** Seconds into the kill: the player's first death, and their first cast after it if a resurrection brought them back. */
 export interface OwnDeath {
@@ -40,5 +41,28 @@ export function ownDeathOf(
   return { atSec: sec(died), ...(back !== undefined ? { backAtSec: sec(back) } : {}) };
 }
 
+/** When a player was dead, from each death until their first cast after it (`to` is Infinity when they never acted again). */
+export function deadSpans(deaths: number[], casts: number[], { spiritOfRedemption = false }: { spiritOfRedemption?: boolean } = {}): { from: number; to: number }[] {
+  const spans: { from: number; to: number }[] = [];
+  const at = [...deaths].sort((a, b) => a - b);
+  const acted = [...casts].sort((a, b) => a - b);
+  for (const [i, t] of at.entries()) {
+    // Still dead from the one before.
+    if (spans.length && t < spans.at(-1)!.to) continue;
+    // A priest's spirit heals on: their death is the one that ends it.
+    if (spiritOfRedemption && at[i + 1] - t <= SPIRIT_OF_REDEMPTION_MS) continue;
+    const from = t + (spiritOfRedemption && !(t - at[i - 1] <= SPIRIT_OF_REDEMPTION_MS) ? SPIRIT_OF_REDEMPTION_MS - 1000 : 0);
+    spans.push({ from: t, to: acted.find((c) => c > from + 1000) ?? Infinity });
+  }
+  return spans;
+}
+
 /** Seconds the player was dead on a kill of `durationSec`. */
 export const deadSec = (d: OwnDeath, durationSec: number) => Math.max(0, (d.backAtSec ?? durationSec) - d.atSec);
+
+/** The share of the kill a player was alive for. At least a quarter: a few seconds say little about the rest. */
+export const aliveShare = (m: { deadSec?: number; durationSec: number }) => (m.durationSec ? Math.max(0.25, 1 - (m.deadSec ?? 0) / m.durationSec) : 1);
+
+/** Seconds a DPS player (PlayerFight) was alive on the kill. */
+export const aliveSec = (p: { durationSec: number; diedAtSec?: number; backAtSec?: number }) =>
+  p.durationSec - (p.diedAtSec === undefined ? 0 : deadSec({ atSec: p.diedAtSec, backAtSec: p.backAtSec }, p.durationSec));

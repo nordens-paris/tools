@@ -30,7 +30,7 @@ export function raidRow(h: HealerMetrics, kill?: number, minor = false): HealerR
     healPerMana: h.mana?.healPerMana,
     overhealPct: h.overhealPct,
     ownOverheal: ownOverheal(h),
-    manaEnd: h.mana?.end,
+    manaEnd: h.deadAtEnd ? undefined : h.mana?.end,
     potions: own.filter((c) => POTIONS.includes(c.name)).length,
     cooldowns: own.filter((c) => !POTIONS.includes(c.name)).length,
     idleSec: h.idleWhileNeeded.sec,

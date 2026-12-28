@@ -46,9 +46,13 @@ test('importsOf reads value imports and skips type-only ones', () => {
   assert.deepEqual(importsOf(src).sort(), ['./a.ts', './c.ts', './e.ts', './g.ts', './side.css']);
 });
 
-test('the browser bundle imports no Node built-ins', () => {
+test('the browser bundle uses no Node built-ins', () => {
   const { seen, builtins } = walk(ENTRIES);
   // The walk must reach the lazily loaded healer and tank code, or it proves nothing.
   assert.ok([...seen].some((f) => f.endsWith(path.join('web', 'src', 'roleBrowser.ts'))), 'roleBrowser.ts not reached');
   assert.deepEqual(builtins, []);
+  // Nor its global: a module that reads process.env as it loads breaks the page the same way.
+  const code = (f: string) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1');
+  const usesProcess = [...seen].filter((f) => /\.(ts|tsx|js|mjs)$/.test(f) && /\bprocess\./.test(code(f)));
+  assert.deepEqual(usesProcess.map((f) => path.relative('.', f)), []);
 });

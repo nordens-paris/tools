@@ -15,8 +15,8 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 
 import { game } from '../game.ts';
-import { Limiter, allPages, fetchJson, reportOfEndpoint, sleep, slimEvent } from './fetchCore.ts';
-import { dropDungeonRuns, normalizeCombatantInfo } from './forever.ts';
+import { Limiter, allPages, debuffsOnFilter, fetchJson, reportOfEndpoint, sleep, slimEvent } from './fetchCore.ts';
+import { pullInfos, raidBossesOnly } from './forever.ts';
 import { shippedAnswer } from './shippedLogs.ts';
 import type {
   WclCombatantInfo,
@@ -324,7 +324,7 @@ export class WclClient {
     // that was now; a copy saved well after it is final.
     const list = this.get<WclFightsResponse>(`report/fights/${report}`, {}, (cached, savedAt) =>
       cached.end && savedAt - cached.end < LIVE_REPORT_MS ? LIVE_FIGHTS_TTL_MS : undefined,
-    ).then(dropDungeonRuns);
+    ).then(raidBossesOnly);
     list.catch(() => fightLists.delete(key));
     fightLists.delete(key);
     fightLists.set(key, { at: Date.now(), list });
@@ -353,6 +353,11 @@ export class WclClient {
     const params: Record<string, string | number> = { start, end, hostility: 1 };
     if (sourceName) params.filter = `source.name="${sourceName.replace(/"/g, '\\"')}"`;
     return this.table<WclTableAuras>('debuffs', report, params);
+  }
+
+  /** Debuffs on some enemies only, by their NPC IDs: on a boss without its adds; with sourceName, only that player's. */
+  debuffsOn(report: string, start: number, end: number, npcs: number[], sourceName?: string) {
+    return this.table<WclTableAuras>('debuffs', report, { start, end, hostility: 1, filter: debuffsOnFilter(npcs, sourceName) });
   }
 
   /**
@@ -387,8 +392,7 @@ export class WclClient {
 
   /** Everyone's gear, stats and auras at the pull: one call for the whole raid. */
   async combatantInfos(report: string, start: number, end: number): Promise<(WclCombatantInfo & { sourceID: number })[]> {
-    const events = await this.events('summary', report, start, Math.min(end, start + 1000), { filter: 'type="combatantinfo"' });
-    return (events.filter((e) => e.type === 'combatantinfo') as (WclCombatantInfo & { sourceID: number })[]).map(normalizeCombatantInfo);
+    return pullInfos((from, to) => this.events('summary', report, from, to, { filter: 'type="combatantinfo"' }), start, end);
   }
 
   /** A guild's reports (newest first), with their start and end (epoch ms). Cached for an hour. */

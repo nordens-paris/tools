@@ -338,6 +338,7 @@ table.t tr.flag td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
 .timeline { position: relative; height: 28px; background: color-mix(in srgb, var(--ok) 22%, var(--track)); border-radius: 6px; overflow: hidden; }
 .timeline .gap { position: absolute; top: 0; bottom: 0; background: var(--bad); opacity: 0.85; min-width: 2px; }
 .timeline .gap.shared { background: var(--faint); opacity: 0.9; }
+.timeline .dead { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--track) 0 4px, var(--line-strong) 4px 6px); }
 .timeline.slim { height: 12px; border-radius: 3px; }
 .tl-rows { display: flex; flex-direction: column; gap: 0; }
 .tl-row { padding-block: 2px; font-size: 12px; }
@@ -485,9 +486,10 @@ table.t tr.divider td { background: var(--accent-soft); color: var(--fg); font-w
 .gap-row:not(.gap-head):hover { background: var(--sunk); }
 .gap-seg { position: absolute; top: 2px; height: 14px; }
 .gap-total { position: absolute; top: -1px; height: 20px; width: 2px; margin-left: -1px; background: var(--fg); border-radius: 1px; }
-.gap-gear { background: #4c9fe8; } .gap-kill { background: #e0a84f; } .gap-play { background: #3fb67a; }
+.gap-gear { background: #4c9fe8; } .gap-kill { background: #e0a84f; } .gap-play { background: #3fb67a; } .gap-dead { background: #d9606e; } .gap-hits { background: #a07be0; }
 .gap-luck { background: repeating-linear-gradient(135deg, #8a96a6 0 3px, color-mix(in srgb, #8a96a6 45%, transparent) 3px 6px); }
-.gap-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 4px 0 8px; }
+/* Four parts, one more for warriors who were hit and one more when someone died. */
+.gap-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; margin: 4px 0 8px; }
 .gap-tile { white-space: normal; min-width: 0; text-align: left; cursor: pointer; font: inherit; color: inherit; height: auto; box-shadow: none; align-items: flex-start; justify-content: flex-start; }
 .gap-tile .eyebrow { display: inline-flex; align-items: center; gap: 6px; }
 .gap-tile:hover { border-color: var(--line-strong); }
@@ -496,7 +498,7 @@ table.t tr.divider td { background: var(--accent-soft); color: var(--fg); font-w
 .gap-tile.in-noise .v, .scenario.in-noise .strong, .scenario.in-noise .bar { opacity: 0.45; }
 .noise-pm { font-size: 13px; font-weight: 500; color: var(--muted); }
 .gap-chart[class*='focus-'] .gap-seg { opacity: 0.18; }
-.focus-gear .gap-seg.gap-gear, .focus-kill .gap-seg.gap-kill, .focus-play .gap-seg.gap-play, .focus-luck .gap-seg.gap-luck { opacity: 1; }
+.focus-gear .gap-seg.gap-gear, .focus-kill .gap-seg.gap-kill, .focus-hits .gap-seg.gap-hits, .focus-dead .gap-seg.gap-dead, .focus-play .gap-seg.gap-play, .focus-luck .gap-seg.gap-luck { opacity: 1; }
 
 .mini-scenarios { display: flex; flex-direction: column; gap: 10px; }
 .mini-scenario { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 46px; gap: 10px; align-items: center; font-size: 13px; }
@@ -505,15 +507,22 @@ table.t tr.divider td { background: var(--accent-soft); color: var(--fg); font-w
 .mini-bar { position: absolute; top: 2px; height: 10px; min-width: 2px; border-radius: 2px; background: var(--ok); }
 .mini-bar.neg { background: var(--bad); }
 
-/* The gap in one bar, on the overview. */
-.gap-strip-bar { position: relative; height: 34px; border-radius: 6px; overflow: hidden; background: var(--track); }
-.gap-strip-you { position: absolute; inset: 0 auto 0 0; display: flex; align-items: center; padding-left: 12px; background: var(--line-strong); white-space: nowrap; }
-.gap-strip-seg { position: absolute; top: 0; bottom: 0; }
-/* Reasons they did less run back along the lower half, to where they ended up. */
-.gap-strip-seg.down { top: 50%; box-shadow: inset 0 2px 0 var(--surface); }
-.gap-strip-end { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--fg); }
-.gap-strip-parts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.gap-strip-v { font: 600 20px/1.4 var(--mono); }
+/* The gap part by part, on the overview: left of the middle line you did more, right of it they did. */
+.gap-strip-rows { display: flex; flex-direction: column; gap: 4px; }
+.gap-strip-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) 56px 250px; gap: 14px; align-items: center; min-height: 24px; }
+.gap-strip-plot { position: relative; height: 16px; border-radius: 3px; background: var(--track); }
+.gap-strip-seg { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px; }
+.gap-strip-zero { position: absolute; z-index: 1; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--fg-2); }
+.gap-strip-v { font: 600 15px/1.4 var(--mono); text-align: right; }
+.gap-strip-why { font-size: 13px; color: var(--muted); }
+.gap-strip-row.in-noise .gap-strip-v { color: var(--muted); }
+.gap-strip-row.in-noise .gap-strip-seg { opacity: 0.45; }
+.gap-strip-head { min-height: 18px; font-size: 12px; color: var(--muted); }
+.gap-strip-head .gap-strip-plot { background: none; }
+.gap-strip-head .gap-strip-plot > span { position: absolute; padding: 0 8px; white-space: nowrap; }
+.gap-strip-total { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); font-weight: 600; }
+.gap-strip-total .gap-strip-seg { background: var(--fg-2); }
+.gap-strip-total .gap-strip-why { font-weight: 400; }
 
 /* Healer score: the two scores beside their parts. */
 .hs { display: grid; grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr); gap: 20px 32px; align-items: center; }
@@ -758,7 +767,7 @@ i.sw.sw-crit, i.sw.sw-crush, i.sw.sw-hit, i.sw.sw-block, i.sw.sw-parry, i.sw.sw-
   .exec-row { grid-template-columns: 96px 1fr 44px; gap: 8px; }
   .exec-row > :nth-child(3) { display: none; }
   .gap-row { grid-template-columns: 96px 1fr 52px; gap: 8px; }
-  .gap-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gap-tiles { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gap-row > :nth-child(3) { display: none; }
   /* The name on its own line, so the track gets the whole width. */
   .cd-row, .cd-rows.no-lust .cd-row { grid-template-columns: 1fr; gap: 4px; padding: 6px 0; }
@@ -789,7 +798,8 @@ i.sw.sw-crit, i.sw.sw-crush, i.sw.sw-hit, i.sw.sw-block, i.sw.sw-parry, i.sw.sw-
   .kpis > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
   /* Room for two labels: what you're compared at, and the end. */
   .exec-axis span:not(.strong):not(:last-child) { display: none; }
-  .gap-strip-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gap-strip-row { grid-template-columns: 104px minmax(0, 1fr) 48px; gap: 0 10px; }
+  .gap-strip-why { grid-column: 1 / -1; padding-bottom: 6px; }
   .hs-part { grid-template-columns: minmax(0, 1fr) 34px; gap: 4px 12px; }
   .hs-part .hs-track { grid-row: 2; grid-column: 1 / -1; }
   .cd-dur { display: none; }

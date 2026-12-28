@@ -245,7 +245,7 @@ const warlockBase = {
     'Immolate',
     'Incinerate',
   ],
-  channels: { 'Drain Life': 5, 'Drain Mana': 5, 'Drain Soul': 15, Hellfire: 15, 'Rain of Fire': 8 },
+  channels: { 'Drain Life': 5, 'Drain Mana': 5, 'Drain Soul': 15, Hellfire: 15, 'Rain of Fire': 8, Wrack: 6 },
   gcdSec: 1.5,
   castLabels: { 'Restore Mana': 'Mana Potion' },
   expectedAbilities: [],

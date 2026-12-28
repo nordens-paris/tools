@@ -37,6 +37,7 @@ export interface HealerPeerQuery {
   spec: HealerSpec;
   tankShareIcon: number;
   healers: number;
+  /** Damage taken per healer as the raid rankings count it: without absorbed damage. */
   dtpsPerHealer: number;
   /** Our own raid, never a peer. */
   report: string;

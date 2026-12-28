@@ -187,18 +187,26 @@ function fairTargets(guild: GuildSummary, rows: RaidUptimeRow[], boss: Boss, deb
   return out;
 }
 
+/** Each buff or debuff's uptime per kill, and whether it was low: well under what the raid there could keep up. */
+function uptimeCells(guild: GuildSummary, rows: RaidUptimeRow[], debuffs: boolean): { row: RaidUptimeRow; cells: RecapGap['cells'] }[] {
+  const targets = guild.bosses.map((boss) => fairTargets(guild, rows, boss, debuffs));
+  return rows.map((row) => ({
+    row,
+    cells: guild.bosses.map((boss, i) => {
+      const up = row.uptime[boss.fight] ?? 0;
+      const target = targets[i].get(row);
+      return { boss, up, target, low: target !== undefined && up < target - LOW_BY };
+    }),
+  }));
+}
+
+/** How many raid debuffs were low, counted per kill: the overview's "Debuff gaps", by the recap's own rule. */
+export const lowDebuffs = (guild: GuildSummary) => uptimeCells(guild, guild.debuffs, true).reduce((n, { cells }) => n + cells.filter((c) => c.low).length, 0);
+
 /** The buffs or debuffs with the most uptime lost, over the kills where they were low. */
 function gapsOf(guild: GuildSummary, rows: RaidUptimeRow[], max: number, debuffs: boolean): RecapGap[] {
-  const targets = guild.bosses.map((boss) => fairTargets(guild, rows, boss, debuffs));
-  return rows
-    .map((row) => {
-      const cells = guild.bosses.map((boss, i) => {
-        const up = row.uptime[boss.fight] ?? 0;
-        const target = targets[i].get(row);
-        return { boss, up, target, low: target !== undefined && up < target - LOW_BY };
-      });
-      return { row, cells, lost: cells.reduce((s, c) => s + (c.low ? c.target! - c.up : 0), 0) };
-    })
+  return uptimeCells(guild, rows, debuffs)
+    .map(({ row, cells }) => ({ row, cells, lost: cells.reduce((s, c) => s + (c.low ? c.target! - c.up : 0), 0) }))
     .filter((g) => g.lost > 0)
     .sort((a, b) => b.lost - a.lost)
     .slice(0, max)

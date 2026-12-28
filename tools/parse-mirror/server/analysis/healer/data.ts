@@ -7,7 +7,7 @@ import { BadRequest } from '../../errors.ts';
 import { isPlayer, type WclActor, type WclCombatantInfo, type WclEvent, type WclFight, type WclFightsResponse } from '../../wcl/types.ts';
 import { ANETHERON } from '../../../shared/healerScore.ts';
 import { spellName } from '../../data/spellNames.ts';
-import { normalizeCombatantInfo } from '../../wcl/forever.ts';
+import { isPullInfo, normalizeCombatantInfo } from '../../wcl/forever.ts';
 
 
 /** A table row split by actor (healing done, damage taken). Icons carry the spec. */
@@ -24,6 +24,8 @@ export interface HealerFightData {
   report: string;
   fight: WclFight;
   players: WclActor[];
+  /** Pets and totems, with the player whose they are: their healing is that player's, as on Warcraft Logs. */
+  pets?: { id: number; owner: number }[];
   healing: WclEvent[];
   damage: WclEvent[];
   casts: WclEvent[];
@@ -102,6 +104,9 @@ export function gameNamedAuras<T extends { auras: { guid: number; name: string }
   return { ...table, auras: table.auras.map((a) => ({ ...a, name: spellName(a.guid, a.name) })) };
 }
 
+/** The report's pets and totems, with their owners. */
+export const petsOf = (fl: WclFightsResponse): NonNullable<HealerFightData['pets']> => (fl.friendlyPets ?? []).map((p) => ({ id: p.id, owner: p.petOwner }));
+
 /** Raid-wide healer data for one fight. */
 export async function fetchHealerFight(client: WclReader, report: string, fightId: number, fights?: WclFightsResponse): Promise<HealerFightData> {
   const fl = fights ?? (await client.fights(report));
@@ -132,13 +137,14 @@ export async function fetchHealerFight(client: WclReader, report: string, fightI
     report,
     fight,
     players,
+    pets: petsOf(fl),
     healing,
     damage,
     casts: log.filter((x) => CAST_TYPES.includes(x.type) && ids.has(x.sourceID!) && x.ability?.guid !== 1),
     buffs: log.filter((x) => BUFF_TYPES.includes(x.type) && x.targetIsFriendly !== false),
     deaths,
     resources: log.filter((x) => x.type === 'resourcechange'),
-    combatants: (log.filter((x) => x.type === 'combatantinfo' && x.timestamp <= s + 1000) as unknown as HealerFightData['combatants']).map(normalizeCombatantInfo),
+    combatants: (log.filter((x) => isPullInfo(x, s)) as unknown as HealerFightData['combatants']).map(normalizeCombatantInfo),
     healingDone: healingDone.entries,
     meleeTaken: meleeTaken.entries,
     debuffs: Object.fromEntries(debuffs),
