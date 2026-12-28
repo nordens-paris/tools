@@ -115,6 +115,10 @@ export function slimEvent<E extends { type?: unknown }>(e: E, fields: readonly s
   return Object.fromEntries(fields.filter((f) => f in e).map((f) => [f, (e as Record<string, unknown>)[f]])) as E;
 }
 
+/** The debuff table's filter for some enemies only, by their NPC IDs, and with `sourceName` for one player's debuffs. */
+export const debuffsOnFilter = (npcs: number[], sourceName?: string) =>
+  `target.id in (${[...new Set(npcs)].sort((a, b) => a - b).join(', ')})${sourceName ? ` and source.name="${sourceName.replace(/"/g, '\\"')}"` : ''}`;
+
 /** Pages followed at most for one events request. */
 export const MAX_EVENT_PAGES = 50;
 

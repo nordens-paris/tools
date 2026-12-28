@@ -65,6 +65,19 @@ test('active time: GCDs, cast times and channels merge; long stretches without o
   ]);
 });
 
+test('active time: time dead is neither busy nor idle', () => {
+  const hit = (t: number) => cast(t, 'Bloodthirst', 23894);
+  // Dead from 5 s to the end of 20: 3 s of GCDs in 5 s alive.
+  const died = activeTime([hit(0), hit(3_500)], [], spec, 1, 0, 20, { atSec: 5 });
+  assert.equal(Math.round(died.activePct), 60);
+  assert.equal(died.idleSec, 2);
+  assert.deepEqual(died.gaps, []);
+  // Back at 10 s: the gap after it counts, and a GCD cut off by the death only up to it.
+  const back = activeTime([hit(0), hit(4_000), hit(10_000)], [], spec, 1, 0, 20, { atSec: 5, backAtSec: 10 });
+  assert.equal(back.idleSec, 15 - 1.5 - 1 - 1.5);
+  assert.deepEqual(back.gaps, [{ start: 11.5, duration: 8.5 }]);
+});
+
 test('active time: Execute missing from the casts counts by its hits', () => {
   const hits = [{ timestamp: 5_000, type: 'damage', sourceID: 1, ability: { guid: 20662, name: 'Execute' } }] as WclEvent[];
   assert.equal(activeTime([], hits, spec, 1, 0, 10).idleSec, 8.5);

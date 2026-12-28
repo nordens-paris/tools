@@ -1,11 +1,13 @@
 // A warlock's Infernal (Inferno): the sim can't summon one, so what it's worth is measured from the group's kills.
 import type { CooldownUse, Finding, PlayerFight } from '../../shared/types.ts';
 import type { WclReader } from '../wcl/reader.ts';
-import type { WclFightsResponse } from '../wcl/types.ts';
+import type { WclActor, WclFightsResponse } from '../wcl/types.ts';
 import { median } from './stats.ts';
 
 export const INFERNO = 'Inferno';
 const INFERNO_ID = 1122;
+/** The Infernal's NPC ID, the same in every log language. */
+const INFERNAL_NPC = 89;
 const COOLDOWN_SEC = 3600;
 /** The Infernal obeys for 5 minutes. */
 const LASTS_SEC = 300;
@@ -32,15 +34,26 @@ export interface InfernoUse {
   beforePullSec: number;
 }
 
-/** When the player cast Inferno anywhere in the log. One request. */
-export async function infernoUses(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, fightId: number, name: string): Promise<InfernoUse[]> {
-  const pull = fights.fights.find((f) => f.id === fightId)!.start_time;
+/**
+ * When the player summoned an Infernal anywhere in the log: their Inferno casts, and the fights their Infernal was in
+ * with no cast to explain it. A log has no casts between fights, so one summoned just before a pull shows only as the
+ * pet; it counts from that pull. One request.
+ */
+export async function infernoUses(client: Pick<WclReader, 'events'>, report: string, fights: WclFightsResponse, fightId: number, player: Pick<WclActor, 'id' | 'name'>): Promise<InfernoUse[]> {
+  const here = fights.fights.find((f) => f.id === fightId)!;
   const end = Math.max(0, ...fights.fights.map((f) => f.end_time));
-  const events = await client.events('casts', report, 0, end, { filter: `type="cast" and ability.id=${INFERNO_ID} and source.name="${name.replace(/"/g, '\\"')}"` });
-  return events.map((e) => ({
-    fight: fights.fights.find((f) => f.boss && e.timestamp >= f.start_time && e.timestamp <= f.end_time)?.name,
-    beforePullSec: (pull - e.timestamp) / 1000,
-  }));
+  const events = await client.events('casts', report, 0, end, { filter: `type="cast" and ability.id=${INFERNO_ID} and source.name="${player.name.replace(/"/g, '\\"')}"` });
+  const times = events.map((e) => e.timestamp);
+  const petFights = new Set((fights.friendlyPets ?? []).filter((p) => p.petOwner === player.id && p.guid === INFERNAL_NPC).flatMap((p) => p.fights.map((f) => f.id)));
+  for (const f of fights.fights.filter((x) => petFights.has(x.id)).sort((a, b) => a.start_time - b.start_time)) {
+    if (!times.some((t) => t <= f.end_time && t >= f.start_time - LASTS_SEC * 1000)) times.push(f.start_time);
+  }
+  return times
+    .sort((a, b) => a - b)
+    .map((t) => {
+      const on = fights.fights.find((f) => f.boss && t >= f.start_time && t <= f.end_time);
+      return { fight: on && on.id !== here.id && on.boss === here.boss ? 'an earlier try' : on?.name, beforePullSec: (here.start_time - t) / 1000 };
+    });
 }
 
 /**
@@ -70,7 +83,8 @@ const MIN_USERS = 3;
 
 /**
  * No Infernal on a boss where the group summoned one (so it works there: Inferno is outdoors only). `uses`: your other
- * Infernos in the log, undefined when they couldn't be read. One within the hour before the pull means it wasn't ready.
+ * Infernos in the log, undefined when they couldn't be read. One within the hour before the pull means it wasn't ready,
+ * and one within the hour after means it was saved for that: only a note then, not something to fix.
  */
 export function infernalFindings(you: PlayerFight, top: PlayerFight[], group: string, uses?: InfernoUse[]): Finding[] {
   if (usedInfernal(you)) return [];
@@ -87,13 +101,23 @@ export function infernalFindings(you: PlayerFight, top: PlayerFight[], group: st
         severity: 'info',
         area: 'Cooldowns',
         title: 'Your Infernal was on cooldown',
-        detail: `${did} here. You had cast Inferno ${on(before)} ${minutes(before.beforePullSec)} before this pull, and it has a 1-hour cooldown.`,
+        detail: `${did} here. You had summoned yours ${on(before)} ${minutes(before.beforePullSec)} before this pull, and it has a 1-hour cooldown.`,
       },
     ];
   }
   // Not worth its cast on this kill (a very short one).
   if (dps < 1) return [];
   const after = uses?.filter((u) => u.beforePullSec <= 0 && -u.beforePullSec < COOLDOWN_SEC).sort((a, b) => b.beforePullSec - a.beforePullSec)[0];
+  if (after) {
+    return [
+      {
+        severity: 'info',
+        area: 'Cooldowns',
+        title: 'You saved your Infernal',
+        detail: `${did} here. You used yours ${on(after)} ${minutes(-after.beforePullSec)} after this pull, so with its 1-hour cooldown it's one or the other. Here it would have been worth about ${dps} DPS, after the casting time it costs you.`,
+      },
+    ];
+  }
   const share = you.dps ? worth.net / you.dps : 0;
   const severity = worth.users < MIN_USERS || share < 0.02 ? 'low' : worth.users >= top.length / 2 && share >= 0.08 ? 'high' : 'medium';
   return [
@@ -104,11 +128,11 @@ export function infernalFindings(you: PlayerFight, top: PlayerFight[], group: st
       detail:
         `${did}. On your kill that's about ${Math.round(worth.gross)} DPS, or ${dps} after the casting time it costs you (a 2 s cast, and Life Taps for its mana). ` +
         'Measured from their logs: the sim can’t summon one. ' +
-        (after ? `You used yours ${on(after)} ${minutes(-after.beforePullSec)} after this pull, so with its 1-hour cooldown it's one or the other. ` : 'It has a 1-hour cooldown, so pick the boss it does most on. ') +
+        'It has a 1-hour cooldown, and you used none within an hour of this pull. ' +
         'It takes an Infernal Stone and works outdoors only.',
       fix: {
         title: 'Summon your Infernal',
-        text: after ? `${worth.users} of ${top.length} ${group} did. You saved yours for ${after.fight ?? 'later'}.` : `${worth.users} of ${top.length} ${group} did, ${worth.at < 5 ? 'at the pull' : `about ${Math.round(worth.at)} s in`}.`,
+        text: `${worth.users} of ${top.length} ${group} did, ${worth.at < 5 ? 'at the pull' : `about ${Math.round(worth.at)} s in`}.`,
         dps,
       },
     },

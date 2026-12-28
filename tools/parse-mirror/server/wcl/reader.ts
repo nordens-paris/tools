@@ -14,4 +14,4 @@ export const unlessOutage =
     return fallback;
   };
 
-export type WclReader = Pick<WclClient, 'fights' | 'events' | 'combatantInfos' | 'table' | 'buffs' | 'bossDebuffs' | 'raidRankings' | 'rankings' | 'parses'>;
+export type WclReader = Pick<WclClient, 'fights' | 'events' | 'combatantInfos' | 'table' | 'buffs' | 'bossDebuffs' | 'debuffsOn' | 'raidRankings' | 'rankings' | 'parses'>;

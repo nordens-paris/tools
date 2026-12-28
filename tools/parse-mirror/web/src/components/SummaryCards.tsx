@@ -1,4 +1,5 @@
 import type { AnalysisResult, SimResult } from '../../../shared/types.ts';
+import { simIsScaled } from '../../../shared/dpsGap.ts';
 import { fmt, fmtSigned, fmtTime } from '../format.ts';
 import { Hint } from './Hint.tsx';
 import { useGroup } from '../group.ts';
@@ -31,7 +32,7 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
         <Kpi label={analysis.spec.activityLabel} value={fmt(active.you)} unit="%" sub={analysis.spec.caster ? 'Share of the fight spent casting' : 'Share of the fight on the global cooldown'} bar={active.you} max={100} />
         <Kpi
           label="Execution vs your sim"
-          hint="Your DPS as a share of what the sim says your own gear, talents, buffs and kill time can do. Raw, not scaled by a group: an overall sim bias shows up here too."
+          hint="Your DPS as a share of what the sim says your own gear, talents, buffs and kill time can do. Time dead is left out. Raw, not scaled by a group: an overall sim bias shows up here too."
           value={you ? fmt(you.executionPct) : '…'}
           unit={you ? '%' : undefined}
           delta={you ? you.executionPct - 100 : undefined}
@@ -45,6 +46,9 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
     );
   }
 
+  // One or two players are too few to scale the sims by, so execution is against your own sim.
+  const scaled = !sim || simIsScaled(sim.execution);
+  const deadNote = analysis.you.diedAtSec === undefined ? '' : ' The time you were dead is left out.';
   const longer = Math.round(dur.you) - Math.round(dur.median);
   return (
     <section className="kpis">
@@ -60,8 +64,12 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
       <Kpi label="Item level" value={fmt(ilvl.you, 1)} delta={ilvl.you - ilvl.median} digits={1} sub={`${G.short} median ${fmt(ilvl.median, 1)}`} />
       <Kpi label={analysis.spec.activityLabel} value={fmt(active.you)} unit="%" delta={active.you - active.median} deltaUnit=" pts" good={active.you >= active.median - 1} sub={`${G.short} median ${fmt(active.median)}%`} bar={active.you} mark={active.median} max={100} />
       <Kpi
-        label={`Execution vs ${G.noun}`}
-        hint={`Your DPS as a share of what the sim says your own gear, buffs and kill time can do, scaled so the median of ${G.noun} is 100%. Above 100% means you got more out of your setup than they did.`}
+        label={scaled ? `Execution vs ${G.noun}` : 'Execution vs your sim'}
+        hint={
+          scaled
+            ? `Your DPS as a share of what the sim says your own gear, buffs and kill time can do, scaled so the median of ${G.noun} is 100%. Above 100% means you got more out of your setup than they did.${deadNote}`
+            : `Your DPS as a share of what the sim says your own gear, buffs and kill time can do. Not scaled: it takes three players with a full sim to scale by, so an overall sim bias shows up here too.${deadNote}`
+        }
         value={you ? fmt(you.relativePct) : '…'}
         unit={you ? '%' : undefined}
         delta={you ? you.relativePct - 100 : undefined}

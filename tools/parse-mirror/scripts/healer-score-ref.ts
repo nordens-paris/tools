@@ -6,12 +6,12 @@
 // requests: it reads .cache/healer-score-samples-forever.json. Rebuild when gear moves on (a new phase), after
 // collecting new kills.
 //
-//   npx tsx scripts/healer-score-ref.ts [--out=shared/healerScoreRef.json]
+//   npx tsx scripts/healer-score-ref.ts [--in=samples.json] [--out=shared/healerScoreRef.json]
 import fs from 'node:fs';
 import { SCORE_METRICS, adjusted, contextOf, healerScore, healingShares, healingSplit, scoreInputs, type HealerScoreInputs, type HealerScoreRef, type ScoreMetric } from '../shared/healerScore.ts';
 import type { HealerMetrics } from '../shared/types.ts';
 
-const IN = '.cache/healer-score-samples-forever.json';
+const IN = process.argv.find((a) => a.startsWith('--in='))?.split('=')[1] ?? '.cache/healer-score-samples-forever.json';
 const OUT = process.argv.find((a) => a.startsWith('--out='))?.split('=')[1] ?? 'shared/healerScoreRef.json';
 const MIN_POOL = 15;
 // A spec with fewer healers than this isn't scored, but keeps its usual share of the healing, for the split. With 17

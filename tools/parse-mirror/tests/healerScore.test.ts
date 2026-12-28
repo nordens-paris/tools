@@ -79,6 +79,10 @@ test('scoreInputs corrects HPS and healing per mana, not the rest', () => {
   assert.ok(Math.abs(inputs.values.hpm! - 5) < 1e-6);
   assert.equal(inputs.values.idle, 0.2);
   assert.equal(inputs.carrionSwarmSec, 50);
+  // Dead for half the kill: the HPS is over the half they lived, healing per mana stays. At most four times, for one who died at the pull.
+  assert.ok(Math.abs(scoreInputs({ ...metrics, deadSec: 50 }).values.hps! - 2000) < 1e-6);
+  assert.ok(Math.abs(scoreInputs({ ...metrics, deadSec: 50 }).values.hpm! - 5) < 1e-6);
+  assert.ok(Math.abs(scoreInputs({ ...metrics, deadSec: 95 }).values.hps! - 4000) < 1e-6);
 });
 
 test('minor healers do not raise the others\' shares', () => {

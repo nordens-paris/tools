@@ -3,6 +3,7 @@
 // idle while someone is low, reaction time) and throughput for the situation (HPS after taking out what the raid decides: damage per healer, healer count, kill
 // length, tank share). Each is a percentile in a reference pool of other raids' healers
 // (healerScoreRef.json, built by scripts/healer-score-ref.ts). See docs/healer-score.md.
+import { aliveShare } from './death.ts';
 import type { HealerMetrics } from './types.ts';
 
 export const SCORE_METRICS = [
@@ -17,8 +18,19 @@ export type ScoreMetric = (typeof SCORE_METRICS)[number]['key'];
 // (0.62 with and without), and penalising it rewards dumping mana into heals nobody needed.
 const HABITS: ScoreMetric[] = ['hpm', 'ownOverheal', 'idle', 'reaction'];
 
+/**
+ * How the inputs are measured: raised when a habit's definition changes, with the pool rebuilt on it. Kills a browser
+ * kept from before are then fetched again. 2: heals over time count in overheal and reaction, mana on heals only.
+ */
+export const INPUTS_VERSION = 2;
+
+/** Fewer timed reactions than this say little: on one or two, the same healer's kills are no more alike than anyone's. */
+export const MIN_REACTIONS = 3;
+
 /** What the score needs from one healer on one kill: small enough to keep for every kill. */
 export interface HealerScoreInputs {
+  /** INPUTS_VERSION they were measured with (missing on kills from before it). */
+  v?: number;
   spec: string;
   values: Partial<Record<ScoreMetric, number>>;
   dtpsPerHealer: number;
@@ -106,14 +118,15 @@ export const healingKept = (m: Pick<HealerMetrics, 'carrionSwarmSec' | 'duration
 export function scoreInputs(m: HealerMetrics): HealerScoreInputs {
   const kept = healingKept(m);
   const values: HealerScoreInputs['values'] = {
-    hpm: m.mana && m.mana.healPerMana / kept,
+    hpm: m.mana?.healPerMana ? m.mana.healPerMana / kept : undefined,
     ownOverheal: ownOverheal(m),
     idle: m.idleWhileNeeded.ofSec >= 5 ? m.idleWhileNeeded.sec / m.idleWhileNeeded.ofSec : undefined,
-    reaction: m.reaction.medianSec,
-    hps: m.hps / kept,
+    reaction: m.reaction.timed >= MIN_REACTIONS ? m.reaction.medianSec : undefined,
+    hps: m.hps / kept / aliveShare(m),
   };
   for (const k of Object.keys(values) as ScoreMetric[]) if (typeof values[k] !== 'number' || !Number.isFinite(values[k])) delete values[k];
   return {
+    v: INPUTS_VERSION,
     spec: m.specLabel,
     values,
     dtpsPerHealer: m.context.raidDtps / Math.max(1, m.context.raidHealers),

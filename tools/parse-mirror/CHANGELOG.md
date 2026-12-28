@@ -9,6 +9,169 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.29 (28 December 2026) · Windows package
+
+- **A clearer DPS gap on the Overview.** Everything was drawn on top of each other in one bar, with what you did better as small squares running back
+  over the rest. Now gear and buffs, kill time, play and luck each have a row: right of the middle line they did more, left of it you did, with the
+  reason next to it and the total at the bottom.
+
+## v0.9.28 (28 December 2026)
+
+- **Only raid bosses are listed and counted.** A log that went on into a dungeon after the raid had each dungeon boss in the boss list, the raid
+  pages and the totals. Only dungeons logged as one long run were left out before.
+- **A tank's effective health no longer jumps with your healers' crits.** Ancestral Fortitude and Inspiration give 25% more armor for 15 seconds, and
+  counted when they were up for most of the hits you took: the same gear read as 25.6k on one boss and 28.5k on the next. They're left out now, for
+  you and the peers. It still moves a little with your raid buffs and consumables (Grace of Air Totem, Rumsey Rum).
+- **An Infernal summoned just before a pull counts.** Its cast isn't in the log, so every boss of the next hour said the warlock had missed theirs.
+  Now it's found by the Infernal itself. "No Infernal" is only something to fix when you used none within an hour of the pull, before or after;
+  otherwise a note says which boss yours went to.
+- **Gear, talents and consumables on Old Gloomlurker are read.** Warcraft Logs has them 2 seconds into that fight, and Parse Mirror only looked at the
+  first second, so everyone there had item level 0 and "skipped" consumes.
+- **WoWSims Forever 1.0.156** (from 1.0.145):
+  - New Fury and Arms rotations. Fury has more Heroic Strikes and Rends, fewer stance swaps, and Execute ahead of Overpower; Arms holds
+    Hamstring until Mortal Strike is on cooldown. Warriors' sims come out up to about 1% higher, so their execution reads that much lower.
+  - Hunters' pets and warlocks' demons get their owner's haste rating. On Well of Sorrow they now speed up with Power Overwhelming too, as they do
+    in the logs: a hunter's sim there rose 4%.
+  - Totem of the Maelstrom's chance on Lightning Bolt goes by the bolt's cast time, which lowers Enhancement a little with it on.
+
+## v0.9.27 (28 December 2026)
+
+The tank sims fight the boss with the debuffs your raid had on it, and warrior tanks put up their own. A warrior's opener is judged by how fast
+Sunder Armor went up and whether the boss stayed on them, not by threat alone.
+
+- **Tank sims have the boss's debuffs as long as they were up in your raid**, as the DPS sims do. One up for 40% of the kill used to count as up all of
+  it, and one up for less as not up at all. On 16 of the guild's tank kills the simmed threat moves by 1.4% typically, 8% at most.
+- **The simmed opener has the debuffs of your own first ten seconds**, from your first attack. Thunder Clap, Demoralizing Shout and Faerie Fire used to be
+  on the boss from the start, which put the simmed opener threat up to 17% too high (5% typically), so openers looked weaker than they were.
+- **The simmed warrior puts up their own debuffs.** Sunder Armor, Thunder Clap and Demoralizing Shout used to come from the raid, so the sim never spent
+  time on what you did yourself. Now Thunder Clap and Demoralizing Shout only come from the raid when others cast most of them, and another warrior's
+  Sunder Armor lands when it did in the log, with the simmed tank stacking the rest. On 11 of the guild's kills that takes 1.5% off the simmed
+  threat, and 6% off the opener (up to 11%, for tanks who sunder alone). Your threat against the sim goes up by as much, and so does your peers'.
+- **The Threat tab shows how fast you got to five Sunder Armor**, who cast them, and how that compares with your peers. Over 10 seconds is a finding, with
+  who should cast them in your raid: two each from two DPS warriors and one from you, two and three with one, all five from you with none.
+- **Low opening threat isn't a finding for a warrior who had five Sunder Armor up in time and kept the boss.** It still is when the boss swung at
+  someone who isn't a tank, or when Sunder Armor was slow too. Bears and paladins are judged as before.
+- **The simmed opener casts Sunder Armor when you did** and spends the rest of its time perfectly. It used to cast one, where the guild's tanks
+  usually cast three, so sundering early looked like lost threat. On the same 11 kills the simmed opener drops by another 5% typically, 16% at most.
+- A warrior's tank page costs one more Warcraft Logs request, and pages and tank sims you had already loaded fetch one per tank again.
+
+## v0.9.26 (28 December 2026)
+
+The healer and tank pages went through the same review as the DPS pages, and the healer score is rebuilt on what it found.
+
+**Healers**
+
+- **Heals over time count in the healer score.** Overheal by choice and reaction only looked at direct heals, and three quarters of a druid's healing is
+  over time, so half their habits said almost nothing. A heal over time is now judged by its whole run against what was
+  missing when you cast it, and answering a drop with Rejuvenation, Renew or a shield counts. The score's pool, the same 339 kills, is measured again
+  the same way. **Your scores change, and kills your browser had scored are fetched again** (about 10 calls each on your key).
+- **Reaction only counts heals you started after the drop.** About one in four was already on its way. It takes three on a kill to show a time, for you and for
+  each peer. New next to it: **Drops you answered**,
+  how often a heal of yours landed within 6 seconds. It and **First to heal** are compared with all the peers' drops together, as a short kill has only a
+  few for each of them.
+- **Healing per mana is about heals.** Mana on dispels, totems and damage is a line of its own under Context.
+- **Healing Stream Totem counts for its shaman**, as on Warcraft Logs. It was up to 13% of a shaman's healing.
+- **After a resurrection you're alive again**, from your first cast. Idle time, reaction and the health of those you heal used to stop at the
+  first death. Drops while you were dead no longer count as ones you weren't first to.
+- **No "Ended the kill with 80% mana" for a healer who died.**
+- **Damage per healer is the same measure for you and the peers.** Theirs came from the rankings, which leave absorbed damage out, so your raid looked
+  as if it took more. Peers are matched on it too.
+- **New under Context:** how many players had your Rejuvenation, Renew, Prayer of Mending or Riptide at a time.
+- **The five causes of overheal add up when pets were healed,** and a heal is judged by its own cast, not by a later one.
+
+**Tanks**
+
+- **Effective health is without Stoneshield**, which has its own row and shows what it adds. The same warrior used to read 25,000 on one kill
+  and 30,000 on another, depending on which hits the potion covered. Stoneshield also counts among the potions used.
+- **A bear who pulls in caster form gets the right effective health.** One was shown 16,900 instead of 39,000.
+- **Debuffs on the boss are the boss's alone**, not its adds'.
+- **Threat per second is on the enemy you tanked**, with adds as context. On one kill in four, a quarter or more of it was on something else.
+- **Shield Block is judged against the peers' coverage.** Two crushing blows on a kill of any length used to be a red finding, also for good tanks. Of 22
+  such findings on the guild's kills, 5 are still red. A single crit while Shield Block was down no longer comes before how much it covered.
+- **Avoided swings and crushing blows are only colored when the gap is bigger than luck** on that many swings, against all the peers' swings together. A tank nobody swung at gets a dash.
+- **Damage taken per second includes absorbed damage**, as Warcraft Logs' does.
+- **A paladin crit by the boss** isn't told to get 440 defense anymore: it's out of reach in current gear.
+- **Without peers to compare with, the tables show a dash** instead of "peers 0%".
+
+## v0.9.25 (27 December 2026)
+
+The rest of a review of the numbers: small fixes, and three new ones to look at.
+
+- **"Next to your raid" compares you with those who played DPS.** It went by the class in the log's player list, so a healer or tank
+  who changed spec during the raid was listed as one of the DPS. Now it's whoever was DPS on at least half of their kills, and a kill they
+  healed or tanked is left empty. In the guild's shipped raids that changes 11 of 128 players' pages.
+- **"Was it luck?" goes by your own chance range.** It called anything under 3% normal. Now it's normal within what crit and miss rolls
+  alone give on 95% of kills like yours, which is wider on a short kill and narrower for a steady spec.
+- **A warrior tank who never used Shield Block is told so.** The page used to show no coverage and no finding.
+- **Debuffs count on the boss, not on its adds.** A debuff's time came from every enemy in the fight, and it ran on while the boss was out of
+  reach. On fights with adds a player's sims now go by the bosses alone, and on every fight by the time you were hitting them. Bandalar is the
+  same but for Faerie Fire; on Restoration of Ala'ro, Sunder Armor was up 100% on one enemy or another, but 51% on the boss. In one Marksmanship kill on
+  Gharalis, Execution went from 82 to 85%. On those fights with adds, each player costs one more Warcraft Logs call the next time they are read. The raid pages are as before.
+- **Arcane Mage sims use Arcane Explosion** while three or more targets are up, if you cast it. The top ten on Bandalar did half their damage
+  with it and their sims none, so they did 160% of what their sims said. It is 111% now, and the sims cast it about as often as they did.
+- **New what-if: Debuffs up all fight.** What the debuffs that were up for only part of your kill cost you, from Sunder Armor to Curse of the
+  Elements: raid setup, not your play. It was 17-26 DPS on three kills with a gap in them, and isn't shown when nothing was missing.
+- **The Sim tab says when the sims fit a kill poorly:** when the players you're compared with did under 85% or over 115% of what their sims
+  say. The split between gear and play is less certain then.
+- **Your place among the melee, or the ranged,** stands under your place among all DPS on the raid page.
+- **Dying no longer counts twice in the healer score.** Its HPS half went by the whole kill, though idle time and reaction already left out the time
+  dead. It now goes by the time you were alive, as does a tank's threat next to their sim. The HPS shown is still Warcraft Logs'.
+- **Potions and cooldowns of healers and tanks are compared at your kill's length.** A longer kill has room for more of them, so the peers' counts
+  are scaled to yours.
+- **Clearer labels:** Kill time says that it also holds the adds and the execute phase, the gap bar on Overview says why its average
+  differs from the median above it, and the idle time says that short pauses only count in the total.
+
+## v0.9.24 (27 December 2026)
+
+Warriors' sims get the rage from the hits they took.
+
+- **Rage from hits taken is in the sims.** Nothing attacks the player in a DPS sim, so the top Fury Warriors on Bandalar did 16% more
+  than their sims, mostly on rage from Thorns on the adds. A warrior's sim now gets the rage from each hit in the log, and each
+  Enrage that started, at the same times (a patch in our WoWSims build). The same group now does 5% more than their sims. What-ifs use your
+  own hits. Tank sims are as before: their boss swings.
+- **Hits taken is its own part of the DPS gap**, only there for warriors. It shows what the top players' extra (or missing) rage and
+  Enrages were worth, which used to count as Play and, through the sims' scale, a little as Gear & buffs and Kill time. Your Execution
+  changes too: you and each of the group are now compared with a sim that got the same hits as the player.
+- **Rage from damage taken counts by WoWSims' rules:** a melee swing by its damage before armor, and Thorns, spells and other attacks
+  by twice what they did, each times 0.6. That is 20% more than before for everything but melee swings, and what the rage bars in the logs show.
+
+## v0.9.23 (27 December 2026)
+
+Idle time that says what you could have done something about, time dead kept apart from how you played, boss
+debuffs that count for as long as they were up, and AoE in Fire Mages' sims.
+
+- **A short mechanic no longer excuses a long gap.** Where at least half the group stood still for 2 seconds and you for 5, 3 seconds
+  now count as avoidable. The whole gap used to be excused. The timeline shows the shared part in grey and the rest in red.
+- **Time dead isn't idle time.** Active time, casts per minute, cast efficiency, uptimes and rage from damage taken only count the time
+  you were alive, for you and for the players you're compared with. The timeline shows time dead as hatched.
+- **Affliction Warlocks: Wrack is a channel.** The tool counted most of each 6-second Wrack as idle time, so everyone looked idle for
+  about half the fight.
+- **No advice about what you weren't alive for:** Execute or Hammer of Wrath when you died before the execute phase, and cooldowns most
+  of the group first used after the point where you died.
+- **Time dead is its own part of the DPS gap.** Execution, Play and Play by ability now only count the time you were alive, and so do
+  proc uptimes and luck. The new part shows what your setup would have done in the rest, going by when in the kill the players who
+  lived did their damage. It's only there when someone died.
+- **Boss debuffs count for the time they were up.** A debuff up 40% of the kill used to count as up all of it, and one below that as
+  not up. Now a DPS sim splits its iterations: with Sunder Armor down for a third of the kill, a third of them fight a boss without
+  it. Up 90% or more still counts as all of it, and under 10% as nothing. It mostly matters for physical specs on kills where Sunder
+  Armor, Faerie Fire or Curse of Recklessness fell off, whose sims were up to 12% too high. The raid buffs what-if raises a debuff to
+  the group's usual uptime. Tank sims keep the 40% rule.
+- **Fire Mages' sims use AoE on adds.** WoWSims' Fire rotation stays on the boss, so on Bandalar the top 10 did 38% more than their
+  sims, and that scale went into Gear & buffs too. Now a Fire sim casts Flamestrike, Blast Wave and Arcane Explosion while three or
+  more targets are up, each only if the player cast it. The top 10 do 9% more than their sims.
+
+## v0.9.22 (27 December 2026)
+
+Four numbers that were wrong.
+
+- **A hunter's Feign Death no longer shows as a death** on the raid page of one player.
+- **Your place in the raid counts only those who played DPS on that kill.** Healers and tanks who changed spec during the raid
+  were counted too, so "of 17" could be "of 14", and your place too low.
+- **"Debuff gaps" on the whole-raid page follows the same rule as the recap:** a debuff the raid couldn't have kept up, like a second
+  judgement with one paladin, isn't a gap.
+- **Execution with one or two players to compare with** is now against your own sim, as the DPS gap already was. It could say
+  something else than the gap, and showed 0% when WoWSims didn't have enough of the others' gear.
+
 ## v0.9.21 (25 December 2026) · Windows package
 
 The newest WoWSims, the guild's latest raids on the front page, and more consumables on the recap.

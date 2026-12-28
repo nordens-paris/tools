@@ -15,7 +15,7 @@ import { dpsSpecFor } from './analyze.ts';
 import { isPending, optionalParses, parseOf, percentileOf } from './characters.ts';
 import { applyRoleRows, roleRowsOn } from './raidRoles.ts';
 import { isTanking } from './tank/data.ts';
-import { NOT_DPS, consumesAt, debuffsFor, diedAt, fetchRaidLog, gearIssues, iconByTalents, killEvents, playerRaidBuffs, potionsUsed, raidDebuffs, shoutsFor, withKillSpecs } from './raidAudit.ts';
+import { NOT_DPS, consumesAt, debuffsFor, diedAt, fetchRaidLog, gearIssues, iconByTalents, killEvents, placeAmongDps, playerRaidBuffs, potionsUsed, raidDebuffs, raidDps, shoutsFor, withKillSpecs } from './raidAudit.ts';
 import { flasksAtPulls } from './flasks.ts';
 import { buffEventsIn, longBuffUptimes } from './longBuffs.ts';
 import { reportZones } from '../wcl/forever.ts';
@@ -71,16 +71,18 @@ export async function raidSummary(client: WclClient, report: string, source: num
     ),
     kills.length ? fetchRaidLog(client, report, fights) : [],
   ]);
-  const perBoss = perKill.map((b) => ({ ...b, ...killEvents(log, b.fight) }));
+  const perBoss = perKill.map((b) => ({ ...b, ...killEvents(log, b.fight), specced: withKillSpecs(b.inFight, b.damage) }));
   // The long class buffs and flasks over the whole log (see longBuffs.ts).
   const longEvents = buffEventsIn(log);
 
   // Compared with others of the same class in the raid; with none, the raid's top three DPS of the
-  // same kind (physical or spells).
-  const sameClass = players.filter((p) => p.id !== source && isDps(p.icon) && p.icon.split('-')[0] === actor.icon.split('-')[0]);
+  // same kind (physical or spells). By the spec on each kill: a healer or tank who changed spec has only
+  // the class in the log's player list.
+  const others = raidDps(perBoss.map((b) => b.specced)).filter((p) => p.id !== source);
+  const sameClass = others.filter((p) => p.icon.split('-')[0] === actor.icon.split('-')[0]);
   const totalOf = (id: number) => perBoss.reduce((s, b) => s + (b.damage.entries.find((e) => e.id === id)?.total ?? 0), 0);
-  const sameRole = players
-    .filter((p) => p.id !== source && isDps(p.icon) && MELEE_OR_HUNTER.test(p.icon) === MELEE_OR_HUNTER.test(icon))
+  const sameRole = others
+    .filter((p) => MELEE_OR_HUNTER.test(p.icon) === MELEE_OR_HUNTER.test(icon))
     .sort((a, b) => totalOf(b.id) - totalOf(a.id))
     .slice(0, 3);
   const peers = sameClass.length ? sameClass.slice(0, 4) : sameRole;
@@ -102,10 +104,8 @@ export async function raidSummary(client: WclClient, report: string, source: num
     const durationSec = (f.end_time - f.start_time) / 1000;
     const dpsOf = (id: number) => (durationSec ? (b.damage.entries.find((e) => e.id === id)?.total ?? 0) / durationSec : 0);
     const top = b.rankings?.rankings.slice(0, 10) ?? [];
-    const raidDps = b.inFight.filter((p) => isDps(p.icon)).map((p) => ({ id: p.id, dps: dpsOf(p.id) })).sort((x, y) => y.dps - x.dps);
-    const rank = raidDps.findIndex((x) => x.id === source) + 1;
     const own = parses.filter((p) => p.encounterID === f.boss && !isPending(p));
-    const specced = withKillSpecs(b.inFight, b.damage);
+    const { specced } = b;
     const shoutMs = shoutsFor(log, f, specced).up.get(source);
     const earlier = own.filter((p) => p.startTime < pulledAt(f) - 120_000).sort((x, y) => y.startTime - x.startTime)[0];
     return {
@@ -119,8 +119,8 @@ export async function raidSummary(client: WclClient, report: string, source: num
       topMedianDurationSec: top.length ? median(top.map((r) => r.duration / 1000)) : undefined,
       previous: earlier ? { percentile: earlier.percentile, startTime: earlier.startTime } : undefined,
       bestPercentile: own.length ? Math.max(...own.map((p) => p.percentile)) : undefined,
-      raidRank: rank && isDps(actor.icon) ? { rank, of: raidDps.length } : undefined,
-      peerDps: Object.fromEntries(peers.filter((p) => p.fights.some((x) => x.id === f.id)).map((p) => [p.id, dpsOf(p.id)])),
+      raidRank: placeAmongDps(specced, b.damage, source),
+      peerDps: Object.fromEntries(peers.filter((p) => p.dpsOn.has(i)).map((p) => [p.id, dpsOf(p.id)])),
       consumes: consumesAt(
         b.infos.find((i) => i.sourceID === source),
         iconByTalents(specced.find((p) => p.id === source)?.icon ?? actor.icon, b.infos.find((i) => i.sourceID === source)),

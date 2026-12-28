@@ -1,22 +1,28 @@
+import { aliveSec } from '../../../shared/death.ts';
 import type { AnalysisResult, IdleGap, PlayerFight } from '../../../shared/types.ts';
+import { Fragment } from 'react';
 import { fmt, fmtTime } from '../format.ts';
 import { tickEvery, useWidth } from '../useWidth.ts';
 import { Hint } from './Hint.tsx';
 
-/** Shared = at least half of the players compared with had a gap there (as server/analysis/gaps.ts). */
-const sharedGap = (g: IdleGap, compared: number | undefined) => !!compared && (g.sharedBy ?? 0) >= Math.ceil(compared / 2);
+/** The seconds of a gap that most of the players compared with weren't idle there too (server/analysis/gaps.ts). */
+const ownSec = (g: IdleGap) => Math.max(0, g.duration - (g.sharedSec ?? 0));
 
 function gapTip(g: IdleGap, compared: number | undefined): string {
   const hp = g.bossHpStart !== undefined ? ` (boss ${fmt(g.bossHpStart, 0)}%${g.bossHpEnd !== undefined ? ` → ${fmt(g.bossHpEnd, 0)}%` : ''})` : '';
   const base = `${fmt(g.duration, 1)}s idle at ${fmtTime(g.start)}${hp}`;
   if (!compared || g.sharedBy === undefined) return base;
-  if (sharedGap(g, compared)) return `${base}. Shared: ${g.sharedBy} of ${compared} had a gap here (a mechanic or movement)`;
-  return `${base}. ${g.sharedBy === 0 ? 'Only you' : `Mostly you: ${g.sharedBy} of ${compared} had a gap here`}`;
+  if (g.sharedBy === 0) return `${base}. Only you`;
+  const had = `${g.sharedBy} of ${compared} had a gap here`;
+  if (!g.sharedSec) return `${base}. Mostly you: ${had}`;
+  return ownSec(g) < 0.05
+    ? `${base}. Shared: ${had} (a mechanic or movement)`
+    : `${base}. ${had}, and most of them were idle for ${fmt(g.sharedSec, 1)}s (a mechanic or movement): ${fmt(ownSec(g), 1)}s more is yours`;
 }
 
 /**
- * Active time across the fight: green while casting / on the GCD, red for idle gaps only you had,
- * grey for gaps most of the group had too. Compact mode shows only you; the full view adds the top
+ * Active time across the fight: green while casting / on the GCD, grey for idle time most of the group had
+ * too, red for the rest, hatched while dead. Compact mode shows only you; the full view adds the top
  * players for comparison.
  */
 export function CastingTimeline({ analysis: a, compact = false }: { analysis: AnalysisResult; compact?: boolean }) {
@@ -37,10 +43,11 @@ export function CastingTimeline({ analysis: a, compact = false }: { analysis: An
           <p className="sub">
             {caster ? 'Green is time spent casting' : 'Green is time on the global cooldown'}
             {share
-              ? `. Red gaps are ones most of the group didn't have; grey ones most of them had at ${by} (a mechanic or movement).`
+              ? `. Grey is idle time most of the group had too at ${by} (a mechanic or movement); red is the rest.`
               : caster
                 ? ', red is time with nothing cast. Some gaps are movement or mechanics; the rest is lost casts.'
                 : ', red is longer stretches with nothing used.'}
+            {players.some((p) => aliveSec(p) < p.durationSec) && ' Hatched is time dead, which counts as neither.'}
           </p>
         </div>
         <span className="pill">
@@ -50,11 +57,11 @@ export function CastingTimeline({ analysis: a, compact = false }: { analysis: An
           <span className="pill bad">
             {fmt(share.avoidableSec, 1)}s avoidable{share.avoidableDps !== undefined ? ` · ~${fmt(share.avoidableDps, 0)} DPS` : ''}
             <Hint
-              text={`Your idle time in gaps that ${share.compared === 1 ? 'the player you are compared with didn’t have' : `fewer than half of the ${share.compared} players compared had`} at ${by}. ${
+              text={`Your idle time beyond what ${share.compared === 1 ? 'the player you are compared with' : `at least half of the ${share.compared} players compared`} had at ${by}: where they were idle for 2 s and you for 5, 3 s count. ${
                 share.align === 'hp'
                   ? "Lined up by the boss's health, since phases and most mechanics happen at the same health."
                   : 'Lined up by the clock: on this boss that puts more of the group’s gaps together (timer mechanics).'
-              }${share.avoidableDps !== undefined ? ' The DPS is those seconds at your DPS while casting.' : ''}`}
+              }${share.avoidableDps !== undefined ? ' The DPS is those seconds at your DPS while casting.' : ''} Pauses too short to show as a gap only count in the total, so grey and red add up to less than it.`}
             />
           </span>
         )}
@@ -81,9 +88,9 @@ export function CastingTimeline({ analysis: a, compact = false }: { analysis: An
         <div className="gap-list">
           <span className="muted small">Your longest gaps:</span>
           {a.you.gaps.slice(0, compact ? 4 : 8).map((g) => (
-            <span key={g.start} className={`pill ${sharedGap(g, share?.compared) ? '' : 'bad'}`} title={gapTip(g, share?.compared)}>
+            <span key={g.start} className={`pill ${g.sharedSec && ownSec(g) < 1 ? '' : 'bad'}`} title={gapTip(g, share?.compared)}>
               {fmt(g.duration, 1)}s at {fmtTime(g.start)}
-              {share && g.sharedBy !== undefined && (sharedGap(g, share.compared) ? ` · shared ${g.sharedBy}/${share.compared}` : g.sharedBy === 0 ? ' · only you' : '')}
+              {share && g.sharedBy !== undefined && (g.sharedSec ? (ownSec(g) < 1 ? ` · shared ${g.sharedBy}/${share.compared}` : ` · ${fmt(ownSec(g), 1)}s yours`) : g.sharedBy === 0 ? ' · only you' : '')}
             </span>
           ))}
         </div>
@@ -94,17 +101,18 @@ export function CastingTimeline({ analysis: a, compact = false }: { analysis: An
 
 function TimelineRow({ player, isYou, showName, maxDur }: { player: PlayerFight; isYou: boolean; showName: boolean; maxDur: number }) {
   const compared = player.idleShare?.compared;
+  const at = (start: number, sec: number) => ({ left: `${(start / player.durationSec) * 100}%`, width: `${(sec / player.durationSec) * 100}%` });
+  const dead = player.durationSec - aliveSec(player);
   const timeline = (
     <div>
       <div className={`timeline ${showName ? 'slim' : ''}`} style={{ width: `${(player.durationSec / maxDur) * 100}%` }} title={`${fmt(player.activePct)}% active`}>
         {player.gaps.map((g) => (
-          <div
-            key={g.start}
-            className={`gap ${sharedGap(g, compared) ? 'shared' : ''}`}
-            style={{ left: `${(g.start / player.durationSec) * 100}%`, width: `${(g.duration / player.durationSec) * 100}%` }}
-            title={gapTip(g, compared)}
-          />
+          <Fragment key={g.start}>
+            {!!g.sharedSec && <div className="gap shared" style={at(g.start, g.sharedSec)} title={gapTip(g, compared)} />}
+            {ownSec(g) >= 0.05 && <div className="gap" style={at(g.start + (g.sharedSec ?? 0), ownSec(g))} title={gapTip(g, compared)} />}
+          </Fragment>
         ))}
+        {dead > 0 && <div className="dead" style={at(player.diedAtSec!, dead)} title={`Dead for ${fmtTime(dead)} from ${fmtTime(player.diedAtSec!)}`} />}
       </div>
       {!showName && (
         <div className="timeline-axis">

@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { gapNoise, gapParts, groupRows, simScale, type GapPart } from '../../../shared/dpsGap.ts';
+import { aliveSimDps, gapNoise, gapParts, groupRows, poorFit, shownParts, simIsScaled, simScale, type GapPart } from '../../../shared/dpsGap.ts';
 import type { SimPlayerResult } from '../../../shared/types.ts';
 import { downloadCsv } from '../csv.ts';
 import { fmt, fmtSigned, fmtTime } from '../format.ts';
+import { GAP_MEANING } from './GapStrip.tsx';
 import { Hint } from './Hint.tsx';
 import { useGroup } from '../group.ts';
 
@@ -12,7 +13,7 @@ const byRank = (a: SimPlayerResult, b: SimPlayerResult) => (a.rank ?? 0) - (b.ra
 
 /**
  * Two views of the same sims. "DPS gap" splits each player's real DPS difference to you into gear
- * and buffs, kill time, play and luck, which add up exactly. "Execution" is how well each player
+ * and buffs, kill time, hits taken (warriors), time dead (when someone died), play and luck, which add up exactly. "Execution" is how well each player
  * played their own setup, as a dot plot around the group median.
  */
 export function ExecutionChart({ execution }: { execution: SimPlayerResult[] }) {
@@ -41,8 +42,8 @@ export function ExecutionChart({ execution }: { execution: SimPlayerResult[] }) 
             className="ghost"
             onClick={() =>
               downloadCsv('execution.csv', [
-                ['Rank', 'Player', 'Kill time s', 'Real DPS', 'Sim DPS', 'Sim DPS on your kill time', 'Luck DPS', 'Execution %', 'Luck removed %'],
-                ...rows.map((e) => [e.rank ?? 'you', e.name, e.durationSec ?? '', e.actualDps, e.simDps, e.simDpsOnYourTime ?? '', e.luck.luckDps, e.relativePct, e.luckAdjustedPct]),
+                ['Rank', 'Player', 'Kill time s', 'Real DPS', 'Sim DPS', 'Sim DPS on your kill time, without hits taken', 'Sim DPS from hits taken', 'Dead s', 'Sim DPS while dead', 'Luck DPS', 'Execution %', 'Luck removed %'],
+                ...rows.map((e) => [e.rank ?? 'you', e.name, e.durationSec ?? '', e.actualDps, e.simDps, e.simDpsOnYourTime ?? '', e.hitsSimDps ?? 0, e.deadSec ?? 0, e.deadSimDps ?? 0, e.luck.luckDps, e.relativePct, e.luckAdjustedPct]),
               ])
             }
           >
@@ -55,18 +56,12 @@ export function ExecutionChart({ execution }: { execution: SimPlayerResult[] }) 
   );
 }
 
-// What an average above (more for them) or below zero (more for you) means, per part.
-const MEANING: Record<string, [string, string]> = {
-  gear: ['their gear and buffs sim higher', 'your gear and buffs sim higher'],
-  kill: ['their kills were shorter', 'their kills were longer'],
-  play: ['they got more out of their setup', 'you got more out of your setup'],
-  luck: ['they were luckier', 'you were luckier'],
-};
-
 const PARTS = [
   { key: 'gear', label: 'Gear & buffs', cls: 'gear', hint: 'What the sim says their gear, talents, consumes and raid buffs (Power Infusion included) are worth over yours, on your kill time.' },
-  { key: 'kill', label: 'Kill time', cls: 'kill', hint: 'How much their kill length (and, for warriors, how much of it was the execute phase) changes the sim’s number. On a short kill, cooldowns, trinkets and potions cover more of the fight, so DPS is higher.' },
-  { key: 'play', label: 'Play', cls: 'play', hint: 'How much more of their setup’s simmed DPS they turned into real DPS than you did, with luck taken out.' },
+  { key: 'kill', label: 'Kill time', cls: 'kill', hint: 'How much their kill, in place of yours, changes the sim’s number: how long it was, the adds they hit and, for warriors, how much of it was the execute phase. On a short kill, cooldowns, trinkets and potions cover more of the fight, so DPS is higher.' },
+  { key: 'hits', label: 'Hits taken', cls: 'hits', hint: 'What the rage from the hits they took (Thorns on the adds, boss AoE, swings), and the Enrage some of those started, add in the sim, minus the same for you. Each sim gets them at the times in the log. Taking more damage is a choice of yours or your raid’s, so it’s kept out of Play.' },
+  { key: 'dead', label: 'Time dead', cls: 'dead', hint: 'What the sim says your setup would have done while you were dead, minus the same for them. Based on when in the kill the players who lived did their damage, so dying before the execute phase costs more than its share of the time. With fewer than three of them to go by, as against your own sim, it is just the share of the time.' },
+  { key: 'play', label: 'Play', cls: 'play', hint: 'How much more of their setup’s simmed DPS they turned into real DPS than you did, with luck and time dead taken out.' },
   { key: 'luck', label: 'Luck', cls: 'luck', hint: 'Their crits, hits, resists and procs compared with average, minus yours.' },
 ] as const;
 type PartKey = GapPart;
@@ -79,6 +74,9 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
   const k = simScale(rows);
   const noise = useMemo(() => gapNoise(rows, you), [rows, you]);
   const split = others.map((e) => ({ e, p: gapParts(e, you, k) }));
+  const keys = shownParts(split.map(({ p }) => p));
+  const shown = PARTS.filter((part) => keys.includes(part.key));
+  const count = ['four', 'five', 'six'][shown.length - 4];
   const sums = split.map(({ p }) => {
     const v = Object.values(p);
     return [v.filter((x) => x > 0).reduce((s, x) => s + x, 0), -v.filter((x) => x < 0).reduce((s, x) => s + x, 0)];
@@ -92,14 +90,15 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
   const x = (v: number) => `${((v - lo) / (hi - lo)) * 100}%`;
   const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
   const synthetic = rows.some((e) => e.synthetic);
+  const fit = poorFit(rows);
   const avg = (k: PartKey) => (split.length ? split.reduce((s, r) => s + r.p[k], 0) / split.length : 0);
 
   return (
     <>
       <p className="sub">
         {synthetic
-          ? `The bar splits the lead your own setup's sim has over you (${fmt(you.actualDps)} DPS) into play and luck.`
-          : `Each bar splits one player's lead over you (${fmt(you.actualDps)} DPS) into four parts. Right of “You”: why they did more.`}
+          ? `The bar splits the lead your own setup's sim has over you (${fmt(you.actualDps)} DPS) into ${you.deadSec ? 'time dead, ' : ''}play and luck.`
+          : `Each bar splits one player's lead over you (${fmt(you.actualDps)} DPS) into ${count} parts. Right of “You”: why they did more.`}
       </p>
       <details className="changes">
         <summary>How this is worked out</summary>
@@ -110,14 +109,19 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
           </p>
         ) : (
           <p>
-            The four parts add up to the real difference in DPS. Kill time is taken out on its own: each player is simmed on their kill time and on yours. Sim numbers
+            The {count} parts add up to the real difference in DPS. Kill time is taken out on its own: each player is simmed on their kill time and on yours. Sim numbers
             are scaled to the {fmt(k * 100)}% of simmed DPS the median of {G.noun} turned into real DPS without luck, so a sim that reads high or low for everyone doesn’t
-            count as play. The ± on each tile is a 95% range from what is measured with noise: the sims’ own noise and the luck estimates. A greyed-out tile is within it.
+            count as play.{!simIsScaled(rows) && ' (Fewer than three players with a full sim are too few to scale by, so it’s 100%.)'} The ± on each tile is a 95% range from what is measured with noise: the sims’ own noise and the luck estimates. A greyed-out tile is within it.
           </p>
         )}
       </details>
+      {fit !== undefined && (
+        <p className="warn-text">
+          The sims fit this kill poorly: {G.noun} did {fmt(fit * 100)}% of what theirs say. That is scaled away, but how much of the gap is gear and how much is play is less certain than usual.
+        </p>
+      )}
       <div className="gap-tiles">
-        {PARTS.map((part) => {
+        {shown.map((part) => {
           const v = avg(part.key);
           const half = noise.parts[part.key].half;
           const inNoise = Math.abs(v) <= half;
@@ -138,7 +142,7 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
                 {half >= 0.5 && <span className="noise-pm"> ±{fmt(half)}</span>}
               </span>
               <span className="muted small">
-                {inNoise ? 'within the noise' : Math.abs(v) < 10 ? 'about even' : MEANING[part.key][v > 0 ? 0 : 1]}
+                {inNoise ? 'within the noise' : Math.abs(v) < 10 ? 'about even' : GAP_MEANING[part.key][v > 0 ? 0 : 1]}
               </span>
             </button>
           );
@@ -171,7 +175,7 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
                 {ticks.map((t) => (
                   <i key={t} className={`exec-grid ${t === 0 ? 'hundred' : ''}`} style={{ left: x(t) }} />
                 ))}
-                {PARTS.map((part) => {
+                {shown.map((part) => {
                   const v = p[part.key];
                   if (Math.abs(v) < 0.5) return null;
                   const from = v > 0 ? pos : neg + v;
@@ -227,8 +231,10 @@ function ExecutionView({ rows: all }: { rows: SimPlayerResult[] }) {
   return (
     <>
       <p className="sub">
-        How much of their own setup’s simmed DPS each player turned into real DPS (kill time included, since each is simmed on their own kill). 100% = the median of {G.noun};
-        105% means 5% more out of the same setup. <span className="exec-key ring" /> real result, <span className="exec-key dot" /> with crit, hit, resist and proc luck taken out.
+        How much of their own setup’s simmed DPS each player turned into real DPS (kill time included, since each is simmed on their own kill{rows.some((e) => e.deadSec) && ', and time dead left out'}).{' '}
+        {simIsScaled(all)
+          ? `100% = the median of ${G.noun}; 105% means 5% more out of the same setup.`
+          : '100% = their own setup’s sim: there are too few players to scale by, so an overall sim bias shows up here too.'} <span className="exec-key ring" /> real result, <span className="exec-key dot" /> with crit, hit, resist and proc luck taken out.
       </p>
       <div className="exec-chart">
         <div className="exec-row exec-head">
@@ -250,7 +256,7 @@ function ExecutionView({ rows: all }: { rows: SimPlayerResult[] }) {
             <div
               key={`${e.name}-${e.rank ?? 'you'}`}
               className={`exec-row ${!e.rank ? 'you' : ''}`}
-              title={`${e.name}: ${fmt(e.actualDps)} real vs ${fmt(e.simDps)} simmed DPS. Luck ${fmtSigned(e.luck.luckPct, 1)}%.`}
+              title={`${e.name}: ${fmt(e.actualDps)} real vs ${fmt(aliveSimDps(e))} simmed DPS${e.deadSec ? `, with ${fmtTime(e.deadSec)} dead left out` : ''}. Luck ${fmtSigned(e.luck.luckPct, 1)}%.`}
             >
               <div className="cd-name">
                 {e.rank ? <span className="rank">#{e.rank}</span> : <span className="you-tag">You</span>}

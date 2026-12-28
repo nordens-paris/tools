@@ -7,7 +7,7 @@
 // Forever logs Arcane Missiles as one cast per missile and none for the channel (spec.tickedChannels folds them).
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { talentRank } from '../data/talents.ts';
-import type { SpecConfig } from './types.ts';
+import type { AplListItem, AplRotation, PlayerUse, SpecConfig } from './types.ts';
 
 const ARCANE_POWER = 12042;
 const COMBUSTION = 11129;
@@ -41,6 +41,54 @@ export function mageArmor(buffs: { name: string; uptimePct: number }[]): string 
   if (up('Mage Armor')) return 'MageArmorMageArmor';
   if (up('Ice Armor') || up('Frost Armor')) return 'MageArmorFrostArmor';
   return 'MageArmorNone';
+}
+
+const FLAMESTRIKE = 10216;
+const BLAST_WAVE = 13021;
+const ARCANE_EXPLOSION = 10202;
+const spell = (spellId: number) => ({ spellId: { spellId } });
+const not = (val: unknown) => ({ not: { val } });
+const boss = { sourceUnit: { type: 'CurrentTarget' } };
+/** Walk up to 5 yards from the target, as the Destruction warlock's rotation does for Hellfire. */
+const stepIn = {
+  action: {
+    condition: { and: { vals: [{ cmp: { op: 'OpGt', lhs: { unitDistance: boss }, rhs: { const: { val: '5' } } } }, not({ unitIsMoving: boss })] } },
+    move: { rangeFromTarget: { const: { val: '5' } }, recheckWhileMoving: true },
+  },
+};
+
+/**
+ * Fire and Arcane mages on adds, from the log. WoWSims' rotations for them have no AoE. Fire: while the top ten on Bandalar did over a third
+ * of their damage to the Treants, so their sims came out at 72% of them. While three or more targets are up, the sim
+ * now casts the AoE spells the player cast, in the order most of the top ten did: one Flamestrike, Blast Wave,
+ * then Arcane Explosion until the adds are dead. Flamestrike waits for Blast Wave to be ready too, which gives one a
+ * wave; without Blast Wave, a new one goes down when the last has burned out. The last two only reach a few yards, so
+ * the sim steps in for them first, as the mages do. Arcane: only Arcane Explosion, which the top ten on Bandalar cast all
+ * the time three or more targets were up and never otherwise, for half their damage. They cast one Flamestrike a wave at
+ * most, and without Blast Wave to space them out the sim would cast four times as many.
+ */
+export function mageAoe(apl: AplRotation, player: PlayerUse, aplFile: string) {
+  if (aplFile === 'mage-frost.apl.json') return;
+  const cast = (name: string) => player.used.includes(name);
+  const arcane = aplFile.startsWith('mage-arcane');
+  const blastWave = !arcane && cast('Blast Wave');
+  const actions: AplListItem[] = [
+    ...(!arcane && cast('Flamestrike')
+      ? [{ action: { condition: { and: { vals: [...(blastWave ? [{ spellIsReady: spell(BLAST_WAVE) }] : []), not({ dotIsActive: spell(FLAMESTRIKE) }), not({ spellIsCasting: spell(FLAMESTRIKE) })] } }, castSpell: spell(FLAMESTRIKE) } }]
+      : []),
+    ...(blastWave || cast('Arcane Explosion') ? [stepIn] : []),
+    ...(blastWave ? [{ action: { castSpell: spell(BLAST_WAVE) } }] : []),
+    ...(cast('Arcane Explosion') ? [{ action: { castSpell: spell(ARCANE_EXPLOSION) } }] : []),
+  ];
+  if (!actions.length) return;
+  (apl.groups ??= []).push({ name: 'AOE', actions });
+  // After Evocation, which comes first when mana runs out. Arcane's Fire fill has Pyroblast and Fire Blast above that, so
+  // for Arcane it goes to the top, with Evocation and the cooldowns in it.
+  const evocation = apl.priorityList.findIndex((i) => JSON.stringify(i.action.groupReference ?? '').includes('Evocation'));
+  if (arcane) actions.unshift(...(evocation >= 0 ? [structuredClone(apl.priorityList[evocation])] : []), { action: { autocastOtherCooldowns: {} } });
+  apl.priorityList.splice(arcane ? 0 : evocation + 1, 0, {
+    action: { condition: { cmp: { op: 'OpGe', lhs: { numberTargets: {} }, rhs: { const: { val: '3' } } } }, groupReference: { groupName: 'AOE' } },
+  });
 }
 
 const SPELLS = ['Arcane Blast', 'Arcane Missiles', 'Arcane Wrath', 'Pyroblast', 'Fireball', 'Scorch', 'Fire Blast', 'Frostfire Bolt', 'Frostbolt', 'Ice Lance', 'Cone of Cold'];
@@ -123,7 +171,12 @@ export const mageArcane: SpecConfig = {
   trackedCasts: tracked(['Arcane Blast', 'Arcane Wrath']),
   cooldowns: ['Arcane Power', 'Presence of Mind', ...RACIALS, 'Restore Mana', 'Replenish Mana', 'Evocation', ...TRINKETS],
   uptimes: ['Arcane Power'],
-  sim: { ...mageSim, knockOn: 'Missile Barrage, Clearcasting and mana' },
+  sim: {
+    ...mageSim,
+    aplRewrite: mageAoe,
+    notes: [...mageSim.notes, 'WoWSims’ Arcane rotations have no AoE. While three or more targets are up, your sim casts Arcane Explosion, if you did.'],
+    knockOn: 'Missile Barrage, Clearcasting and mana',
+  },
 };
 
 export const mageFire: SpecConfig = {
@@ -135,7 +188,12 @@ export const mageFire: SpecConfig = {
   cooldowns: ['Combustion', 'Presence of Mind', 'Arcane Power', ...RACIALS, 'Restore Mana', 'Replenish Mana', 'Evocation', ...TRINKETS],
   uptimes: ['Combustion', 'Arcane Power'],
   debuffUptimes: ['Fire Vulnerability'],
-  sim: { ...mageSim, knockOn: 'Heating Up, Ignite and Clearcasting' },
+  sim: {
+    ...mageSim,
+    aplRewrite: mageAoe,
+    notes: [...mageSim.notes, 'WoWSims’ Fire rotation has no AoE. While three or more targets are up, your sim uses the AoE spells you cast: Flamestrike, Blast Wave, then Arcane Explosion.'],
+    knockOn: 'Heating Up, Ignite and Clearcasting',
+  },
 };
 
 export const mageFrost: SpecConfig = {

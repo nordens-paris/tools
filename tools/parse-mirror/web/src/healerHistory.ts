@@ -3,7 +3,7 @@
 // fetched for one healer covers every healer in it.
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { ANETHERON, healerScore, healingSplit, heldBack, usualIdle, usualShare, type HealerScore, type HealerScoreRef, type HealingSplit, type HeldBack } from '../../shared/healerScore.ts';
+import { INPUTS_VERSION, healerScore, healingSplit, heldBack, usualIdle, usualShare, type HealerScore, type HealerScoreRef, type HealingSplit, type HeldBack } from '../../shared/healerScore.ts';
 import ref from '../../shared/healerScoreRef.json';
 import type { HealerAnalysis, HealerHistory, HealerKillRef, HealerKillScores } from '../../shared/types.ts';
 import { getHealerHistory, getHealerKill } from './api.ts';
@@ -50,8 +50,8 @@ async function loadAll(): Promise<HealerKillScores[]> {
       req.onerror = () => reject(req.error);
     });
     db.close();
-    // Anetheron kills kept before Carrion Swarm was measured are fetched again.
-    for (const k of all) if (!ANETHERON.has(k.encounterId) || k.healers.every((h) => h.inputs.carrionSwarmSec !== undefined)) memory.set(`${k.report}:${k.fight}`, k);
+    // Kills measured another way than the pool are fetched again.
+    for (const k of all) if (k.healers.every((h) => h.inputs.v === INPUTS_VERSION)) memory.set(`${k.report}:${k.fight}`, k);
   } catch {
     // Fall back to what this page load has seen.
   }

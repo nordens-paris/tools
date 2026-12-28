@@ -9,9 +9,11 @@ import { talentRank } from '../../data/talents.ts';
 import { CAT_FORM_MULT, type ThreatRule, type TankSpec, tankSpecFor } from '../../specs/tanks.ts';
 import type { WclAura } from '../../wcl/types.ts';
 import noThreatIds from '../../../data/wowsims/no-threat.json' with { type: 'json' };
+import { ownDeath } from '../healer/metrics.ts';
 import { FightModel, type LogEvent } from '../healer/model.ts';
 import { DEBUFF_SLOTS, tableUptime } from '../auraSlots.ts';
 import { OWN_DEBUFFS, bossMeleeShare, bossMeleeSwingShare, type TankFightData } from './data.ts';
+import { openerSunders } from './sunders.ts';
 
 /** Warcraft Logs hit types. */
 const HIT = { miss: 0, hit: 1, crit: 2, block: 4, glancing: 6, dodge: 7, parry: 8, immune: 10, resist: 14, crush: 15 } as const;
@@ -21,6 +23,10 @@ const AVOIDED = new Set<number>([HIT.miss, HIT.dodge, HIT.parry, HIT.resist]);
 const OUTCOME: Record<number, TankOpenerAction['outcome']> = { 0: 'miss', 1: 'hit', 2: 'crit', 4: 'block', 6: 'glance', 7: 'dodge', 8: 'parry', 14: 'resist', 15: 'hit' };
 /** The opener window, in seconds. */
 const OPENER_SEC = 10;
+/** The boss turning on someone else counts as losing it in the opener for this long after the first attack. */
+const HOLD_SEC = 20;
+/** With Expose Armor up this much of the kill, nobody needs Sunder Armor (they don't stack). */
+const EXPOSED_SHARE = 0.4;
 const GCD_SEC = 1.5;
 /** Resource types on resourcechange events, and the threat a point of each gives (core/rage.go, core/mana.go). */
 const MANA = 0;
@@ -76,11 +82,18 @@ const CONSUMABLE_COOLDOWNS: Record<string, string> = {
   'Major Healing Potion': 'Major Healing Potion',
   'Superior Discolored Healing Potion': 'Superior Discolored Healing Potion',
   'Major Discolored Healing Potion': 'Major Discolored Healing Potion',
+  'Greater Stoneshield': 'Greater Stoneshield Potion',
+  'Lesser Stoneshield': 'Lesser Stoneshield Potion',
   Ironshield: 'Ironshield Potion',
   'Ironshield Potion': 'Ironshield Potion',
   'Heroic Potion': 'Heroic Potion',
   'Nightmare Seed': 'Nightmare Seed',
 };
+
+/** Armor potions, by their buff in the log, and the armor they give: effective health is shown without it. */
+const ARMOR_POTIONS: Record<string, number> = { 'Greater Stoneshield': 2000, 'Lesser Stoneshield': 1000 };
+/** A healer's crit on the tank: 25% more armor for 15 s. Effective health is without it, as it comes down to luck. */
+const ARMOR_PROCS = ['Ancestral Fortitude', 'Inspiration'];
 
 /** A rule's flat threat for the rank that was cast (the highest rank listed for one that isn't). */
 export function flatThreat(rule: ThreatRule | undefined, guid?: number): number {
@@ -129,6 +142,28 @@ export function talentDefense(spec: TankSpec, info: Combatant | undefined): numb
 
 const inBands = (bands: { startTime: number; endTime: number }[] | undefined, t: number) => !!bands?.some((b) => t >= b.startTime && t <= b.endTime);
 const uptimeOf = (aura: WclAura | undefined, total: number) => (aura && total ? aura.totalUptime / total : 0);
+
+/**
+ * Active mitigation: uptime, and how many of the swings taken (and the crushes and crits) landed while it was up. A
+ * warrior who never used Shield Block has it at 0. Holy Shield is a talent, so without it there's nothing to show.
+ */
+export function mitigationOf(spec: Pick<TankSpec, 'mitigation' | 'coversCrits'>, auras: WclAura[], swings: Pick<LogEvent, 'timestamp' | 'hitType'>[], totalMs: number): TankMetrics['mitigation'] {
+  return spec.mitigation.flatMap((name) => {
+    const a = auras.find((x) => x.name === name);
+    if (!a && !(spec.coversCrits && swings.length)) return [];
+    const up = (e: { timestamp: number }) => !!a && inBands(a.bands, e.timestamp);
+    const crushes = swings.filter((e) => e.hitType === HIT.crush);
+    return {
+      name,
+      icon: a?.abilityIcon ?? 'ability_defend.jpg',
+      uptime: uptimeOf(a, totalMs),
+      swingsCovered: swings.length ? swings.filter(up).length / swings.length : 0,
+      crushesCovered: crushes.filter(up).length,
+      crushesUncovered: crushes.filter((e) => !up(e)).length,
+      critsUncovered: swings.filter((e) => e.hitType === HIT.crit && !up(e)).length,
+    };
+  });
+}
 
 /** The tank spec of a player in this fight, if they tanked. */
 export function tankSpecIn(data: TankFightData): TankSpec | undefined {
@@ -216,34 +251,29 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
   // far more armor than at the pull are under a big temporary buff, like TBC's Fel Rage (+20k
   // armor and a lot of health, not shown as a buff in the log); a tank who only took hits then
   // would read as 140k effective health, so those hits count for neither armor nor health.
-  // Potions, Stoneform and forms stay well under 1.5x.
-  const boosted = (e: LogEvent) => !!info?.armor && (e.armor ?? 0) > info.armor * 1.5;
-  const armors = model.damage
-    .filter((e) => e.targetID === id && e.resourceActor === 2 && (e.armor ?? 0) > 0 && !boosted(e))
-    .map((e) => e.armor!)
+  // Potions and Stoneform stay well under 1.5x. A druid's bear form doesn't (they can pull in caster form), so they go
+  // by the hits they took in bear form instead.
+  const tankBands = spec.tankAura.name.flatMap((nm) => aura(nm)?.bands ?? []);
+  const hitsTaken = model.damage.filter((e) => e.targetID === id && e.resourceActor === 2 && (e.armor ?? 0) > 0);
+  const byForm = spec.className === 'Druid' && hitsTaken.some((e) => inBands(tankBands, e.timestamp));
+  const boosted = (e: LogEvent) => (byForm ? !inBands(tankBands, e.timestamp) : !!info?.armor && (e.armor ?? 0) > info.armor * 1.5);
+  // Without an armor potion's armor: whether it covered the middle hit isn't their gear, so its uptime is shown apart.
+  const potions = data.buffs.auras.filter((a) => ARMOR_POTIONS[a.name] && a.totalUptime > 0);
+  const potionArmor = (t: number) => potions.reduce((s, a) => s + (inBands(a.bands, t) ? ARMOR_POTIONS[a.name] : 0), 0);
+  // Hits without a healer's armor proc; all of them if it was up for every one.
+  const procs = data.buffs.auras.filter((a) => ARMOR_PROCS.includes(a.name));
+  const usable = hitsTaken.filter((e) => !boosted(e));
+  const plain = usable.filter((e) => !procs.some((a) => inBands(a.bands, e.timestamp)));
+  const armors = (plain.length ? plain : usable)
+    .map((e) => e.armor! - potionArmor(e.timestamp))
     .sort((a, b) => a - b);
-  const armor = armors.length ? armors[armors.length >> 1] : (info?.armor ?? 0);
+  // Combatant info's armor is from the pull, with a potion drunk before it.
+  const armor = armors.length ? armors[armors.length >> 1] : Math.max(0, (info?.armor ?? 0) - potionArmor(T0));
   const hp = model.maxHp(id, boosted);
   const dr = armorReduction(armor);
+  const potion = [...potions].sort((a, b) => b.totalUptime - a.totalUptime)[0];
 
-  // Active mitigation: uptime, and how many of the swings (and crushes) landed while it was up.
-  const mitigation = spec.mitigation
-    .map((name) => {
-      const a = aura(name);
-      if (!a) return undefined;
-      const covered = mine.filter((e) => inBands(a.bands, e.timestamp));
-      const crushes = mine.filter((e) => e.hitType === HIT.crush);
-      return {
-        name,
-        icon: a.abilityIcon,
-        uptime: uptimeOf(a, totalMs),
-        swingsCovered: mine.length ? covered.length / mine.length : 0,
-        crushesCovered: crushes.filter((e) => inBands(a.bands, e.timestamp)).length,
-        crushesUncovered: crushes.filter((e) => !inBands(a.bands, e.timestamp)).length,
-        critsUncovered: mine.filter((e) => e.hitType === HIT.crit && !inBands(a.bands, e.timestamp)).length,
-      };
-    })
-    .filter((m): m is NonNullable<typeof m> => !!m);
+  const mitigation = mitigationOf(spec, data.buffs.auras, mine, totalMs);
 
   // The spec's debuffs on the enemy, by the spec's list: from anyone (another warrior's Thunder Clap counts), but
   // only the tank's own for those each player stacks separately (OWN_DEBUFFS). A shared slot (DEBUFF_SLOTS: Faerie
@@ -274,7 +304,6 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
   const taunts = casts.filter((e) => spec.taunts.includes(e.ability!.name)).map((e) => ({ name: e.ability!.name, atSec: at(e), target: data.enemies.find((x) => x.id === e.targetID)?.name }));
 
   // Threat: WoWSims' formula, with the tanking aura's bands for when the multiplier applied.
-  const tankBands = spec.tankAura.name.flatMap((nm) => aura(nm)?.bands ?? []);
   const catBands = aura('Cat Form')?.bands;
   const tankInfo = data.raid.combatants.find((c) => c.sourceID === id);
   const talentMult = talentThreatMult(spec, tankInfo);
@@ -382,14 +411,31 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
   // What an ability with no landed hits to go by is worth: its flat threat in the tanking stance or form.
   const usualFlat = (name: string) => flatOf(spec.spells[name]) * (tankBands.length ? spec.tankAura.mult * talentMult : 1);
   const opener = openerOf(threatEvents, casts, spec, T0, mine, usualFlat);
+  if (data.sunderEvents && uptimeOf(data.bossDebuffs.auras.find((a) => a.name === 'Expose Armor'), data.bossDebuffs.totalTime || T1 - T0) < EXPOSED_SHARE) {
+    const until = T0 + ((opener.startSec ?? 0) + OPENER_SEC) * 1000;
+    const opened = threatEvents.filter((x) => !x.resource && x.e.targetID !== undefined && enemyIds.has(x.e.targetID) && x.e.timestamp >= T0 && x.e.timestamp <= until).map((x) => x.e);
+    opener.sunders = openerSunders(data.sunderEvents, opened, {
+      tank: id,
+      dpsWarriors: data.raid.players.filter((p) => /^Warrior-(Fury|Arms)/.test(p.icon) && p.id !== id).length,
+      nameOf: (n) => [...data.raid.players, ...data.enemies].find((a) => a.id === n)?.name ?? 'Someone',
+    });
+  }
 
   // Holding the enemy: first swing, and swings at players who aren't tanks.
   const firstSwing = enemySwings[0];
   const tankIds = new Set(model.tanks);
   const onNonTanks = enemySwings.filter((e) => !tankIds.has(e.targetID!) && e.targetID !== id).length;
+  if (!data.lite && mine.length) {
+    const holdUntil = T0 + ((opener.startSec ?? 0) + HOLD_SEC) * 1000;
+    // Before its first swing at them it can be on whoever pulled; when that comes late, those swings count too.
+    const from = mine[0].timestamp <= holdUntil ? mine[0].timestamp : T0;
+    const lost = enemySwings.filter((e) => !tankIds.has(e.targetID!) && e.targetID !== id && e.timestamp > from && e.timestamp <= holdUntil);
+    opener.lost = lost.map((e) => ({ atSec: (e.timestamp - T0) / 1000, name: model.name(e.targetID!) }));
+  }
 
   // Damage taken, near-deaths and death.
-  const taken = model.damage.filter((e) => e.targetID === id).reduce((s, e) => s + (e.amount ?? 0), 0);
+  // Absorbed damage counts, as on Warcraft Logs and in the melee below.
+  const taken = model.damage.filter((e) => e.targetID === id).reduce((s, e) => s + (e.amount ?? 0) + (e.absorbed ?? 0), 0);
   const meleeTaken = mine.reduce((s, e) => s + (e.amount ?? 0) + (e.absorbed ?? 0), 0);
   // While tanking: the melee taken over the share of the enemy's swings that came your way. By swings, not damage: the
   // damage share would give every tank in a kill the enemy's whole melee damage per second.
@@ -398,8 +444,9 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
   // that stop to cast, move or change phase (Kathris swung about a third of the kill) would read far under the sim.
   const bossMelee = bossMeleeOf(mine);
   const swingingSec = bossMelee ? mine.length * bossMelee.swingGapSec : 0;
-  const died = model.deaths().some((d) => d.id === id);
-  const nearDeaths = model.drops(20).filter((d) => d.id === id && model.alive(id, d.t + 5000)).length;
+  const { died } = ownDeath(model, id);
+  const dead = model.deadSec(id);
+  const nearDeaths = model.drops(20).filter((d) => d.id === id && model.livedOn(id, d.t, 5000)).length;
 
   return {
     source: id,
@@ -417,6 +464,7 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
       maxHpFrom: hp.from,
       effectiveHealth: hp.value / (1 - dr),
       stamina: info?.stamina ?? 0,
+      ...(potion ? { armorPotion: { name: `${potion.name} Potion`, uptime: Math.min(1, uptimeOf(potion, totalMs)), effectiveHealth: hp.value / (1 - armorReduction(armor + ARMOR_POTIONS[potion.name])) } } : {}),
     },
     gear: gearOf(data, spec),
     swings,
@@ -450,7 +498,8 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
     opener,
     bossMelee,
     nearDeaths,
-    died,
+    died: !!died,
+    ...(dead > 0 ? { deadSec: dead } : {}),
   };
 }
 

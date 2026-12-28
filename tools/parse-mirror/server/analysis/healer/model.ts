@@ -8,6 +8,7 @@
 // - classResources comes in two layouts: amount/max/type 0/cost (most logs), or shifted one field
 //   (amount = max mana, max = cost, type = current mana) in some loggers' logs, our guild's included.
 // - Hunter Feign Death is logged as a death at full HP.
+import { deadSpans } from '../../../shared/death.ts';
 import { TANK_ICON, healerSpecFor, type HealerSpec } from '../../specs/healers.ts';
 import { specNameFor } from '../../specs/trees.ts';
 import type { WclActor, WclEvent } from '../../wcl/types.ts';
@@ -78,6 +79,9 @@ class Series {
   }
 }
 
+/** What a totem's healing is called in the log, by the cast it comes from. */
+const TOTEM_HEALS: Record<string, string> = { 'Healing Stream': 'Healing Stream Totem' };
+
 export class FightModel {
   readonly T0: number;
   readonly T1: number;
@@ -102,9 +106,13 @@ export class FightModel {
   readonly minorHealers = new Map<number, HealerSpec>();
   readonly effectiveBySource = new Map<number, number>();
   readonly raidEffective: number;
+  /** The raid's damage taken per second, absorbed damage included. */
   readonly raidDtps: number;
+  /** The same without absorbed damage, as the raid rankings count it. */
+  readonly raidDtpsRanked: number;
   private readonly hp = new Map<number, Series>();
   private readonly deathTimes = new Map<number, number[]>();
+  private readonly dead = new Map<number, { from: number; to: number }[]>();
   private readonly maxHpCache = new Map<number, { value: number; from: 'log' | 'damage' | 'stamina' }>();
   /** Max HP as the log states it (WoW Forever), by actor, with the event it came on. */
   private readonly loggedMax = new Map<number, { e: LogEvent; max: number }[]>();
@@ -121,7 +129,16 @@ export class FightModel {
     }
     for (const e of [...data.meleeTaken, ...data.healingDone]) if (this.players.has(e.id) && e.icon.includes('-')) this.icons.set(e.id, e.icon);
     const byTime = (a: WclEvent, b: WclEvent) => a.timestamp - b.timestamp;
-    this.healing = (data.healing as LogEvent[]).slice().sort(byTime);
+    // A totem's healing is its shaman's (Healing Stream Totem), under the name of the cast. Its own mana and health
+    // aren't theirs.
+    const owners = new Map((data.pets ?? []).filter((p) => this.players.has(p.owner)).map((p) => [p.id, p.owner]));
+    const asOwners = (e: LogEvent): LogEvent => {
+      const owner = e.sourceID !== undefined && !this.players.has(e.sourceID) ? owners.get(e.sourceID) : undefined;
+      if (owner === undefined) return e;
+      const ability = e.ability && TOTEM_HEALS[e.ability.name] ? { ...e.ability, name: TOTEM_HEALS[e.ability.name] } : e.ability;
+      return { ...e, sourceID: owner, ability, ...(e.resourceActor === 1 ? { resourceActor: undefined } : {}) };
+    };
+    this.healing = (data.healing as LogEvent[]).map(asOwners).sort(byTime);
     this.damage = (data.damage as LogEvent[]).slice().sort(byTime);
     this.casts = (data.casts as LogEvent[]).slice().sort(byTime);
     this.buffs = (data.buffs as LogEvent[]).slice().sort(byTime);
@@ -148,6 +165,9 @@ export class FightModel {
       if (who === undefined || !this.players.has(who)) continue;
       if (this.players.get(who)!.icon.startsWith('Hunter') && this.hpAt(who, e.timestamp - 1) >= 100) continue; // Feign Death
       this.deathTimes.set(who, [...(this.deathTimes.get(who) ?? []), e.timestamp]);
+    }
+    for (const [id, times] of this.deathTimes) {
+      this.dead.set(id, deadSpans(times, this.casts.filter((e) => e.sourceID === id).map((e) => e.timestamp), { spiritOfRedemption: this.icon(id).startsWith('Priest') }));
     }
 
     // Tanks: tank specs with a real share of the boss's melee, or anyone tanking a lot of it
@@ -179,8 +199,15 @@ export class FightModel {
     }
     // Absorbed damage counts: healing counts the shields that took it (Power Word: Shield is a Discipline priest's
     // main heal), so without it healing could read as several times the damage taken.
-    const taken = this.damage.reduce((s, e) => s + (e.targetID !== undefined && this.players.has(e.targetID) ? (e.amount ?? 0) + (e.absorbed ?? 0) : 0), 0);
-    this.raidDtps = this.durationSec ? taken / this.durationSec : 0;
+    let taken = 0;
+    let absorbed = 0;
+    for (const e of this.damage) {
+      if (e.targetID === undefined || !this.players.has(e.targetID)) continue;
+      taken += e.amount ?? 0;
+      absorbed += e.absorbed ?? 0;
+    }
+    this.raidDtps = this.durationSec ? (taken + absorbed) / this.durationSec : 0;
+    this.raidDtpsRanked = this.durationSec ? taken / this.durationSec : 0;
   }
 
   /**
@@ -238,9 +265,19 @@ export class FightModel {
     return [...this.deathTimes].flatMap(([id, ts]) => ts.map((t) => ({ id, t }))).sort((a, b) => a.t - b.t);
   }
 
-  /** Alive at time t (no battle-res handling: a death ends the fight for that player). */
+  /** Alive at time t: after a death, again from their first cast once someone brought them back. */
   alive(id: number, t: number) {
-    return !(this.deathTimes.get(id) ?? []).some((d) => d <= t);
+    return !this.dead.get(id)?.some((d) => d.from <= t && t < d.to);
+  }
+
+  /** Alive at time t and still `ms` later, without dying in between. */
+  livedOn(id: number, t: number, ms: number) {
+    return this.alive(id, t) && !(this.deathTimes.get(id) ?? []).some((d) => d > t && d <= t + ms);
+  }
+
+  /** Seconds of the fight the player was dead. */
+  deadSec(id: number) {
+    return (this.dead.get(id) ?? []).reduce((s, d) => s + Math.max(0, Math.min(d.to, this.T1) - d.from), 0) / 1000;
   }
 
   /**

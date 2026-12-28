@@ -5,19 +5,29 @@
 // (tools/database/buffmanifest/buffs.go in the sim source); auras match by spell ID first, then by name.
 import type { AuraUptime } from '../../shared/types.ts';
 import type { Debuffs, IndividualBuffs, PartyBuffs, RaidBuffs } from './proto/wowsims.ts';
-import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength, type AuraSlot } from '../analysis/auraSlots.ts';
+import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength, joinBands, type AuraSlot } from '../analysis/auraSlots.ts';
 
 export interface SimEnvironment {
   raidBuffs: RaidBuffs & Record<string, unknown>;
   partyBuffs: PartyBuffs & Record<string, unknown>;
   individualBuffs: IndividualBuffs & Record<string, unknown>;
   debuffs: Debuffs & Record<string, unknown>;
+  /** Boss debuffs up for part of the kill (PARTIAL), by sim field: when, as shares of the kill (0-1). Sims split their iterations by them (debuffSplit.ts). */
+  partialDebuffs?: Record<string, PartialDebuff>;
   /** Stats from buffs WoWSims has no option for (world buffs), averaged by uptime; keyed by WoWSims stat index. */
   bonusStats: Record<number, number>;
   /** The player's strength and agility at the pull, for world buffs that add a share of them. */
   baseStats?: { strength: number; agility: number };
   /** Human readable list of what was detected, for the UI. */
   detected: string[];
+}
+
+export interface PartialDebuff {
+  label: string;
+  /** The sim's value for it while it's up. */
+  value: unknown;
+  /** Joined, in order. */
+  bands: [number, number][];
 }
 
 // WoWSims stat indexes (proto Stat enum, WoW Forever).
@@ -152,8 +162,9 @@ const INDIVIDUAL: Rule[] = [
   { ids: [25894, 25918, 19854, 25290], names: ['Greater Blessing of Wisdom', 'Blessing of Wisdom'], minUptime: 50, field: 'greaterBlessingOfWisdom', value: 1, byId: { 25918: 2, 25290: 2 }, label: 'Blessing of Wisdom' },
   { ids: [9910], names: ['Thorns'], minUptime: 50, field: 'thorns', value: true, label: 'Thorns' },
 ];
-// Boss debuffs up 40% of the fight or more count for all of it. (The TBC sim took the log's windows; that patch
-// isn't ported to the Forever sim yet.) Debuffs that share a slot count as one (slotAuras).
+// Boss debuffs up 40% of the fight or more count for all of it when they don't change what the sim measures, or when the
+// log has no times for them; the sims use the times of the others up for part of it (partialDebuffs). Debuffs that share a slot count as one
+// (slotAuras).
 const DEBUFFS: Rule[] = [
   { ids: [11597], names: ['Sunder Armor'], minUptime: 40, field: 'sunderArmor', value: true, label: 'Sunder Armor' },
   { ids: [11198], names: ['Expose Armor'], minUptime: 40, field: 'exposeArmor', value: true, label: 'Expose Armor' },
@@ -178,7 +189,7 @@ const DEBUFFS: Rule[] = [
 
 /**
  * The auras that share a slot (DEBUFF_SLOTS, BUFF_SLOTS) as one: the one up longest, with the slot's uptime, the time
- * any of them was up. Faerie Fire up a third of the kill and Curse of Recklessness another third count as up. Only
+ * any of them was up (and those times). Faerie Fire up a third of the kill and Curse of Recklessness another third count as up. Only
  * that one goes to the sim, which would use only the strongest of them anyway.
  */
 export function slotAuras(auras: AuraUptime[], slots: AuraSlot[], durationSec?: number): AuraUptime[] {
@@ -187,8 +198,9 @@ export function slotAuras(auras: AuraUptime[], slots: AuraSlot[], durationSec?: 
     const members = out.filter((d) => slot.members.includes(d.name));
     if (members.length < 2) continue;
     const longest = members.reduce((a, b) => (b.uptimePct > a.uptimePct ? b : a));
-    const covered = durationSec && members.every((d) => d.bands) ? (coveredLength(members.flatMap((d) => d.bands!)) / durationSec) * 100 : 0;
-    const merged = { ...longest, uptimePct: Math.min(100, Math.max(covered, longest.uptimePct)), uses: members.reduce((s, d) => s + d.uses, 0) };
+    const bands = members.every((d) => d.bands) ? joinBands(members.flatMap((d) => d.bands!)) : undefined;
+    const covered = durationSec && bands ? (coveredLength(bands) / durationSec) * 100 : 0;
+    const merged = { ...longest, ...(bands ? { bands } : {}), uptimePct: Math.min(100, Math.max(covered, longest.uptimePct)), uses: members.reduce((s, d) => s + d.uses, 0) };
     out = [...out.filter((d) => !members.includes(d)), merged];
   }
   return out;
@@ -204,6 +216,23 @@ function apply(rules: Rule[], auras: AuraUptime[], target: Record<string, unknow
     target[rule.field] = typeof rule.value === 'number' ? Math.max(...(values as number[])) : rule.value;
     detected.push(rule.label + (typeof rule.value === 'number' && rule.byId ? ` (rank ${target[rule.field]})` : ''));
   }
+}
+
+/** A debuff up for a share of the kill in here is simmed for that share; above it counts as up all fight, below it as not up. */
+const PARTIAL = { from: 0.1, to: 0.9 };
+
+/** The debuffs up for part of the kill, by sim field. Needs the log's times for them. */
+function partialDebuffs(debuffs: AuraUptime[], durationSec: number): Record<string, PartialDebuff> {
+  const out: Record<string, PartialDebuff> = {};
+  for (const rule of DEBUFFS) {
+    const matches = debuffs.filter((a) => rule.ids?.includes(a.id) || rule.names.includes(a.name));
+    if (!matches.length || matches.some((a) => !a.bands)) continue;
+    const share = (sec: number) => Math.min(1, Math.max(0, sec / durationSec));
+    const bands = joinBands(matches.flatMap((a) => a.bands!.map(([from, to]): [number, number] => [share(from), share(to)]))).filter(([from, to]) => to > from);
+    const up = coveredLength(bands);
+    if (up >= PARTIAL.from && up < PARTIAL.to) out[rule.field] = { label: rule.label, value: rule.value, bands };
+  }
+  return out;
 }
 
 /** Every aura name this module turns into a sim setting (for the audit script). */
@@ -272,7 +301,9 @@ export function buildEnvironment(buffs: AuraUptime[], bossDebuffs: AuraUptime[],
   }
   for (const { sb, uptimePct } of worldBuffs.values()) addStatBuff(env, sb, uptimePct);
   apply(INDIVIDUAL, buffs, env.individualBuffs, env.detected);
-  apply(DEBUFFS, slotAuras(bossDebuffs, DEBUFF_SLOTS, opts.durationSec), env.debuffs, env.detected);
+  const debuffs = slotAuras(bossDebuffs, DEBUFF_SLOTS, opts.durationSec);
+  apply(DEBUFFS, debuffs, env.debuffs, env.detected);
+  if (opts.durationSec) env.partialDebuffs = partialDebuffs(debuffs, opts.durationSec);
   // A boss mechanic that made casts free: the sim has no such thing, so the mana it paid for comes as MP5.
   if (opts.freeMana) {
     const { name, uptimePct, mp5, hastePct = 0 } = opts.freeMana;
@@ -300,6 +331,15 @@ export function buildEnvironment(buffs: AuraUptime[], bossDebuffs: AuraUptime[],
   return env;
 }
 
+/** The environment with the debuffs that were up for part of the kill up for all of it, and which those were, for the UI. */
+export function withDebuffsUp(base: SimEnvironment): { env: SimEnvironment; added: string[] } {
+  const partial = Object.entries(base.partialDebuffs ?? {});
+  return {
+    env: { ...base, debuffs: { ...base.debuffs, ...Object.fromEntries(partial.map(([field, d]) => [field, d.value])) }, partialDebuffs: {} },
+    added: partial.map(([, d]) => `${d.label} (${Math.round(coveredLength(d.bands) * 100)}% → 100% of the kill)`),
+  };
+}
+
 const LABELS: Record<string, string> = {
   ...Object.fromEntries([...RAID, ...PARTY, ...INDIVIDUAL, ...DEBUFFS].reverse().map((r) => [r.field, r.label])),
   windfuryTotem: 'Windfury Totem',
@@ -318,7 +358,20 @@ export function withTopRaidBuffs(base: SimEnvironment, others: SimEnvironment[])
   const added: string[] = [];
   if (!others.length) return { env, added };
   const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-  for (const section of ['raidBuffs', 'partyBuffs', 'individualBuffs', 'debuffs'] as const) {
+  // Debuffs by how much of the kill they were up: where the group's median is clearly higher, theirs, with its times.
+  const uptime = (e: SimEnvironment, key: string) => (e.partialDebuffs?.[key] ? coveredLength(e.partialDebuffs[key].bands) : e.debuffs[key] !== undefined ? 1 : 0);
+  for (const key of new Set(others.flatMap((o) => [...Object.keys(o.debuffs), ...Object.keys(o.partialDebuffs ?? {})]))) {
+    const theirs = [...others].sort((a, b) => uptime(a, key) - uptime(b, key))[Math.floor(others.length / 2)];
+    const [from, to] = [uptime(base, key), uptime(theirs, key)];
+    if (to < from + 0.05) continue;
+    const partial = theirs.partialDebuffs?.[key];
+    env.debuffs[key] = partial?.value ?? theirs.debuffs[key];
+    if (partial) env.partialDebuffs = { ...env.partialDebuffs, [key]: partial };
+    else delete env.partialDebuffs?.[key];
+    const pct = (x: number) => `${Math.round(x * 100)}%`;
+    added.push(`${LABELS[key] ?? key}${from > 0 || to < 1 ? ` (${pct(from)} → ${pct(to)} of the kill)` : ''}`);
+  }
+  for (const section of ['raidBuffs', 'partyBuffs', 'individualBuffs'] as const) {
     const target = env[section] as Record<string, unknown>;
     const keys = new Set(others.flatMap((o) => Object.keys(o[section])));
     for (const key of keys) {

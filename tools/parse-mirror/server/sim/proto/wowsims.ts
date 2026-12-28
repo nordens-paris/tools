@@ -1215,6 +1215,7 @@ export interface Debuffs {
   vindication?: boolean;
   thunderfury?: boolean;
   punctureArmor?: number;
+  loggedSunders?: number[];
 }
 export interface DetailedResultsUpdate {
   runData?: SimRunData;
@@ -1586,6 +1587,12 @@ export interface ItemSwap {
   items?: ItemSpec[];
   prepullBonusStats?: UnitStats;
 }
+export interface LoggedHit {
+  atSec?: number;
+  rage?: number;
+  enrageSec?: number;
+  enrageCrit?: boolean;
+}
 export interface Mage {
   options?: Mage_Options;
 }
@@ -1827,6 +1834,7 @@ export interface Player {
   weaponSkills?: WeaponSkillValue[];
   healingModel?: HealingModel;
   database?: SimDatabase;
+  loggedHits?: LoggedHit[];
 }
 export interface PlayerStats {
   baseStats?: UnitStats;

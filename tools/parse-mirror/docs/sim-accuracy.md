@@ -94,9 +94,9 @@ Fire Elemental (see below). Balance druids' Starfire and Moonfire hit 7–9 % ha
 than in WoWSims for everyone (not explained yet; Curse of the Elements on arcane and Moonfury are included),
 but they cast fewer Starfires than the sim, so they end up slightly under 100 %.
 
-What's left is mostly things the sim can't do: warriors standing in boss AoE for rage (two top
-Rage Winterchill warriors took 26–35k Death & Decay damage, about 250 rage/min; shown as "Rage
-from damage taken" with a finding), and players who beat WoWSims' default rotation (bigger Executes
+What was left was mostly things the sim couldn't do: warriors standing in boss AoE for rage (two top
+Rage Winterchill warriors took 26–35k Death & Decay damage, about 250 rage/min; the sims replay it now,
+see Hits taken under the DPS gap), and players who beat WoWSims' default rotation (bigger Executes
 after pooling rage).
 
 ## Crit: no adjustment needed
@@ -158,12 +158,38 @@ Every ± in the UI is a 95 % interval (1.96 standard errors). There are three ki
   they still pair; `pairedSe` adds the noise of your remaining iterations. At 500 and 250 iterations on six specs, the ± on
   Gear & buffs grew from 2.6–5.8 to 3.0–6.5 DPS, Kill time from 1.1–3.1 to 1.5–4.1 and Play from 2.6–5.9 to 3.0–6.9 (sim noise only,
   unscaled). The group's average sim moved by at most 2 DPS and your relative execution by at most 0.2 points.
-- **The tiles** (Gear & buffs, Kill time, Play, Luck) are averages over the group. The group is
+- **Boss debuffs up for part of the kill** split a DPS sim's iterations over the sets of debuffs in the log (`debuffSplit.ts`). Sunder
+  Armor is worth 13–16 % to Fury, Marksmanship and Subtlety, Faerie Fire or Curse of Recklessness 4–5 %, Curse of the Elements 5–9 % to
+  casters. Against separate sims of every set, over 58 players' kills: median 0.1 % and at most 1.1 % off; counting 40 % as all of
+  it was up to 2.9 % off there, and by the same worths up to 12 % on the guild's kills. It takes no account of when in the kill the
+  debuff was down: Sunder missing in the execute phase costs more. TBC's time windows gave the same as such a mix (below: 2,354 DPS
+  against 2,350).
+- **Debuffs are the boss's own, over the time the player was on it** (`analysis/bossDebuffs.ts`). The debuffs table counts every enemy, so
+  adds kept debuffs "up" (Restoration of Ala'ro: Sunder Armor 100 % on all enemies, 51 % on the boss), and a boss out of reach loses them
+  without costing damage. More than 8 s without a hit on the boss is time away. For a Marksmanship Hunter on Gharalis, Faerie Fire went from 87 to 77 %
+  and Execution from 82.1 to 84.8 %; for an Affliction Warlock nothing moved.
+- **A poor fit** (`poorFit`): with `k` outside 85–115 % the Sim tab says that the split between gear and play is less certain. Arcane Mage
+  was the spec furthest off (117–190 % above; 160 % on Bandalar, 111 % since its sim casts Arcane Explosion on the adds).
+- **Time dead** takes the sim of the time a player was dead out of Execution and Play. A plain share of the kill would be close
+  for most specs, but not for warriors. Damage done by halfway, median of 51 top parses on Bandalar and Gharalis: Fire 50 %,
+  Subtlety 49 %, Enhancement 47 %, Affliction 53 %, Marksmanship 50–53 %, Frost 43 %, Fury 38 %. So it goes by when the players
+  who lived did their damage. Checked by cutting the logs of 33 players who lived off at 30, 50 and 75 % of the kill (Fury, Fire,
+  Affliction; each against the others in their group) and comparing Execution with their whole kill: the median lands at
+  97–104 % of it, where a plain share of the kill gives 60–81 % for Fury and 84–100 % for Fire. One player's own pace can be far
+  from the group's, so an early death leaves Execution uncertain: 73–138 % at 30 % of the kill, 82–119 % at 75 %.
+- **Hits taken** (warriors) is the difference between a player's sim with and without the rage and Enrages the log's hits gave
+  them (`analysis/hits.ts`, `wowsims-patches/logged-hits.patch`), less the same for you. Gear & buffs and Kill time compare sims
+  without them; Execution and Play use the full sim. Rage follows WoWSims' own rules: a melee swing counts its damage before
+  armor, everything else twice what it did, both times 0.6 × 2.5 / 243.6. The rage bars in the logs agree: Thorns hits on
+  Bandalar gave 1.25 times the plain 2.5 / 243.6 where the rule says 1.2 (median of 114), and Berserker Rage doesn't change it. A simmed
+  boss that swings at the player was the wrong way: Enrage was up 80–86 % of the kill against 0–51 % in the logs, and Retaliation hit back.
+  On one Bandalar kill it took the group's scale from 116 % to 105 % (500 iterations), and Hits taken was 66 ± 7 of the group's DPS lead.
+- **The tiles** (Gear & buffs, Kill time, Hits taken, Time dead, Play, Luck) are averages over the group. The group is
   the comparison, not a sample: the question is how you did against exactly those players,
   not what another top 10 would say. So the tiles' ± only comes from what's measured with noise.
   The server computes the sim's noise in the group's average paired iteration by iteration
   (`groupGapSe`): for each iteration the group's average difference to you (gear: their setup at
-  your kill time − yours; kill: their kill time − yours; play: their own sim − yours), and the standard error of
+  your kill time − yours; kill: their kill time − yours; hits: what theirs add − what yours add; play: their own sim − yours), and the standard error of
   that. It's put on your row (`noise.group`) and multiplied by k in the browser. Play and Luck also get
   the noise in the luck numbers (`estimateSeDps`, the group's average and yours added in quadrature). Saved
   results without `noise.group` get an upper bound: the average of the players' standard errors.
@@ -280,9 +306,15 @@ more, rogues the same.
 
 ## Patches in WoWSims (`wowsims-patches/`)
 
-Two are built into the Forever sim by `scripts/build-wowsims.mjs`:
+Four are built into the Forever sim by `scripts/build-wowsims.mjs`:
 
 - **`request-error-text.patch`:** `raidSimJson` returns the protobuf error instead of `null`.
+- **`logged-hits.patch`:** a player field, `logged_hits`, with rage at given times and a warrior's Enrage for as long as it was up in
+  the log (10 % physical damage at five points, 25 % when a crit started it). Nothing has to attack the player. An Enrage the sim starts itself,
+  from a sapper charge, still works. A sim without the field gives exactly what it gave before the patch.
+- **`logged-sunders.patch`:** a debuff field, `logged_sunders`, with when other warriors' Sunder Armor landed in the log. With `sunder_armor` set, each is
+  a stack at its time and runs out after 30 s, in place of the raid's usual five that never do. The simmed warrior stacks and refreshes the same debuff.
+  A sim without the field gives exactly what it gave before the patch.
 - **`timed-adds.patch`:** a target AI, preset 99990 "Timed Add", that spawns and dies at the times in its target
   inputs (spawn, death, kill share), so a sim can fight the adds a log had, each in its own window. Upstream's
   "Dynamic Adds" AI only repeats one wave on a timer. It uses the sim's own target enabling, so the APLs' target
@@ -419,7 +451,7 @@ the usual totems up.
   110 DPS, its landing not counted, on Bandalar (17 of 74 warlocks brought one) and 97–117 on the other bosses with more than one.
   Nobody used one on five of the 13 bosses: with a 1-hour cooldown it's one or two bosses a night.
 - Adds are simmed from the player's own hits (forever.md, Adds); a boss that can't be hit for a while isn't, and
-  rotations without AoE in WoWSims (Arcane, Fire, rogues, Feral, Retribution) stay on the boss. Shadow only puts Shadow Word: Pain on the adds.
+  rotations without AoE in WoWSims (rogues, Feral, Retribution) stay on the boss; Fire and Arcane have none either, but their sims get the AoE spells the player cast (v0.9.23 and v0.9.25). Shadow only puts Shadow Word: Pain on the adds.
 - Real warriors spam Execute under 20 %; WoWSims' APL keeps Bloodthirst/Whirlwind above it.
 - Self-buffs (armor, Shadowform) and totems before the pull are assumed, not measured.
 - Some consumables (unknown Well Fed buffs, rare oils) aren't wired to the sim; they're shown

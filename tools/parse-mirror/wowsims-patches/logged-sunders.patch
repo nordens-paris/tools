@@ -1,0 +1,58 @@
+diff --git a/proto/buffs.proto b/proto/buffs.proto
+--- a/proto/buffs.proto
++++ b/proto/buffs.proto
+@@ -100,4 +100,8 @@ message Debuffs {
+ 	bool vindication = 21;
+ 	bool thunderfury = 22;
+ 	int32 puncture_armor = 23;
++
++	// Parse Mirror: when the other warriors' Sunder Armor landed in a log, in seconds. With sunder_armor set, those
++	// replace the raid's usual five stacks.
++	repeated double logged_sunders = 9990;
+ }
+diff --git a/sim/core/buffs/drivers.go b/sim/core/buffs/drivers.go
+--- a/sim/core/buffs/drivers.go
++++ b/sim/core/buffs/drivers.go
+@@ -471,7 +471,11 @@ func driveJudgementOfWisdom(target *core.Unit, _ *proto.Debuffs, _ *proto.Raid)
+ // does not land, and once Expose Armor takes the sunder off, the raid's copy
+ // stays off. With a warrior in the raid the raid's copy is the player's own,
+ // which the warrior's Sunder Armor stacks, so the target carries one.
+-func driveSunderArmor(target *core.Unit, _ *proto.Debuffs, raid *proto.Raid) {
++func driveSunderArmor(target *core.Unit, debuffs *proto.Debuffs, raid *proto.Raid) {
++	if len(debuffs.LoggedSunders) > 0 {
++		replayLoggedSunders(target, debuffs.LoggedSunders, raid)
++		return
++	}
+ 	aura := core.MakePermanent(NewSpellDataSunderArmorAura(target, raidHasClass(raid, proto.Class_ClassWarrior), 0))
+ 
+ 	scheduledAura(aura, core.PeriodicActionOptions{
+diff --git a/sim/core/buffs/logged_sunders.go b/sim/core/buffs/logged_sunders.go
+new file mode 100644
+--- /dev/null
++++ b/sim/core/buffs/logged_sunders.go
+@@ -0,0 +1,25 @@
++package buffs
++
++import (
++	"github.com/wowsims/forever/sim/core"
++	"github.com/wowsims/forever/sim/core/proto"
++)
++
++// Parse Mirror: the other warriors' Sunder Armor from a log, each a stack at the time it landed there. The debuff runs
++// out as usual, so with a warrior in the raid the player's own Sunder Armor stacks the rest and keeps it up.
++func replayLoggedSunders(target *core.Unit, landedAtSec []float64, raid *proto.Raid) {
++	aura := NewSpellDataSunderArmorAura(target, raidHasClass(raid, proto.Class_ClassWarrior), 0)
++	target.RegisterResetEffect(func(sim *core.Simulation) {
++		for _, at := range landedAtSec {
++			pa := sim.GetConsumedPendingActionFromPool()
++			pa.NextActionAt = core.DurationFromSeconds(at)
++			pa.Priority = core.ActionPriorityDOT
++			pa.OnAction = func(sim *core.Simulation) {
++				if !target.RaidDebuffsDisabled() {
++					AddSunderArmorStack(sim, aura)
++				}
++			}
++			sim.AddPendingAction(pa)
++		}
++	})
++}

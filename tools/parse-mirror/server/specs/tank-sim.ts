@@ -2,6 +2,7 @@
 // analyze). This lets the tank sims reuse the DPS fight collector (gear, race, talents, raid
 // buffs) and request builder. Talents, options and rotations are WoWSims' own tank presets.
 // All three run on WoWSims Forever.
+import { SUNDER_ARMOR } from '../analysis/debuffCasts.ts';
 import { tankSpecs } from './tanks.ts';
 import type { SpecConfig } from './types.ts';
 import { DEATH_WISH, RECKLESSNESS, RETALIATION_TIMED, warriorBase, warriorOptions } from './warrior.ts';
@@ -16,7 +17,7 @@ const FRENZIED_REGENERATION = 22842;
 
 const gcdOf = (className: string) => tankSpecs.find((t) => t.className === className)!.gcd;
 
-const tankSim = (spec: Omit<SpecConfig, 'caster' | 'activityLabel' | 'gapThresholdSec' | 'trackedCasts' | 'efficiency' | 'castLabels' | 'uptimes' | 'expectedAbilities' | 'gcdSec'>): SpecConfig => ({
+const tankSim = (spec: Omit<SpecConfig, 'caster' | 'activityLabel' | 'gapThresholdSec' | 'trackedCasts' | 'efficiency' | 'castLabels' | 'uptimes' | 'expectedAbilities' | 'gcdSec' | 'tankOpener'>): SpecConfig => ({
   caster: false,
   activityLabel: 'GCD usage',
   gapThresholdSec: 3,
@@ -26,6 +27,7 @@ const tankSim = (spec: Omit<SpecConfig, 'caster' | 'activityLabel' | 'gapThresho
   uptimes: [],
   expectedAbilities: [],
   gcdSec: 1.5,
+  tankOpener: true,
   ...spec,
 });
 
@@ -38,6 +40,11 @@ export const tankSimSpecs: Record<string, SpecConfig> = {
     gcdAbilities: gcdOf('Warrior'),
     cooldowns: ['Shield Wall', 'Last Stand', 'Shield Block', 'Bloodrage', 'Retaliation', 'Recklessness', 'Death Wish'],
     rageFromDamageTaken: true,
+    tankDebuffs: [
+      SUNDER_ARMOR,
+      { id: 11581, name: 'Thunder Clap' },
+      { id: 11556, name: 'Demoralizing Shout' },
+    ],
     // The DPS warriors' hit: gear hit rating against the weapon-skill miss table.
     hit: warriorBase.hit,
     // The sim's builds (ui/specs/warrior/protection/presets.ts), only when the log has no talent tree.
@@ -65,7 +72,7 @@ export const tankSimSpecs: Record<string, SpecConfig> = {
         { spellId: 12975, name: 'Last Stand' },
       ],
       notes: [
-        'The rotation is WoWSims Forever’s Protection Warrior APL: Bloodrage, Battle Shout and Defensive Stance before the pull, then Revenge, Shield Slam, Bloodthirst or Mortal Strike if talented, Sunder Armor to five, Demoralizing Shout and Thunder Clap kept up, and Heroic Strike with spare rage.',
+        'The rotation is WoWSims Forever’s Protection Warrior APL: Bloodrage, Battle Shout and Defensive Stance before the pull, then Revenge, Shield Slam, Bloodthirst or Mortal Strike if talented, Sunder Armor to five, Demoralizing Shout and Thunder Clap kept up, and Heroic Strike with spare rage. Other warriors’ Sunder Armor lands when it did in the log, and the simmed tank stacks the rest; in the opener they cast theirs when you did. Thunder Clap and Demoralizing Shout only come from the raid if others cast most of them.',
         'Retaliation, Recklessness, Death Wish, Shield Wall and Last Stand are used when you first used them in the log (Retaliation before the pull if you cast it then), or never if you didn’t; Retaliation and Recklessness with a swap to their stance and back. Potions go at low health; the simmed tank is healed as you were, so those are rare.',
       ],
       distanceFromTarget: 5,

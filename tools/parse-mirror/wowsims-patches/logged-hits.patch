@@ -1,0 +1,107 @@
+diff --git a/proto/api.proto b/proto/api.proto
+--- a/proto/api.proto
++++ b/proto/api.proto
+@@ -103,6 +103,17 @@ message Player {
+ 
+ 	// Items/enchants/etc to include in the database.
+ 	SimDatabase database = 50;
++
++	// Parse Mirror: what the hits the player took in a log gave them, in order of time.
++	repeated LoggedHit logged_hits = 9990;
++}
++
++message LoggedHit {
++	double at_sec = 1;
++	double rage = 2;
++	// Seconds a warrior's Enrage was up from here, 0 for none, and whether a crit started it.
++	double enrage_sec = 3;
++	bool enrage_crit = 4;
+ }
+ 
+ message Party {
+diff --git a/sim/core/character.go b/sim/core/character.go
+--- a/sim/core/character.go
++++ b/sim/core/character.go
+@@ -115,6 +115,7 @@ func NewCharacter(party *Party, partyIndex int, player *proto.Player) Character
+ 			ChannelClipDelay:        max(0, time.Duration(player.ChannelClipDelayMs)*time.Millisecond),
+ 			channelClipDelayMax:     time.Duration(player.ChannelClipDelayMaxMs) * time.Millisecond,
+ 			StartDistanceFromTarget: player.DistanceFromTarget,
++			loggedHits:              player.LoggedHits,
+ 			DistanceFromTarget:      player.DistanceFromTarget,
+ 		},
+ 
+diff --git a/sim/core/logged_hits.go b/sim/core/logged_hits.go
+new file mode 100644
+--- /dev/null
++++ b/sim/core/logged_hits.go
+@@ -0,0 +1,27 @@
++package core
++
++import (
++	"time"
++)
++
++// Parse Mirror: what a player's hits taken gave them in a log (rage, and a warrior's Enrage), handed out again at the
++// same times. Nothing attacks the player in a DPS sim. A boss that did would hit at its own pace, start Enrage far more
++// often than a log's Thorns does, and draw counterattacks. The hits are in order of time.
++func (unit *Unit) replayLoggedHit(sim *Simulation, i int, metrics *ResourceMetrics) {
++	if i >= len(unit.loggedHits) {
++		return
++	}
++	hit := unit.loggedHits[i]
++	pa := sim.GetConsumedPendingActionFromPool()
++	pa.NextActionAt = DurationFromSeconds(hit.AtSec)
++	pa.OnAction = func(sim *Simulation) {
++		if hit.Rage > 0 {
++			unit.AddRage(sim, hit.Rage, metrics)
++		}
++		if hit.EnrageSec > 0 && unit.LoggedEnrage != nil {
++			unit.LoggedEnrage(sim, time.Duration(hit.EnrageSec*float64(time.Second)), hit.EnrageCrit)
++		}
++		unit.replayLoggedHit(sim, i+1, metrics)
++	}
++	sim.AddPendingAction(pa)
++}
+diff --git a/sim/core/rage.go b/sim/core/rage.go
+--- a/sim/core/rage.go
++++ b/sim/core/rage.go
+@@ -135,6 +135,7 @@ func (unit *Unit) EnableRageBar(options RageBarOptions) {
+ 		Duration: NeverExpires,
+ 		OnReset: func(aura *Aura, sim *Simulation) {
+ 			aura.Activate(sim)
++			unit.replayLoggedHit(sim, 0, rageFromDamageTakenMetrics)
+ 		},
+ 		OnSpellHitDealt: func(aura *Aura, sim *Simulation, spell *Spell, result *SpellResult) {
+ 			if unit.GetCurrentPowerBar() != RageBar {
+diff --git a/sim/core/unit.go b/sim/core/unit.go
+--- a/sim/core/unit.go
++++ b/sim/core/unit.go
+@@ -66,6 +66,9 @@ type Unit struct {
+ 	CreatureFamily proto.CreatureFamily
+ 	CreatureMana   bool // An enemy with mana to drain, a Paladin-class creature (EV-0303). Its pool never runs dry.
+ 
++	loggedHits   []*proto.LoggedHit                                       // Parse Mirror: see logged_hits.go.
++	LoggedEnrage func(sim *Simulation, duration time.Duration, crit bool) // Set by a warrior with the talent.
++
+ 	// Amount of time it takes for the human agent to react to in-game events.
+ 	ReactionTime    time.Duration
+ 	reactionTimeMax time.Duration // Above the reaction the settings give, ReactionTime is drawn evenly between the two.
+diff --git a/sim/warrior/talents_fury.go b/sim/warrior/talents_fury.go
+--- a/sim/warrior/talents_fury.go
++++ b/sim/warrior/talents_fury.go
+@@ -161,6 +161,15 @@ func (warrior *Warrior) registerEnrage() {
+ 		warrior.activateGoreDrinker(sim)
+ 	}
+ 
++	// Parse Mirror: an Enrage from a log, for as long as it was up there (core/logged_hits.go).
++	warrior.LoggedEnrage = func(sim *core.Simulation, duration time.Duration, crit bool) {
++		usual := warrior.EnrageAura.Duration
++		warrior.EnrageAura.Duration = duration
++		warrior.EnrageAura.Deactivate(sim)
++		apply(sim, crit)
++		warrior.EnrageAura.Duration = usual
++	}
++
+ 	// The talent's proc chance is the crit's, the tooltip's $h. The chance for any other damaging hit is its second
+ 	// effect.
+ 	critChance, hitChance := row.StatedChance(), row.EffectN(2).Percent()

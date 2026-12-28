@@ -107,7 +107,8 @@ function PeerMatch({ analysis: a, onTab }: { analysis: HealerAnalysis; onTab: (t
   const g = a.group;
   const peers = a.peers;
   const yourPerHealer = a.raid.dtps / Math.max(1, a.raid.healers);
-  const theirPerHealer = median(peers.map((p) => p.peer.raid.dtpsPerHealer));
+  // From their logs, as yours: the ranking's number leaves absorbed damage out.
+  const theirPerHealer = median(peers.map((p) => p.context.raidDtps / Math.max(1, p.context.raidHealers)));
   return (
     <section className="panel">
       <div className="panel-head">
@@ -163,7 +164,7 @@ function PeerMatch({ analysis: a, onTab }: { analysis: HealerAnalysis; onTab: (t
   );
 }
 
-const RESPONSE_KEYS = ['reaction', 'first', 'saves', 'idle', 'cancelLost', 'preheal'];
+const RESPONSE_KEYS = ['reaction', 'answered', 'first', 'saves', 'idle', 'cancelLost', 'preheal'];
 
 export function HealerPage({
   analysis: a,
@@ -184,7 +185,7 @@ export function HealerPage({
       <DeathBanner
         death={a.died}
         durationSec={a.durationSec}
-        counts="Healing per second and the other numbers here count the whole kill, so the time you were dead weighs on them."
+        counts="Healing per second and your share of the raid's healing count the whole kill, so the time you were dead weighs on them. Idle time, casting time, reaction and the healer score leave it out."
       />
       <HealerKpis analysis={a} />
       {tab === 'Overview' && (

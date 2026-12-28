@@ -131,14 +131,16 @@ export interface IdleGap {
   bossHpEnd?: number;
   /** How many of the players compared with had a gap at the same point (see idleShare). */
   sharedBy?: number;
+  /** Seconds of it that at least half of them were idle there too; the rest is the player's own. */
+  sharedSec?: number;
 }
 
 export interface IdleShare {
   align: GapAlignment;
-  /** Players compared with; a gap is shared when at least half of them had one there. */
+  /** Players compared with; a second of a gap is shared when at least half of them were idle there that long. */
   compared: number;
   sharedSec: number;
-  /** Gap time most of the others didn't have. */
+  /** The rest of the gap time: what most of the others didn't have. */
   avoidableSec: number;
   /** Casters: what the avoidable time cost at your DPS while casting. */
   avoidableDps?: number;
@@ -191,16 +193,17 @@ export interface PlayerFight {
   casts: AbilityCasts[];
   consumes: ConsumeUse[];
   cooldowns: CooldownUse[];
-  /** Share of the fight spent casting or on the GCD, 0..100. */
+  /** Share of the time alive spent casting or on the GCD, 0..100. */
   activePct: number;
-  /** Idle stretches between casts/GCDs, longest first (seconds into the fight). */
+  /** Idle stretches between casts/GCDs while alive, longest first (seconds into the fight). */
   gaps: IdleGap[];
+  /** Seconds alive without casting or being on the GCD. */
   idleSec: number;
   /** Which idle time the comparison group had too, and how much was yours alone (since v0.4.0). */
   idleShare?: IdleShare;
   /** Share of direct shadow hits that had Improved Shadow Bolt (0..100), when it can be told. */
   isbHitPct?: number;
-  /** Rage classes: rage per minute from damage taken, and what most of that damage was. */
+  /** Rage classes: rage per minute from damage taken, and what gave most of it. */
   rageFromDamageTaken?: { perMinute: number; mainSource?: string };
   /** Hit chance from rating and talents, against the cap for a raid boss. */
   /** whiteCapPct: dual wielders' cap for white hits (the special cap plus 19%). */
@@ -382,29 +385,39 @@ export interface SimPlayerResult {
   partialSim?: true;
   actualDps: number;
   simDps: number;
-  /** The sim of this player's setup on your kill time (the difference to simDps is kill length). */
+  /** The sim of this player's setup on your kill time, without hits taken (the difference to simDps − hitsSimDps is kill length). */
   simDpsOnYourTime?: number;
+  /** Warriors: the part of simDps from the rage and Enrage of the hits they took in the log (server/analysis/hits.ts). */
+  hitsSimDps?: number;
   durationSec?: number;
-  /** Actual DPS as a percentage of what the sim says their setup could do. */
+  /** The player died: seconds they were dead, and the part of simDps their sim did in that time. */
+  deadSec?: number;
+  deadSimDps?: number;
+  /** Actual DPS as a percentage of what the sim says their setup could do in the time they were alive. */
   executionPct: number;
-  /** executionPct relative to the top players' median (100 = as well as the median top player). */
+  /**
+   * executionPct relative to the top players' median (100 = as well as the median top player); executionPct itself in a
+   * group too small to scale by (dpsGap.ts simIsScaled).
+   */
   relativePct: number;
   luck: LuckSummary;
   /** relativePct with luck taken out of the actual DPS. */
   luckAdjustedPct: number;
   /**
    * The sims' own noise, in simmed DPS: standard error of simDps, and of the paired differences
-   * behind the gear part (simDpsOnYourTime − your simDps) and the kill part (simDps − simDpsOnYourTime).
+   * behind the gear part (simDpsOnYourTime − your simDps), the kill part (simDps − simDpsOnYourTime), both without
+   * hitsSimDps, and hitsSimDps itself.
    */
   noise?: {
     simSe: number;
     gearSe?: number;
     killSe?: number;
+    hitsSe?: number;
     /**
-     * Your row only: the standard error of the group's average gear, kill and play differences to
+     * Your row only: the standard error of the group's average gear, kill, hits and play differences to
      * you from the sims' noise, paired by iteration (server/sim/noise.ts groupGapSe). Unscaled.
      */
-    group?: { gearSe: number; killSe: number; playSe: number };
+    group?: { gearSe: number; killSe: number; playSe: number; hitsSe?: number };
   };
   /** Per-ability real and simmed DPS, for Play by ability (shared/dpsGap.ts playByAbility). */
   abilities?: AbilityPlay[];
@@ -415,7 +428,7 @@ export interface AbilityPlay {
   name: string;
   /** Damage on the boss ÷ kill length. */
   realDps: number;
-  /** The sim's damage per iteration ÷ kill length (DoT ticks included). */
+  /** The sim's damage per iteration ÷ kill length (DoT ticks included). For a player who died, only what falls in their time alive, as for simCasts. */
   simDps: number;
   /** Casts on the kill, and per sim iteration. With byHits, hits and misses instead (Melee, procs, pets). */
   casts: number;
@@ -453,8 +466,8 @@ export interface RaidBoss {
   bestPercentile?: number;
   /** Seconds into the kill the player died, if they did. */
   diedAtSec?: number;
-  /** Place among the raid's DPS players on this kill (1 = most damage). */
-  raidRank?: { rank: number; of: number };
+  /** Place among the raid's DPS players on this kill (1 = most damage), and among those of the player's kind (none when they were the only one). */
+  raidRank?: { rank: number; of: number; among?: { role: 'melee' | 'ranged'; rank: number; of: number } };
   /** DPS of the comparison players (RaidSummary.peers) on this kill, by source. */
   peerDps: Record<number, number>;
   consumes?: GuildFight['consumes'];
@@ -638,6 +651,8 @@ export interface HealerUpkeep {
   /** Uptime on that target, 0-1. */
   uptime: number;
   targets: number;
+  /** How many players had it at a time, on average while the healer was alive. */
+  average: number;
   /** Lifebloom: share of the fight at 3 stacks on that target. */
   stack3?: number;
 }
@@ -659,6 +674,10 @@ export interface HealerMetrics {
   name: string;
   /** Kill length, for rows that would otherwise favour shorter kills. */
   durationSec: number;
+  /** Seconds the healer was dead: the score's HPS leaves them out, as idle time and activity do. */
+  deadSec?: number;
+  /** Dead when the kill ended: their mana at the end is from when they died. */
+  deadAtEnd?: boolean;
   /** Class-spec icon, e.g. "Priest-Holy". */
   icon: string;
   specLabel: string;
@@ -684,8 +703,11 @@ export interface HealerMetrics {
     lowest: number;
     end: number;
     secBelow10: number;
-    /** Effective healing per point of mana spent. */
+    /** Effective healing per point of mana spent on heals. */
     healPerMana: number;
+    /** Mana spent on spells that don't heal (dispels, totems, damage), in all and per spell. */
+    other: number;
+    otherSpells: { name: string; amount: number }[];
   };
   manaGained: { name: string; amount: number }[];
   /** Mana gains lost to a full mana bar. */
@@ -698,7 +720,11 @@ export interface HealerMetrics {
   cancels: { count: number; started: number; secLost: number; likelyTopped: number };
   /** Heals on tanks started at 90%+ HP, vs heals started after the damage. */
   tankPreheal?: { preheals: number; reactive: number; prehealEffective?: number; reactiveEffective?: number };
-  reaction: { drops: number; answered: number; medianSec?: number; firstResponder?: number };
+  /**
+   * Players they heal dropping below 50%: how many they answered within 6 s with a heal, shield or heal over time, and the
+   * median time over the `timed` answers they chose after the drop.
+   */
+  reaction: { drops: number; answered: number; timed: number; medianSec?: number; firstResponder?: number };
   saves: number;
   /** Share of the time alive spent casting (0-1). */
   activity: number;
@@ -785,6 +811,10 @@ export interface HealerRow {
   format: 'pct' | 'num' | 'sec' | 'int' | 'dec';
   /** Unset for context rows: shown, never judged. */
   higherIsBetter?: boolean;
+  /** How far chance alone can move the number on one kill: a gap to the peers within it is about level. */
+  luck?: number;
+  /** `median` is the share over all the peers' tries together, not the middle peer's (a few tries each say little). */
+  pooled?: boolean;
   hint?: string;
 }
 
@@ -1004,6 +1034,25 @@ export interface TankOpener {
   abilities: Record<string, number>;
   /** Everything from the pull to the end of the window. */
   actions: TankOpenerAction[];
+  /** Warriors: how the enemy they opened on got to five Sunder Armor (not when it had Expose Armor instead). */
+  sunders?: TankSunders;
+  /** The enemy they tanked swung at someone who isn't a tank in their first 20 s of fighting (after its first swing at them, if that came by then). Not known for peers. */
+  lost?: { atSec: number; name: string }[];
+}
+
+/** The first five Sunder Armor on the enemy a warrior opened on. */
+export interface TankSunders {
+  /** The enemy. */
+  on: string;
+  /** When it had five, seconds after the tank's first attack on it; missing when it never did. */
+  fiveSec?: number;
+  /** Who cast the five (without five: those landed in the first 20 s). */
+  own: number;
+  others: { name: string; casts: number }[];
+  /** The tank's casts on the way there that missed, were dodged or parried. */
+  missed: number;
+  /** Fury and Arms Warriors in the raid. */
+  dpsWarriors: number;
 }
 
 /** How the enemy they tanked swung at them, from the log; the tank sims are set up from this. */
@@ -1033,9 +1082,11 @@ export interface TankMetrics {
     armorReduction: number;
     maxHp: number;
     maxHpFrom: 'log' | 'damage' | 'stamina';
-    /** Health / (1 - armor reduction). */
+    /** Health / (1 - armor reduction), without an armor potion or a healer's armor proc. */
     effectiveHealth: number;
     stamina: number;
+    /** The armor potion they had up the longest, and their effective health while it was up. */
+    armorPotion?: { name: string; uptime: number; effectiveHealth: number };
   };
   gear?: TankGear;
   swings: TankSwings;
@@ -1048,6 +1099,7 @@ export interface TankMetrics {
   threatDrops: { name: string; atSec: number }[];
   taunts: { name: string; atSec: number; target?: string }[];
   threat: {
+    /** Threat per second on every enemy. */
     tps: number;
     /** Threat per second over the first 5, 10 and 20 seconds. */
     opener: [number, number, number];
@@ -1067,6 +1119,8 @@ export interface TankMetrics {
   bossMelee?: TankBossMelee;
   nearDeaths: number;
   died: boolean;
+  /** Seconds they were dead: the tank sims hold their threat against the time alive. */
+  deadSec?: number;
 }
 
 export interface TankFightSummary {
@@ -1080,8 +1134,10 @@ export type TankTab = 'Overview' | 'Survivability' | 'Swings' | 'Mitigation' | '
 
 /** The opener next to the peers': fine, or held back mostly by a later start, bad luck or the rotation. */
 export interface TankOpenerVerdict {
-  /** 'mixed': no part is close to half the gap. */
-  verdict: 'fine' | 'start' | 'luck' | 'rotation' | 'mixed';
+  /** 'mixed': no part is close to half the gap. 'sunders': low, but the boss had five Sunder Armor in time and turned on nobody else. */
+  verdict: 'fine' | 'sunders' | 'start' | 'luck' | 'rotation' | 'mixed';
+  /** Warriors: seconds from the first attack to five Sunder Armor, yours and the peers' median, and whether yours took too long. */
+  sunders?: { you?: number; peers?: number; slow: boolean };
   /** Threat per second from the pull: yours and the peers' median. */
   tps: number;
   peerTps: number;
@@ -1264,6 +1320,7 @@ export interface TankRaidRow {
   swings: number;
   /** Share of swings taken under Holy Shield / Shield Block (warriors, paladins). */
   coverage?: number;
+  /** Threat per second on the enemy they tanked. */
   tps: number;
   opener: number;
   cooldowns: number;

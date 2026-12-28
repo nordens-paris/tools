@@ -188,10 +188,10 @@ export function CooldownList({ analysis: a }: { analysis: HealerAnalysis }) {
 }
 
 const CAUSES = [
-  { key: 'ownChoice', label: 'Your choice', cls: 'ov-own', hint: 'Heal bigger than the gap when you committed' },
-  { key: 'othersFilled', label: 'Others healed first', cls: 'ov-others', hint: 'The gap was there, but other heals filled it before yours landed' },
+  { key: 'ownChoice', label: 'Your choice', cls: 'ov-own', hint: 'Heal, or a heal over time’s whole run, bigger than the gap when you committed' },
+  { key: 'othersFilled', label: 'Others healed first', cls: 'ov-others', hint: 'The gap was there, but other heals filled it before yours landed (heals on pets count here too)' },
   { key: 'chainHealBounces', label: 'Chain Heal bounces', cls: 'ov-bounce', hint: 'Jumps you don’t aim' },
-  { key: 'hotTicks', label: 'HoT ticks', cls: 'ov-hot', hint: 'Ticks on a full target' },
+  { key: 'hotTicks', label: 'HoT ticks', cls: 'ov-hot', hint: 'Ticks on a full target that weren’t your choice: others healed them first, or Wild Growth or a totem picked them' },
   { key: 'procHeals', label: 'Procs', cls: 'ov-proc', hint: 'Prayer of Mending, Holy Binding, Bloom, Light’s Vigil and other heals that fire on their own' },
 ] as const;
 
@@ -205,7 +205,7 @@ export function OverhealBars({ analysis: a }: { analysis: HealerAnalysis }) {
           <h2>Overheal by cause</h2>
           <p className="sub">
             Bar length is overheal as a share of everything you healed; the colours say why. Only <strong>your choice</strong> is on you: the heal was already bigger than
-            the missing health when you started casting (or when an instant landed).
+            the missing health when you started casting (or when an instant landed). A heal over time is judged by all it had in it.
           </p>
         </div>
         <div className="legend">

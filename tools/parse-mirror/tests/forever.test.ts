@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import { aplGroupsFor, loadRotation, raidAurasOf, setupFromRaw, unsimmedGear, type SimPlayerSetup } from '../server/sim/request.ts';
 import { startingStance, stancesFor } from '../server/analysis/stance.ts';
+import { warriorArms } from '../server/specs/warrior-arms.ts';
 import { warriorFury } from '../server/specs/warrior-fury.ts';
 import { imbueFromDamage } from '../server/specs/shaman-enhancement.ts';
 import { assignedJudgement } from '../server/specs/paladin-retribution.ts';
@@ -12,14 +13,16 @@ import { tankSpecFor } from '../server/specs/tanks.ts';
 import { buildEnvironment, slotAuras, weaponTotemUp } from '../server/sim/environment.ts';
 import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength } from '../server/analysis/auraSlots.ts';
 import { bossDodgePct, specialMissPct, spellMissPct } from '../server/analysis/weaponSkill.ts';
-import { debuffWindows, dropDungeonRuns, freeManaOf, isBossEnemy, isBossSource, talentPointsOf, talentsFromTree } from '../server/wcl/forever.ts';
+import { debuffWindows, raidBossesOnly, freeManaOf, isBossEnemy, isBossSource, isPullInfo, pullInfos, talentPointsOf, talentsFromTree } from '../server/wcl/forever.ts';
 import { isPending, optionalParses, percentileOf } from '../server/analysis/characters.ts';
-import { debuffsFor, diedAt, playerRaidBuffs, potionsUsed, raidDebuffs } from '../server/analysis/raidAudit.ts';
-import type { WclParse } from '../server/wcl/types.ts';
+import { debuffsFor, diedAt, placeAmongDps, playerRaidBuffs, potionsUsed, raidDebuffs, raidDps, withKillSpecs } from '../server/analysis/raidAudit.ts';
+import type { WclActor, WclParse } from '../server/wcl/types.ts';
 import { isPlayer, type WclCombatantInfo, type WclFight, type WclFightsResponse } from '../server/wcl/types.ts';
 import type { WclReader } from '../server/wcl/reader.ts';
 import { bossMeleeShare, bossMeleeShares, bossMeleeSwingShare, heldAuraBands, keptAuraUp, TANKED_SHARE } from '../server/analysis/tank/data.ts';
-import { flatThreat, ruleMult, talentDefense, talentThreatMult } from '../server/analysis/tank/metrics.ts';
+import { flatThreat, mitigationOf, ruleMult, talentDefense, talentThreatMult } from '../server/analysis/tank/metrics.ts';
+import { mitigationFindings } from '../server/analysis/tank/compare.ts';
+import type { TankMetrics } from '../shared/types.ts';
 import { FightModel } from '../server/analysis/healer/model.ts';
 import type { HealerFightData } from '../server/analysis/healer/data.ts';
 import { tankSpecs } from '../server/specs/tanks.ts';
@@ -27,7 +30,7 @@ import { tankSimSpecs } from '../server/specs/tank-sim.ts';
 import { foldTickedChannels, hitChance, manaTicksAsBuffs, petFamily, raidTotems, resourceAt } from '../server/analysis/collect.ts';
 import { hunterAplFile, hunterBeastMastery, hunterPet, hunterPlaystyle, hunterSurvival, hunterWhatIfs, missedWeaves, weaveDamage } from '../server/specs/hunter.ts';
 import { simRatesByName } from '../server/sim/luck.ts';
-import { mageAplFile, mageArmor, mageArcane } from '../server/specs/mage.ts';
+import { mageAplFile, mageArmor, mageArcane, mageFire } from '../server/specs/mage.ts';
 import { addNames, addsOf } from '../server/analysis/adds.ts';
 import { priestShadow } from '../server/specs/priest-shadow.ts';
 import { rogueCombat } from '../server/specs/rogue.ts';
@@ -44,20 +47,35 @@ import type { WclEvent } from '../server/wcl/types.ts';
 import type { WclClient } from '../server/wcl/client.ts';
 import { AUTO_HEALS, HEALER_COOLDOWNS, healerSpecFor } from '../server/specs/healers.ts';
 
-test('dungeon runs leave the boss lists, raid kills in the same report stay', () => {
+test('dungeons leave the boss lists, raid kills in the same report stay', () => {
   const resp = {
     fights: [
       { id: 6, name: 'Upper Blackrock Spire', boss: 10255, start_time: 0, end_time: 2_000_000, dungeonPulls: [{ boss: 3062 }] },
       { id: 8, name: 'Onyxia', boss: 251084, start_time: 2_600_000, end_time: 2_900_000, kill: true },
+      // Scholomance after the raid, logged boss by boss.
+      { id: 70, name: 'Kormok', boss: 3055, start_time: 3_000_000, end_time: 3_045_000, kill: true },
+      { id: 71, name: 'Trash', boss: 0, start_time: 3_050_000, end_time: 3_060_000 },
     ],
     friendlies: [],
     enemies: [],
   } as unknown as WclFightsResponse;
-  const out = dropDungeonRuns(resp);
-  assert.deepEqual(out.fights.map((f) => [f.id, f.boss]), [[6, 0], [8, 251084]]);
-  // A report without dungeon runs comes back as it was.
+  const out = raidBossesOnly(resp);
+  assert.deepEqual(out.fights.map((f) => [f.id, f.boss]), [[6, 0], [8, 251084], [70, 0], [71, 0]]);
+  assert.deepEqual(out.fights.filter((f) => f.dungeon).map((f) => f.id), [6, 70]);
+  // A report without dungeons comes back as it was.
   const raid = { fights: [resp.fights[1]], friendlies: [], enemies: [] } as unknown as WclFightsResponse;
-  assert.equal(dropDungeonRuns(raid), raid);
+  assert.equal(raidBossesOnly(raid), raid);
+});
+
+test('combatant infos that come seconds into the fight are found, with a second request only then', async () => {
+  const asked: [number, number][] = [];
+  const read = (at: number) => pullInfos(async (from, to) => (asked.push([from, to]), [{ type: 'combatantinfo', timestamp: at, sourceID: 1, gear: [], auras: [] }].filter((e) => e.timestamp >= from && e.timestamp <= to)), 10_000, 60_000);
+  assert.equal((await read(10_000)).length, 1);
+  assert.equal(asked.length, 1);
+  // Old Gloomlurker: 2.2 s in.
+  assert.equal((await read(12_155)).length, 1);
+  assert.deepEqual(asked.at(-1), [11_000, 15_000]);
+  assert.ok(isPullInfo({ type: 'combatantinfo', timestamp: 12_155 }, 10_000) && !isPullInfo({ type: 'combatantinfo', timestamp: 9_000 }, 10_000));
 });
 
 test("a log's talent tree becomes the sim's talent string", () => {
@@ -70,11 +88,11 @@ test("a log's talent tree becomes the sim's talent string", () => {
   assert.equal([...talents!].filter((c) => c !== '-').reduce((s, c) => s + Number(c), 0), 5);
 });
 
-test("the Fury APL still has every group the spec switches by the player's casts", () => {
-  for (const file of ['warrior-fury.apl.json', 'warrior-fury-2h.apl.json']) {
+test("the warrior APLs still have every group the spec switches by the player's casts", () => {
+  for (const [file, spec] of [['warrior-fury.apl.json', warriorFury], ['warrior-fury-2h.apl.json', warriorFury], ['warrior-arms.apl.json', warriorArms]] as const) {
     const apl = JSON.parse(readFileSync(`data/wowsims/${file}`, 'utf8')) as { groups?: { name: string }[] };
     const names = new Set((apl.groups ?? []).map((g) => g.name));
-    for (const group of Object.keys(warriorFury.sim.aplGroupsByCast ?? {})) assert.ok(names.has(group), `${file} has no group "${group}"`);
+    for (const group of Object.keys(spec.sim.aplGroupsByCast ?? {})) assert.ok(names.has(group), `${file} has no group "${group}"`);
   }
 });
 
@@ -745,6 +763,53 @@ test('the first death on a kill is found, deaths of others and outside the fight
   const ev = (timestamp: number, targetID: number, type = 'death') => ({ timestamp, targetID, type }) as unknown as WclEvent;
   assert.deepEqual(diedAt([ev(500, 17), ev(64000, 3), ev(98000, 17), ev(300000, 17)], f, 17), { diedAtSec: 97 });
   assert.deepEqual(diedAt([ev(98000, 17, 'cast')], f, 17), {});
+  // A hunter's Feign Death is logged as a death: only a real one after it counts.
+  const feign = { ...ev(64000, 17), feign: true } as WclEvent;
+  assert.deepEqual(diedAt([feign], f, 17), {});
+  assert.deepEqual(diedAt([feign, ev(98000, 17)], f, 17), { diedAtSec: 97 });
+});
+
+test('the place among the DPS leaves out healers and tanks who changed spec during the raid', () => {
+  const damage = { entries: [{ id: 1, icon: 'Mage-Fire', total: 900 }, { id: 2, icon: 'Druid-Guardian', total: 700 }, { id: 3, icon: 'Rogue-Combat', total: 500 }, { id: 4, icon: 'Priest-Holy', total: 10 }] } as Parameters<typeof placeAmongDps>[1];
+  // Players 2 and 4 changed spec, so the log's player list has only their class.
+  const raid = [{ id: 1, icon: 'Mage-Fire' }, { id: 2, icon: 'Druid' }, { id: 3, icon: 'Rogue-Combat' }, { id: 4, icon: 'Priest' }] as WclActor[];
+  const there = withKillSpecs(raid, damage);
+  assert.deepEqual(placeAmongDps(there, damage, 1), { rank: 1, of: 2 }, 'the only ranged DPS has no place among them');
+  assert.deepEqual(placeAmongDps(there, damage, 3), { rank: 2, of: 2 });
+  assert.equal(placeAmongDps(there, damage, 2), undefined, 'a tank on this kill has no place');
+  // With a second melee, both have a place among the melee; a hunter counts as ranged.
+  const more = { entries: [...damage.entries, { id: 5, icon: 'Warrior-Fury', total: 600 }, { id: 6, icon: 'Hunter-Marksmanship', total: 100 }] } as typeof damage;
+  const bigger = [...there, { id: 5, icon: 'Warrior-Fury' }, { id: 6, icon: 'Hunter-Marksmanship' }] as WclActor[];
+  assert.deepEqual(placeAmongDps(bigger, more, 3), { rank: 3, of: 4, among: { role: 'melee', rank: 2, of: 2 } });
+  assert.deepEqual(placeAmongDps(bigger, more, 6), { rank: 4, of: 4, among: { role: 'ranged', rank: 2, of: 2 } });
+});
+
+test('a player is compared with who played DPS in the raid, by the spec on each kill', () => {
+  const at = (...icons: string[]) => icons.map((icon, i) => ({ id: i + 1, icon })) as WclActor[];
+  // 1 is always a mage; 2 heals two of three kills; 3 tanks one of two; 4 only heals.
+  const kills = [at('Mage-Fire', 'Druid-Restoration', 'Warrior-Fury', 'Priest-Holy'), at('Mage-Fire', 'Druid-Restoration', 'Warrior-Protection', 'Priest-Holy'), at('Mage-Frost', 'Druid-Balance')];
+  const got = raidDps(kills);
+  assert.deepEqual(got.map((p) => [p.id, p.icon, [...p.dpsOn]]), [[1, 'Mage-Fire', [0, 1, 2]], [3, 'Warrior-Fury', [0]]]);
+});
+
+test('a warrior tank who never used Shield Block has it at 0, and is told', () => {
+  const swings = [1, 15, 2, 1].map((hitType, i) => ({ timestamp: i * 1000, hitType }));
+  const shield = { mitigation: ['Shield Block'], coversCrits: true };
+  const [never] = mitigationOf(shield, [], swings, 4000);
+  assert.deepEqual(never, { name: 'Shield Block', icon: 'ability_defend.jpg', uptime: 0, swingsCovered: 0, crushesCovered: 0, crushesUncovered: 1, critsUncovered: 1 });
+  const aura = { name: 'Shield Block', guid: 2565, abilityIcon: 'x.jpg', totalUptime: 2000, totalUses: 1, bands: [{ startTime: 900, endTime: 2900 }] };
+  const [used] = mitigationOf(shield, [aura], swings, 4000);
+  assert.deepEqual([used.uptime, used.swingsCovered, used.crushesCovered, used.critsUncovered], [0.5, 0.5, 1, 0]);
+  // Nobody swung at them, or a paladin without the talent: nothing to show.
+  assert.deepEqual(mitigationOf(shield, [], [], 4000), []);
+  assert.deepEqual(mitigationOf({ mitigation: ['Holy Shield'] }, [], swings, 4000), []);
+
+  const tank = (mitigation: TankMetrics['mitigation'], role = 'main') => ({ role, mitigation }) as TankMetrics;
+  const titles = (you: TankMetrics, peers: TankMetrics[]) => mitigationFindings(you, peers, shield).map((f) => [f.severity, f.title]);
+  assert.deepEqual(titles(tank([never]), [tank([used])]), [['high', 'Shield Block never used']]);
+  assert.deepEqual(titles(tank([never], 'off'), []), [['medium', 'Shield Block never used']]);
+  assert.deepEqual(titles(tank([never]), [tank([never])]), [], 'the peers didn’t use it either');
+  assert.deepEqual(titles(tank([used]), [tank([used])]), []);
 });
 
 test('bosses the log types as NPCs count as the boss on their encounter only', () => {
@@ -1384,6 +1449,29 @@ test('sim requests carry the adds as timed targets, except for tanks', () => {
   // Shadow Word: Pain on up to five targets. Its mana potion counts the targets too, but a potion is no AoE.
   assert.equal(rotation(priestShadow, 'priest-shadow.apl.json'), 'dots');
   assert.equal(rotation(warlockAffliction, 'warlock-sm-ruin.apl.json'), 'dots');
+});
+
+test('Fire mages use the AoE spells they cast in the log while three targets are up', () => {
+  const player = { name: 'P', race: 'RaceGnome', gear: [], consumes: [], flags: {}, talents: '', timing: { cooldowns: [] }, specOptions: {} };
+  const setup = (used: string[], aplFile = 'mage-fire.apl.json') => ({ ...player, aplFile, used: { used, ownAuras: [] } }) as never;
+  const aoe = (used: string[], aplFile?: string) => loadRotation(mageFire, setup(used, aplFile)).groups?.find((g) => g.name === 'AOE')?.actions as { action: Record<string, unknown> & { castSpell?: { spellId: { spellId: number } } } }[] | undefined;
+  const order = (used: string[]) => aoe(used)?.map((a) => a.action.castSpell?.spellId.spellId ?? 'move');
+  const [FLAMESTRIKE, BLAST_WAVE, ARCANE_EXPLOSION] = [10216, 13021, 10202];
+  assert.deepEqual(order(['Arcane Explosion', 'Blast Wave', 'Flamestrike']), [FLAMESTRIKE, 'move', BLAST_WAVE, ARCANE_EXPLOSION]);
+  assert.deepEqual(order(['Arcane Explosion']), ['move', ARCANE_EXPLOSION]);
+  // Flamestrike reaches from where the mage stands. It waits for Blast Wave only when there is one.
+  assert.deepEqual(order(['Flamestrike']), [FLAMESTRIKE]);
+  assert.ok(!JSON.stringify(aoe(['Flamestrike'])).includes('spellIsReady'));
+  assert.ok(JSON.stringify(aoe(['Flamestrike', 'Blast Wave'])![0]).includes('"spellIsReady":{"spellId":{"spellId":13021}}'));
+  // Only at three targets, after Evocation; without the spells the rotation stays as it is.
+  const list = loadRotation(mageFire, setup(['Arcane Explosion'])).priorityList;
+  const at = list.findIndex((i) => JSON.stringify(i.action.groupReference ?? '').includes('AOE'));
+  assert.ok(JSON.stringify(list[at - 1].action.groupReference).includes('Evocation'));
+  assert.deepEqual(list[at].action.condition, { cmp: { op: 'OpGe', lhs: { numberTargets: {} }, rhs: { const: { val: '3' } } } });
+  assert.equal(aoe(['Pyroblast']), undefined);
+  assert.equal(rotationAdds(mageFire, setup(['Pyroblast'])), 'none');
+  assert.equal(rotationAdds(mageFire, setup(['Blast Wave'])), 'aoe');
+  assert.equal(aoe(['Arcane Explosion'], 'mage-ffb.apl.json')?.length, 2);
 });
 
 test('warlocks Hellfire the adds when they did in the log, and Affliction keeps its DoTs on the boss', () => {

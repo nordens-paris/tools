@@ -50,7 +50,7 @@ export const healerSpecs: HealerSpec[] = [
     label: 'Restoration Shaman',
     wcl: { classId: 9, specId: 3 },
     signature: ['Earth Shield', 'Chain Heal', 'Riptide'],
-    upkeep: ['Earth Shield'],
+    upkeep: ['Earth Shield', 'Riptide'],
   },
   {
     icon: 'Druid-Restoration',
@@ -136,6 +136,9 @@ export const DISPELS = new Set([
 
 /** HoTs whose direct part (if any) isn't the point; used to find the target of the last direct heal. */
 export const HOTS = new Set(['Renew', 'Rejuvenation', 'Lifebloom', 'Regrowth', 'Riptide', 'Wild Growth']);
+
+/** Shields put on someone the healer picked. */
+export const SHIELDS = new Set(['Power Word: Shield']);
 
 /** Tank-spec icons (see tanks.ts), for working out how much of a healer's healing went to tanks. */
 export const TANK_ICON = { test: (icon: string) => TANK_ICONS.has(icon) };

@@ -59,7 +59,7 @@ for (const key of kills) {
     count.set(src, c);
     c.heals++;
     const t = e.timestamp;
-    if (!m.alive(tgt, t + WINDOW_MS)) continue; // they died anyway: the heal didn't save them
+    if (!m.livedOn(tgt, t, WINDOW_MS)) continue; // they died anyway: the heal didn't save them
     const max = m.maxHp(tgt).value;
     const removed = (amount / max) * 100;
     let refill = 0;

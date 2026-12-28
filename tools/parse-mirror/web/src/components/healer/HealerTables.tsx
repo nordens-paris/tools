@@ -28,7 +28,7 @@ export const iconOf = (icon: string) => {
 export function rowTone(r: HealerRow) {
   if (r.higherIsBetter === undefined || r.you === null || r.median === null) return 'neutral';
   const diff = r.you - r.median;
-  const scale = Math.max(Math.abs(r.median) * 0.1, r.format === 'pct' ? 0.03 : r.format === 'sec' ? 0.5 : r.format === 'int' ? 0.5 : 0.1);
+  const scale = Math.max(Math.abs(r.median) * 0.1, r.format === 'pct' ? 0.03 : r.format === 'sec' ? 0.5 : r.format === 'int' ? 0.5 : 0.1, r.luck ?? 0);
   if (Math.abs(diff) < scale) return 'neutral';
   return diff > 0 === r.higherIsBetter ? 'good' : 'bad';
 }
@@ -81,7 +81,7 @@ export function RowTable({ title, subtitle, rows, peers, byTone }: { title: stri
             )}
             {g.rows.map((r) => {
               const vals = r.peers.filter((v): v is number => v !== null);
-              const all = [...vals, r.you ?? 0];
+              const all = [...vals, r.you ?? 0, r.median ?? 0];
               const max = Math.max(...all, r.format === 'pct' ? 0.05 : 1) * 1.08;
               const pos = (v: number) => `${(Math.max(0, v) / max) * 100}%`;
               const tone = rowTone(r);
@@ -244,7 +244,7 @@ export function PeerTable({ analysis: a }: { analysis: HealerAnalysis }) {
                   </span>
                 </td>
                 <td className="num mono">{p.peer.raid.healers}</td>
-                <td className="num mono">{fmt(p.peer.raid.dtpsPerHealer)}</td>
+                <td className="num mono">{fmt(p.context.raidDtps / Math.max(1, p.context.raidHealers))}</td>
                 <td className="num mono">{p.peer.raid.deaths}</td>
                 <td className="num mono">{pct(p.tankShare)}</td>
                 <td className="num mono">{p.peer.consistency ? `${fmt(p.peer.consistency.median)} · ${p.peer.consistency.kills}` : '–'}</td>

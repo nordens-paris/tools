@@ -1,13 +1,31 @@
 // How Forever logs differ from what the rest of the code expects, fixed up in one place right after a read (the
 // cache keeps Warcraft Logs' raw responses). Pure functions without file reads: the browser's reader uses them too.
 //
-// - Dungeon runs: Warcraft Logs makes a whole dungeon run one fight, with the dungeon's ID as its boss. Runs aren't
-//   analyzed (only raid bosses are), so they leave the boss lists.
+// - Dungeons: Warcraft Logs makes a whole dungeon run one fight, with the dungeon's ID as its boss, or lists each of its
+//   bosses as a fight, also in a raid's log when the group went on to a dungeon. Only raid bosses are analyzed, so both
+//   leave the boss lists.
 // - Talents: combatant info gives Forever talents as talentTree [{id, rank}] (game TraitNodeEntry IDs) and leaves
 //   the old points-per-tree list empty. Both the talent string and that list are filled in from
 //   data/wowsims/talent-entries.json.
 import talentMap from '../../data/wowsims/talent-entries.json' with { type: 'json' };
+import { raidOf } from '../raids.ts';
 import type { WclCombatantInfo, WclFight, WclFightsResponse } from './types.ts';
+
+/**
+ * How long into a fight the combatant infos at its pull can come. Nearly always at once; Old Gloomlurker's come 2.2 s
+ * after Warcraft Logs starts the fight.
+ */
+const PULL_INFO_MS = 5000;
+/** Whether an event is a player's combatant info at this fight's pull. */
+export const isPullInfo = (e: { type?: string; timestamp: number }, start: number) => e.type === 'combatantinfo' && e.timestamp >= start && e.timestamp <= start + PULL_INFO_MS;
+
+/** Everyone's combatant info at a pull: one request, and one more for a fight whose infos come late. */
+export async function pullInfos(events: (from: number, to: number) => Promise<{ type?: string; timestamp: number }[]>, start: number, end: number): Promise<(WclCombatantInfo & { sourceID: number })[]> {
+  const read = async (from: number, to: number) => (await events(from, Math.min(end, to))).filter((e) => isPullInfo(e, start));
+  let found = await read(start, start + 1000);
+  if (!found.length && end > start + 1000) found = await read(start + 1000, start + PULL_INFO_MS);
+  return (found as unknown as (WclCombatantInfo & { sourceID: number })[]).map(normalizeCombatantInfo);
+}
 
 // Warcraft Logs' ranking zone by the game's map ID in a fight: Onyxia's Lair, Hyjal Summit, Barrow Deeps.
 const RANKING_ZONE_BY_MAP: Record<number, number> = { 249: 3001, 2981: 3002, 3052: 3003 };
@@ -24,12 +42,14 @@ export function reportZones(fights: Pick<WclFightsResponse, 'zone' | 'fights'>):
 }
 
 /**
- * The fight list with dungeon runs out of the boss lists: a run (a fight with dungeonPulls) gets boss 0, so it is
- * neither offered nor counted as a boss kill, also in reports that mix dungeon runs and raid kills.
+ * The fight list with only raid bosses in the boss lists: a dungeon run or a dungeon's boss (any encounter not in
+ * raids.ts RAID_ZONES) gets boss 0, so it is neither offered nor counted as a boss kill, also in reports that mix
+ * dungeons and raid kills.
  */
-export function dropDungeonRuns(resp: WclFightsResponse): WclFightsResponse {
-  if (!resp.fights.some((f) => f.dungeonPulls?.length)) return resp;
-  return { ...resp, fights: resp.fights.map((f) => (f.dungeonPulls?.length ? { ...f, boss: 0 } : f)) };
+export function raidBossesOnly(resp: WclFightsResponse): WclFightsResponse {
+  const dungeon = (f: WclFight) => !!f.boss && !raidOf(f.boss);
+  if (!resp.fights.some(dungeon)) return resp;
+  return { ...resp, fights: resp.fights.map((f) => (dungeon(f) ? { ...f, boss: 0, dungeon: true } : f)) };
 }
 
 /**

@@ -155,7 +155,7 @@ export function PlayByAbilityPanel({ execution }: { execution: SimPlayerResult[]
       </summary>
       <div className="pba">
         <p className="sub">
-          How often you cast each ability and how hard each cast hit, against the sim of your own setup (100% = as the sim, luck removed), next to {G.noun} against theirs.
+          How often you cast each ability and how hard each cast hit, against the sim of your own setup{you.deadSec ? ' in the time you were alive' : ''} (100% = as the sim, luck removed), next to {G.noun} against theirs.
           {overall.casts.group !== undefined && overall.perCast.group !== undefined && (
             <>
               {' '}

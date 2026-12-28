@@ -114,8 +114,8 @@ need to change.
   read v2. When `/api/config` says `rankingsViaServer`, it fetches rankings, raid rankings and
   parses from `/api/wcl/*` on the server's v2 client; the key isn't sent along.
 - **Encounter IDs.** Onyxia (3001) has encounter 251084, Hyjal Summit (3002) 3337–3349 and Barrow Deeps
-  (3003) 3483–3491. Dungeon bosses aren't ranked per boss (dungeon rankings are per dungeon), so dungeon runs
-  aren't offered (`dropDungeonRuns`). `scripts/dev/raid-encounters.ts` shows the encounters and which ones
+  (3003) 3483–3491. Dungeon bosses aren't ranked per boss (dungeon rankings are per dungeon), so dungeons
+  aren't offered (`raidBossesOnly`). `scripts/dev/raid-encounters.ts` shows the encounters and which ones
   `server/game.ts` lacks.
 
 ## The analysis (`server/analysis/`)
@@ -137,7 +137,8 @@ need to change.
    cooldowns, active time and gaps between casts (channels like Mind Flay count), hit chance,
    expertise (melee), Power Infusion, Improved Shadow Bolt share of own hits, and the raid's totems.
    The player's own debuffs, a warrior's Death Wish and damage taken come with the request for the casts
-   (`fightEventsFilter`): `auraEvents.ts` reads uptimes from events exactly as Warcraft Logs' tables do, and the damage
+   (`fightEventsFilter`). On a fight with adds the debuffs are asked for on the bosses' NPC ids only (`debuffsOn`), and `bossDebuffs.ts`
+   counts them over the time the player was hitting the boss. `auraEvents.ts` reads uptimes from events exactly as Warcraft Logs' tables do, and the damage
    taken table counts absorbs and overkill. The damage-done table is still its own request: rebuilt from events, 3 of
    101 fights came out up to 1.7 % off.
    Pets, guardians and totems are combined entries in the damage table with the pet's abilities under them:
@@ -152,13 +153,15 @@ need to change.
    the names are translated in Chinese and Korean logs). `hitPoints` is a percentage in
    some logs and absolute in others: with `maxHitPoints` the ratio is computed, otherwise absolute
    numbers (over 100) are scaled by the highest seen on that boss.
-3. **`gaps.ts`** (`markSharedGaps`, called from `analyze.ts` before the findings) marks each gap as shared
-   or not: shared when at least half of those compared with had a gap in the same place. "The same
+3. **`gaps.ts`** (`markSharedGaps`, called from `analyze.ts` before the findings) marks how much of each gap was
+   shared (`sharedSec`): as long as at least half of those compared with were idle in the same place, so a 1 s mechanic
+   doesn't excuse a 10 s gap. It goes by seconds idle, since a mechanic covers less boss health on a slow kill.
+   "The same
    place" is the same boss health (±2 %; a gap across a boss swap matches the end of one and
    the start of the next) or the same time (±2 s). The group's own gaps decide which one is used: the one
    that lines up most of their gaps. Phases and most mechanics happen at the same health, some on a clock. Your gaps are compared with the whole group, each
-   top player's with the rest of the group. `idleShare.avoidableSec` is the time in gaps most didn't
-   have; for casters `avoidableDps` is those seconds at your DPS while you cast (melee and hunters
+   top player's with the rest of the group. `idleShare.avoidableSec` is the rest of the gap
+   time; for casters `avoidableDps` is those seconds at your DPS while you cast (melee and hunters
    keep swinging in a gap, so there's no DPS). A pure function without calls: `tests/gaps.test.ts`.
 4. **`findings.ts`** makes the ranked list of findings (rotation, cooldowns, consumables, gear,
    hit, talents, raid buffs, kill time). The texts follow the group ("top players" / "players a step
@@ -245,13 +248,13 @@ comes from the log and a comparison with other healers.
    `max` = cost, `type` = current), which some loggers write, including the guild's.
 3. **`metrics.ts`** computes per healer: assignment (share on tanks), mana and cooldowns, spells with ranks,
    overheal split by cause (judged from the hole when the healer committed: cast start, or
-   just before an instant lands), cancelled casts, reaction, saves, preheals on tanks, activity and
-   idle in 100 ms steps, upkeep (Earth Shield, Lifebloom stacks) and dispels, plus deaths (burst,
+   just before an instant lands; a heal over time by its whole run), cancelled casts, reaction, saves, preheals on tanks, activity and
+   idle in 100 ms steps, upkeep (Earth Shield, Lifebloom stacks, players with Rejuvenation and the like) and dispels, plus deaths (burst,
    fast or with time to save, and whether the ability hits on a timer).
 4. **`peers.ts`** finds five healers to compare with: the boss's `execution` and `speed` rankings
    (whole raids; the rows have number of healers, damage taken and deaths, so the environment is matched without extra
-   calls). Rankings' `damageTaken` is exactly the sum of damage on players without absorbs, the same number as
-   ours. Per candidate raid one call: the healing table `by=target` (the row's `startTime - reportStart`
+   calls). Rankings' `damageTaken` is exactly the sum of damage on players without absorbs, so peers are matched on
+   ours without them too (`raidDtpsRanked`); the pages show both sides with absorbs, from the logs. Per candidate raid one call: the healing table `by=target` (the row's `startTime - reportStart`
    is the fight's start in the report, so the fight list isn't needed), which gives each healer's share on
    tanks and spec icon. Raids are checked 8 at a time and only until there are enough healers to choose from.
    Three steps: the same number of healers and ±25 % damage per healer;
@@ -311,7 +314,7 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
 
 1. **`data.ts`** reuses the healer analysis's raid-wide data (who the boss hit, every kind of outcome,
    casts, deaths, combatant info) and fetches 3 more calls per tank: their damage (threat), their buffs
-   with bands (when they were up) and the debuffs on the boss from anyone (another warrior's Thunder Clap
+   with bands (when they were up) and the debuffs on the boss (not its adds: `debuffsOn`) from anyone (another warrior's Thunder Clap
    slows the boss for every tank). Druids get a fourth, their own debuffs, for Lacerate, which stacks per
    druid (`OWN_DEBUFFS`). For peers `fetchTankFightLite` only fetches
    the tank's own data (about 8 calls). `isTanking` decides with the melee-taken table (spec icons)
@@ -333,7 +336,7 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
    mana from spells with the game's no-threat attribute (`data/wowsims/no-threat.json`) give none.
 3. **`metrics.ts`** computes: who the tank tanked (the enemy that hit them most) and the role (main ≥ 40 %
    of its hits), effective health (armor is the median from the hits, because combatant info only has it from
-   the pull), defense from gear (`data/wowsims/tank-stats.json`, extracted from WoWSims' database) plus
+   the pull; without a Stoneshield potion's armor or a healer's armor proc (Ancestral Fortitude, Inspiration), and for druids only from hits in bear form), defense from gear (`data/wowsims/tank-stats.json`, extracted from WoWSims' database) plus
    talents and resilience (`resilienceCritTaken` is the rating), the outcomes of the hits (hitType: 0 miss,
    1 hit, 2 crit, 4 block, 7 dodge, 8 parry, 15 crushing), mitigation coverage, threat, cooldowns,
    taunts and how much the boss hit non-tanks.
@@ -353,7 +356,13 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
      for abilities without casts in the log; seal and Thorns damage isn't use).
    - `openerVerdict` in `compare.ts` splits the difference to the peers' median: start = seconds after peers
      × your threat per second from the first attack, luck = your bad luck minus the peers' median, the rest =
-     rotation and gear. The verdict is the biggest part, or `mixed` if none is close to half.
+     rotation and gear. The verdict is the biggest part, or `mixed` if none is close to half. For a warrior it is `sunders`, which makes
+     no finding, when threat was low but the enemy had five Sunder Armor within 10 s and swung at nobody but tanks in the first 20 s
+     (`opener.lost`; not known for peers).
+   - Sunder Armor (`tank/sunders.ts`): `opener.sunders` has when the enemy the tank opened on had five, who cast them and the tank's
+     misses, from everyone's Sunder Armor events. The summary view leaves out missed attacks, so a cast landed when the debuff was applied,
+     stacked or refreshed right after it (`landedCasts`). It is one request for the analyzed warrior (`fetchSunders`); a peer's come with
+     their other events. Left out when the boss had Expose Armor instead.
    - `analyzeTank` also returns `simInput` for the tank sim: who to sim (you and peers)
      and the boss's melee (`bossMeleeOf`) from the tank in your raid that took most of its hits.
 
@@ -368,9 +377,14 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
 - The boss: the median of the time between swings (for two weapons: to the swing after next), divided by Thunder
   Clap's slow by its uptime in your raid; `minBaseDamage` = average hit before armor ÷ (1.25 +
   0.00102 × attack power; 0.00052 before WoWSims 1.0.52), with the boss's attack power lowered by
-  Demoralizing Shout by uptime (`core/attack.go` `EnemyWeaponDamage`, no creature melee mod). WoWSims applies its own debuffs: the warrior and
-  bear rotations keep Demoralizing Shout/Roar and Thunder Clap up; for paladins they're added
-  if someone else had them up at least half the time.
+  Demoralizing Shout by uptime (`core/attack.go` `EnemyWeaponDamage`, no creature melee mod). The raid's debuffs split
+  the iterations by the times they were up, as in DPS sims (`forTank`, `simWithDebuffs`), and the opener gets those up in its ten
+  seconds in the log, from the tank's first attack (`openerEnvironment`). When one isn't up, the warrior and bear rotations put up their own.
+- A warrior tank's own debuffs (`tankDebuffs` in the spec, `analysis/debuffCasts.ts`): the player's event request also has the raid's casts of Sunder
+  Armor, Thunder Clap and Demoralizing Shout. Thunder Clap and Demoralizing Shout the tank cast at least half of are left out of the raid's debuffs, so
+  the rotation casts them. Other warriors' Sunder Armor that landed on the boss goes in as `loggedSunders` (`wowsims-patches/logged-sunders.patch`),
+  a stack at each time that runs out after 30 s, on the same debuff the simmed tank stacks. The opener's sim casts the tank's own Sunder Armor when
+  they did in the log and no others (`openingSunders`, `castAt` in `request.ts`).
 - Per tank two sims (the whole fight and the 10 s opener) and two gear swaps for you; at most 1,000 iterations
   (threat and damage taken settle quickly). Sims run as DPS sims through `/api/sim`; the server
   remembers a `simulate` function for each analysis, and the tank sim fetches the peers' gear with the client from
@@ -388,14 +402,19 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   deals no damage and gets none of the raid's debuffs. Tank sims leave them out; `rotationAdds` says whether the
   player's rotation, after the spec's edits, switches to AoE for them (a shown action counts the targets) or only puts its DoTs on them. A spec's
   `aplRewrite` can change the whole APL, groups and variables too: `warlockAdds` adds Hellfire for warlocks who cast it.
+  Warriors' sims also get the rage and Enrages from the hits they took (`raw.hits`, made by `analysis/hits.ts`) as `loggedHits`
+  (`wowsims-patches/logged-hits.patch`), and one more sim without them for Hits taken in the DPS gap. Tank sims don't: their boss swings.
 - **`environment.ts`** translates buffs and debuffs from the log into WoWSims' raid/party/individual
   buffs and debuffs, plus mana from others (Innervate, Mana Tide). Buffs WoWSims doesn't
   know (world buffs like Rallying Cry...) are added as stats weighted by uptime. Trinkets' on-use buffs
   aren't: WoWSims
-  sims the trinket itself from the gear. A boss debuff up at least 40 % of the fight counts as up the whole fight
-  (the time-window patch isn't ported to Forever yet). Auras that share a slot (`analysis/auraSlots.ts`: Faerie
+  sims the trinket itself from the gear. Boss debuffs up 10–90 % of the fight keep their times (`partialDebuffs`); one that
+  doesn't change what the sim measures, or without times in the log, counts as up the whole fight from 40 %. Auras that share a slot (`analysis/auraSlots.ts`: Faerie
   Fire or Curse of Recklessness, Demoralizing Shout or Roar, Leader of the Pack or Moonkin Aura) count by the time
   any of them was up, as the one up longest (`slotAuras`).
+- **`debuffSplit.ts`** splits a sim's iterations over the sets of debuffs in the log, by how long each set was up, and merges the
+  results into one (`simWithDebuffs`). Only debuffs that change the spec's damage split it (`forDamageOf`). Each part goes on
+  in the random numbers where the one before stopped, so split sims still pair by iteration (`noise.ts`).
 - **`scenarios.ts`** runs what-ifs and execution:
   - *Your setup* (your own), *consumes* (the group's most used, swapped in per category; a mana potion of yours
     isn't traded for a damage one),
@@ -403,8 +422,13 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
     removed), *gear* (rank 1's gear) and *all of the above*. A spec can add its own (`sim.whatIfs`): the
     hunter's full melee weave, the warlock's missing Demonic Sacrifice.
   - *Execution:* real DPS ÷ the sim of the player's own setup on their own kill (length and, for
-    warriors, the execute phase from their first Execute), scaled so the group's median is 100 %. Each
+    warriors, the execute phase from their first Execute), scaled so the group's median is 100 %
+    (not with fewer than three players in it, as in the gap tiles). Each
     player is also simmed on your kill, so the difference can be split into gear & buffs, kill time, play and luck.
+    For a player who died, the sim is cut to the time they were alive (`whileDead`): it loses the share of
+    the damage that the players who lived did in that part of the kill (`analysis/pace.ts`, `PlayerFightRaw.pace`), or the
+    share of the time with fewer than three of them. The abilities go by their own pace, scaled to that total. The rest is `deadSimDps` on the row. Proc uptimes and the luck sims
+    count the time alive too.
   - **Order:** all sims share one limit on how many run at once, and are queued
     as soon as they can be: the scenarios and each player's own sim right away, luck and kill-time sims
     when the player's own sim is back. Each sim has a fixed seed, so the order doesn't change
@@ -436,7 +460,8 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
 - **`noise.ts`**: standard errors on sim numbers. Every DPS sim asks for each iteration's DPS
   (`saveAllValues`, `SimDps.values`); two sims are paired iteration by iteration (same seed), so
   `deltaSe` on what-ifs and `noise` (gear, kill time) on each player get the small shared noise, and
-  `groupGapSe` gives the sim's noise in the tiles' group average (`noise.group` on your row).
+  `groupGapSe` gives the sim's noise in the tiles' group average (`noise.group` on your row). Gear, kill time and hits taken
+  are paired against the sims without hits, where a player has any.
   The values are only used on the server and aren't stored in the result. The browser's worker rounds them to
   0.1 DPS to keep the upload small (about 6 KB per sim at the browser's 1,000 iterations).
 - **`abilities.ts`**: per ability real DPS on the boss, the sim's DPS and casts (or hits for Melee,
@@ -444,8 +469,8 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   sides count them: the sim's actions sum every target, and the log's damage and hits on the adds
   (`addAbilities`, from `adds.ts`) join its boss outcomes, which stay boss-only for the luck analysis.
 
-`shared/dpsGap.ts` splits the difference to each top player into gear & buffs, kill time, play and luck
-(`gapParts`), gives the tiles' ± (`gapNoise`: only what's measured, the sim's noise and the luck numbers') and splits
+`shared/dpsGap.ts` splits the difference to each top player into gear & buffs, kill time, time dead,
+play and luck (`gapParts`), gives the tiles' ± (`gapNoise`: only what's measured, the sim's noise and the luck numbers') and splits
 Play per ability (`playByAbility`). It runs in the browser, so it's tested
 without sims (`tests/dpsGap.test.ts`).
 
@@ -472,7 +497,8 @@ without sims (`tests/dpsGap.test.ts`).
   the header. `shared/death.ts` (`ownDeathOf`) finds it: the first death on the kill and the first cast after it (a
   resurrection). A hunter who acts again within 10 s had feigned it, and a priest's second death within 16 s is the
   end of Spirit of Redemption, the real one. DPS analyses carry it as `diedAtSec`/`backAtSec` on the fight
-  (`collect.ts`), healer and tank analyses as `died` (`ownDeath` in `healer/metrics.ts`).
+  (`collect.ts`), which takes the time dead out of idle time, casts per minute and cast efficiency (`buildMetrics` does
+  it for uptimes; `buffs[].uptimePct` stays a share of the kill, as the sims read it). Healer and tank analyses as `died` (`ownDeath` in `healer/metrics.ts`).
 
 ## The API
 

@@ -1,7 +1,7 @@
 import { FLASK_BUFF_IDS } from '../data/consumes.ts';
 import { enchantInfo, itemInfo, spellName } from '../data/db.ts';
 import { evidenceBuffs, NATURAL_FLASK_STAMINA, newFlaskByStamina, ownStatAuras } from './stamina.ts';
-import { normalizeCombatantInfo } from '../wcl/forever.ts';
+import { isPullInfo, normalizeCombatantInfo } from '../wcl/forever.ts';
 import { playerLogEvents } from './longBuffs.ts';
 import type { WclReader } from '../wcl/reader.ts';
 import type { WclCombatantInfo, WclEvent, WclFightsResponse } from '../wcl/types.ts';
@@ -113,7 +113,7 @@ export async function pullsOf(client: Pick<WclReader, 'events'>, report: string,
   ) as unknown as WclCombatantInfo[];
   return {
     fightIds: theirs.map((f) => f.id),
-    pulls: theirs.map((f): PullInfo => ({ start: f.start_time, end: f.end_time, info: infos.find((i) => i.timestamp >= f.start_time && i.timestamp <= f.start_time + 1000) })),
+    pulls: theirs.map((f): PullInfo => ({ start: f.start_time, end: f.end_time, info: infos.find((i) => isPullInfo(i, f.start_time)) })),
   };
 }
 

@@ -65,7 +65,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
 
   const exportCsv = () =>
     downloadCsv(`${player.name}-${raid.title}.csv`, [
-      ['Boss', 'Kill time (s)', 'DPS', 'Top 10 median DPS', 'Parse', 'Previous parse', 'Raid rank', 'Consumes', 'Potions', ...peers.players.map((p) => `${p.name} DPS`)],
+      ['Boss', 'Kill time (s)', 'DPS', 'Top 10 median DPS', 'Parse', 'Previous parse', 'Raid rank', 'Rank among melee or ranged', 'Consumes', 'Potions', ...peers.players.map((p) => `${p.name} DPS`)],
       ...bosses.map((b) => [
         b.name,
         b.durationSec,
@@ -74,6 +74,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
         b.percentile,
         b.previous?.percentile,
         b.raidRank ? `${b.raidRank.rank}/${b.raidRank.of}` : undefined,
+        b.raidRank?.among ? `${b.raidRank.among.rank}/${b.raidRank.among.of} ${b.raidRank.among.role}` : undefined,
         (b.consumes?.used ?? []).map((u) => u.name).join('; '),
         b.potions.map((p) => p.name).join('; '),
         ...peers.players.map((p) => b.peerDps[p.source]),
@@ -234,7 +235,10 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
                             <span className="muted small">–</span>
                           )}
                         </td>
-                        <td className="num mono">{b.raidRank ? <span title={`${b.raidRank.rank} of ${b.raidRank.of} DPS players`}>#{b.raidRank.rank}</span> : <span className="muted">–</span>}</td>
+                        <td className="num mono">
+                          {b.raidRank ? <span title={`${b.raidRank.rank} of ${b.raidRank.of} DPS players`}>#{b.raidRank.rank}</span> : <span className="muted">–</span>}
+                          {b.raidRank?.among && <div className="muted small" style={{ whiteSpace: 'nowrap' }} title={`${b.raidRank.among.rank} of ${b.raidRank.among.of} ${b.raidRank.among.role} DPS`}>#{b.raidRank.among.rank} {b.raidRank.among.role}</div>}
+                        </td>
                         <td
                           className="num"
                           title={[b.previous && `Previous kill: ${fmt(b.previous.percentile)} (${date(b.previous.startTime)})`, b.bestPercentile !== undefined && `Best this tier: ${fmt(b.bestPercentile)}`].filter(Boolean).join('\n')}
@@ -278,8 +282,8 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading }: Pro
                 <h2>Next to your raid</h2>
                 <p className="sub">
                   {peers.basis === 'class'
-                    ? `Your DPS, and how far the other ${className.toLowerCase()}s in the raid were ahead (red) or behind (green).`
-                    : `No other ${className.toLowerCase()}s in the raid, so here are the raid's top ${peers.players.length} doing the same kind of damage.`}
+                    ? `Your DPS, and how far the raid's other DPS ${className.toLowerCase()}s were ahead (red) or behind (green).`
+                    : `No other ${className.toLowerCase()}s played DPS in the raid, so here are the raid's top ${peers.players.length} doing the same kind of damage.`}
                 </p>
               </div>
             </div>

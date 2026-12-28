@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { biggestAbilityGap, gapNoise, gapParts, playByAbility, simScale } from '../shared/dpsGap.ts';
+import { biggestAbilityGap, gapNoise, gapParts, luckVerdict, playByAbility, poorFit, simScale } from '../shared/dpsGap.ts';
 import type { SimPlayerResult } from '../shared/types.ts';
 
 const player = (rank: number | undefined, actualDps: number, simDps: number, luckDps: number, simDpsOnYourTime = simDps) =>
@@ -15,6 +15,41 @@ test('the four parts add up to the real difference', () => {
     const sum = Object.values(gapParts(e, you, k)).reduce((s, v) => s + v, 0);
     assert.ok(Math.abs(sum - (e.actualDps - you.actualDps)) < 1e-9);
   }
+});
+
+test('luck is normal within the player’s own chance range, not a fixed share', () => {
+  const luck = (luckDps: number, critSeDps?: number, avoidSeDps?: number) => luckVerdict({ luckDps, luckPct: luckDps / 10, critSeDps, avoidSeDps });
+  // 1000 DPS: ±59 by chance alone (1.96 × 30), so 5% is normal and 6% isn't.
+  assert.deepEqual([luck(50, 30), luck(60, 30), luck(-60, 30)], ['normal', 'lucky', 'unlucky']);
+  // Misses widen the range, and a steady spec has a narrow one.
+  assert.deepEqual([luck(60, 30, 10), luck(25, 10)], ['normal', 'lucky']);
+  // Without a range it's 3%.
+  assert.deepEqual([luck(29), luck(31), luck(-31)], ['normal', 'lucky', 'unlucky']);
+});
+
+test('a sim scale far from 100% is a poor fit, but not one from too few players', () => {
+  const group = (share: number, n = 3) => [player(undefined, 1000, 1000, 0), ...Array.from({ length: n }, (_, i) => player(i + 1, 2000 * share, 2000, 0))];
+  assert.deepEqual([0.8, 0.9, 1.1].map((s) => poorFit(group(s))), [0.8, undefined, undefined]);
+  assert.equal(poorFit(group(1.2)), 1.2);
+  assert.equal(poorFit(group(0.5, 2)), undefined);
+});
+
+test('time dead is a part of its own, not play', () => {
+  // Everyone plays exactly to their setup, and you were dead for what is 600 of your sim's 1500 DPS.
+  const dead = (p: SimPlayerResult, deadSimDps: number, deadSec = 48) => ({ ...p, durationSec: 120, deadSec, deadSimDps });
+  const you = dead(player(undefined, 900, 1500, 0), 600);
+  const rows = [you, player(1, 1800, 1800, 0, 1700), player(2, 1700, 1700, 0), dead(player(3, 1500, 1600, 0), 100)];
+  assert.equal(simScale(rows), 1);
+  const [first, , third] = rows.filter((r) => r.rank).map((e) => gapParts(e, you, 1));
+  assert.deepEqual(first, { gear: 200, kill: 100, hits: 0, dead: 600, play: 0, luck: 0 });
+  // They died too: only the difference is time dead, and the parts still add up.
+  assert.deepEqual(third, { gear: 100, kill: 0, hits: 0, dead: 500, play: 0, luck: 0 });
+  assert.equal(Object.values(third).reduce((s, v) => s + v, 0), 1500 - 900);
+  assert.equal(gapNoise([player(undefined, 1, 1, 0), ...rows.slice(1, 3)], player(undefined, 1, 1, 0)).parts.dead.se, 0);
+  // Play by ability: casts per minute of the 72 s alive, on both sides.
+  const cast = { ...you, abilities: [{ name: 'Bloodthirst', realDps: 900, simDps: 900, casts: 12, simCasts: 12, luckDps: 0 }] };
+  const row = playByAbility([cast, ...rows.slice(1)], cast, 1)!.rows[0];
+  assert.deepEqual([row.perMinute, row.simPerMinute, row.play], [10, 10, 0]);
 });
 
 test('a sim that reads high for everyone is not play', () => {

@@ -7,9 +7,10 @@ import { type TankSpec, tankSpecFor } from '../../specs/tanks.ts';
 import type { WclReader } from '../../wcl/reader.ts';
 import type { WclFightsResponse } from '../../wcl/types.ts';
 import { FightModel } from '../healer/model.ts';
-import { median } from '../stats.ts';
+import { forLength, median, shareAgainst } from '../stats.ts';
 import { fetchTankFight } from './data.ts';
 import { bossMeleeOf, tankMetrics, tankSpecIn } from './metrics.ts';
+import { fetchSunders } from './sunders.ts';
 import { ownDeath } from '../healer/metrics.ts';
 import { findTankPeers } from './peers.ts';
 
@@ -25,39 +26,49 @@ function row(key: string, label: string, you: TankMetrics, peers: TankMetrics[],
   return { key, label, you: get(you) ?? null, median: med(vals), peers: vals, format, higherIsBetter, hint };
 }
 
-const crushRate = (t: TankMetrics) => (t.swings.total ? t.swings.crush / t.swings.total : null);
+/** A share of the swings taken (`per` 100 for a count per 100), against all the peers' swings together. */
+function swingRow(key: string, label: string, you: TankMetrics, peers: TankMetrics[], hits: (s: TankMetrics['swings']) => number, per: number, format: HealerRow['format'], higherIsBetter: boolean, hint: string): HealerRow {
+  const s = shareAgainst({ hits: hits(you.swings), of: you.swings.total }, peers.map((p) => ({ hits: hits(p.swings), of: p.swings.total })));
+  const x = (v: number | null) => (v === null ? null : v * per);
+  return { key, label, you: x(s.you), median: x(s.pooled), peers: s.peers.map(x), format, higherIsBetter, luck: s.luck * per, pooled: true, hint };
+}
 const coverage = (t: TankMetrics) => t.mitigation[0]?.swingsCovered ?? null;
+const armorPotion = (t: TankMetrics) => t.survivability.armorPotion?.uptime ?? 0;
 const debuff = (name: string) => (t: TankMetrics) => t.bossDebuffs.find((d) => d.name === name)?.uptime ?? (t.className === classFor(name) ? 0 : null);
 const classFor = (debuffName: string) =>
   ['Sunder Armor', 'Thunder Clap', 'Demoralizing Shout'].includes(debuffName) ? 'Warrior' : ['Demoralizing Roar', 'Lacerate'].includes(debuffName) ? 'Druid' : 'Paladin';
-const defensiveCds = (t: TankMetrics) => t.cooldowns.length;
+type TankPeerMetrics = TankMetrics & { durationSec: number };
 
-function judgedRows(you: TankMetrics, peers: TankMetrics[]): HealerRow[] {
+/** `yourSec`: your kill's length. A peer's count of cooldowns is scaled to it, since more of them fit in a longer kill. */
+function judgedRows(you: TankMetrics, peers: TankPeerMetrics[], yourSec: number): HealerRow[] {
+  const cooldowns = (t: TankMetrics) => ('durationSec' in t ? forLength(t.cooldowns.length, (t as TankPeerMetrics).durationSec, yourSec) : t.cooldowns.length);
   const rows = [
-    row('ehp', 'Effective health', you, peers, (t) => t.survivability.effectiveHealth, 'num', true, 'Health / (1 − armor reduction) against a level 63 boss: how much physical damage you can take.'),
+    row('ehp', 'Effective health', you, peers, (t) => t.survivability.effectiveHealth, 'num', true, 'Health / (1 − armor reduction) against a level 63 boss: how much physical damage you can take. Without a Stoneshield potion’s armor, which has its own row, and without the 25% armor from a healer’s crit (Ancestral Fortitude, Inspiration). Raid buffs count, so it still moves a little from boss to boss: Grace of Air Totem is armor too.'),
     row('armor', 'Armor reduction', you, peers, (t) => t.survivability.armorReduction, 'pct', true),
-    row('hp', 'Health', you, peers, (t) => t.survivability.maxHp, 'num', true, 'Measured from big hits and the share of your health they took (raid buffs included).'),
-    row('avoid', 'Swings avoided', you, peers, (t) => t.swings.avoided, 'pct', true, 'Misses, dodges and parries, as a share of the swings you took.'),
-    row('crush', 'Crushing blows per 100 swings', you, peers, (t) => (crushRate(t) ?? 0) * 100, 'dec', false, 'Crushing blows hit for 150%. Bears always take some; a warrior with Shield Block up takes none, a paladin with Holy Shield up only when their miss, dodge, parry and block fill the boss’s attack table.'),
+    row('hp', 'Health', you, peers, (t) => t.survivability.maxHp, 'num', true, you.survivability.maxHpFrom === 'log' ? 'As the log states it, raid buffs and form included.' : 'Worked out from big hits or your stamina, as this log doesn’t state it.'),
+    row('stoneshield', 'Stoneshield potion up', you, peers, armorPotion, 'pct', true, 'Greater Stoneshield gives 2,000 armor for 2 minutes and can be drunk before the pull.'),
+    swingRow('avoid', 'Swings avoided', you, peers, (s) => s.miss + s.dodge + s.parry, 1, 'pct', true, 'Misses, dodges and parries, as a share of the swings you took, next to all the peers’ swings together. Mostly luck on one kill, so only a gap bigger than that is colored.'),
+    swingRow('crush', 'Crushing blows per 100 swings', you, peers, (s) => s.crush, 100, 'dec', false, 'Next to all the peers’ swings together. Only a gap bigger than luck is colored. Crushing blows hit for 150%. Bears always take some; a warrior with Shield Block up takes none, a paladin with Holy Shield up only when their miss, dodge, parry and block fill the boss’s attack table.'),
     row('coverage', 'Swings taken with Holy Shield / Shield Block up', you, peers, coverage, 'pct', true),
     row('aura', 'Time in your tanking stance or form', you, peers, (t) => t.tankAuraUptime, 'pct', true),
     row('cat', 'Time in Cat Form', you, peers, (t) => t.catFormUptime, 'pct', false),
-    row('tps', 'Threat per second', you, peers, (t) => t.threat.tps, 'num', true, 'From your damage and abilities with WoWSims’ threat values.'),
+    row('tps', 'Threat per second on your target', you, peers, (t) => t.threat.onTanked, 'num', true, 'On the enemy you tanked, as on the Sim tab. From your damage and abilities with WoWSims’ threat values.'),
     row('opener', 'Threat per second, first 10 s', you, peers, (t) => t.threat.opener[1], 'num', true, 'Snap threat: what DPS can safely open on.'),
     row('demo', 'Demoralizing Shout/Roar on the boss', you, peers, (t) => (t.className === 'Paladin' ? null : (t.bossDebuffs.find((d) => d.name.startsWith('Demoralizing'))?.uptime ?? 0)), 'pct', true),
     row('tc', 'Thunder Clap on the boss', you, peers, debuff('Thunder Clap'), 'pct', true),
     row('lacerate', 'Lacerate on the boss', you, peers, debuff('Lacerate'), 'pct', true),
-    row('cds', 'Defensive cooldowns and potions used', you, peers, defensiveCds, 'int', true),
+    row('cds', 'Defensive cooldowns and potions used', you, peers, cooldowns, 'int', true, 'The peers’ counts are scaled to the length of your kill.'),
     row('drops', 'Threat dropped on yourself', you, peers, (t) => t.threatDrops.length, 'int', false, 'Divine Shield or Blessing of Protection on yourself wipes your threat.'),
   ];
   // Only rows someone has a value for, and class rows only for that class.
-  return rows.filter((r) => r.you !== null || nums(r.peers).length);
+  return rows.filter((r) => (r.you !== null || nums(r.peers).length) && (r.key !== 'stoneshield' || r.you || nums(r.peers).some((v) => v > 0)));
 }
 
 function contextRows(you: TankMetrics, peers: TankMetrics[]): HealerRow[] {
   return [
     row('share', 'Share of the boss’s melee', you, peers, (t) => t.swingShare, 'pct'),
     row('dtps', 'Damage taken per second', you, peers, (t) => t.dtps, 'num'),
+    row('addTps', 'Threat per second on other enemies', you, peers, (t) => t.threat.tps - t.threat.onTanked, 'num'),
     row('hit', 'Damage per boss hit that landed', you, peers, (t) => t.swings.damagePerHit, 'num'),
     row('unmit', 'Before armor and block', you, peers, (t) => t.swings.unmitigatedPerHit, 'num'),
     row('lean', 'Gear stat budget on mitigation', you, peers, (t) => t.gear?.mitigationLean, 'pct'),
@@ -72,6 +83,9 @@ const FAST_PULL: Record<string, string> = {
   Paladin: 'A Judgement from range, or pull with the raid stacked on the boss',
   Druid: 'Feral Charge or Faerie Fire from range, or pull with the raid stacked on the boss so you start in melee',
 };
+
+/** Five Sunder Armor later than this after the first attack is slow: back to back, a tank alone has them up in about 6 s. */
+const SLOW_FIVE_SEC = 10;
 
 /**
  * The opener next to the peers' (see TankOpenerVerdict). The gap in threat from the pull splits into:
@@ -124,15 +138,23 @@ export function openerVerdict(you: TankMetrics, peers: TankMetrics[], spec: Tank
     .filter((x) => x.peers - x.you >= 2);
   for (const x of fewer) reasons.push(`The peers used ${x.name} about ${Math.round(x.peers)} times in their first ${o.windowSec} s of fighting, you ${x.you}.`);
 
+  const sunders = o.sunders && { you: o.sunders.fiveSec, peers: med(peers.flatMap((p) => p.opener.sunders?.fiveSec ?? [])) ?? undefined, slow: (o.sunders.fiveSec ?? Infinity) > SLOW_FIVE_SEC };
+  const lost = o.lost ?? [];
+  if (lost.length) reasons.push(`${you.tanked} swung at ${lost[0].name} ${lost[0].atSec.toFixed(1)} s into the kill.`);
+  const low = tps < peerTps * 0.75;
+  // Low threat that went into fast Sunder Armor, on a boss that stayed on you, is a good opener for the raid.
+  const forTheRaid = low && !!sunders && !sunders.slow && !lost.length;
+
   const [biggest, size] = (Object.entries(parts) as [keyof typeof parts, number][]).sort((x, y) => y[1] - x[1])[0];
   return {
-    verdict: tps >= peerTps * 0.75 ? 'fine' : size >= 0.45 * (peerTps - tps) ? biggest : 'mixed',
+    verdict: !low ? 'fine' : forTheRaid ? 'sunders' : size >= 0.45 * (peerTps - tps) ? biggest : 'mixed',
     tps,
     peerTps,
     engagedTps: engaged(you),
     peerEngagedTps: med(peers.map(engaged))!,
     parts,
     start,
+    ...(sunders ? { sunders } : {}),
     reasons,
   };
 }
@@ -142,7 +164,7 @@ const VERDICT_TITLE = { start: 'mostly a later start', luck: 'mostly bad luck', 
 function openerFinding(you: TankMetrics, peers: TankMetrics[], spec: TankSpec): TankFinding | undefined {
   if (you.role === 'off') return undefined;
   const v = openerVerdict(you, peers, spec);
-  if (!v || v.verdict === 'fine') return undefined;
+  if (!v || v.verdict === 'fine' || v.verdict === 'sunders') return undefined;
   const gap = v.peerTps - v.tps;
   const part = (n: number, label: string) => (n >= 1 ? `${Math.round(n)} from ${label}` : n <= -1 ? `${Math.round(-n)} in your favour from ${label}` : '');
   const split = [part(v.parts.start, 'starting later'), part(v.parts.luck, 'luck'), part(v.parts.rotation, 'the rotation and gear')].filter(Boolean).join(', ');
@@ -161,6 +183,28 @@ function openerFinding(you: TankMetrics, peers: TankMetrics[], spec: TankSpec): 
   };
 }
 
+/** Who should cast the first five Sunder Armor, by how many DPS warriors the raid has. */
+const SUNDER_PLAN = [
+  'With no DPS warrior in the raid all five are yours: cast back to back they are up in about 6 s.',
+  'With one DPS warrior in the raid: two from them and three from you, straight from the pull.',
+  'With two or more DPS warriors in the raid: two each from two of them and one from you, which leaves you Revenge and Shield Slam.',
+];
+
+/** Five Sunder Armor that came late. Medium when the peers had them clearly sooner. */
+function sunderFinding(you: TankMetrics, peers: TankMetrics[]): TankFinding | undefined {
+  const s = you.opener.sunders;
+  if (!s || you.role === 'off' || (s.fiveSec ?? Infinity) <= SLOW_FIVE_SEC) return undefined;
+  const peerSec = med(peers.flatMap((p) => p.opener.sunders?.fiveSec ?? []));
+  const by = [`you ${s.own}`, ...s.others.map((o) => `${o.name} ${o.casts}`)].join(', ');
+  const missed = s.missed ? ` ${s.missed} of yours missed, ${s.missed === 1 ? 'was' : 'were'} dodged or parried on the way.` : '';
+  return {
+    severity: peerSec !== null && (s.fiveSec ?? Infinity) > peerSec + 3 ? 'medium' : 'low',
+    tab: 'Threat',
+    title: `${s.fiveSec === undefined ? `${s.on} never had five Sunder Armor` : `Five Sunder Armor on ${s.on} after ${s.fiveSec.toFixed(1)} s`}${peerSec !== null ? `, peers ${peerSec.toFixed(1)} s` : ''}`,
+    detail: `Counted from your first attack; cast by ${by}.${missed} ${SUNDER_PLAN[Math.min(2, s.dpsWarriors)]} While ${you.tanked} stays on you, early Sunder Armor is worth more to the raid than your own threat.`,
+  };
+}
+
 // Each class's tanking stance, form or aura, and what being out of it costs (the multipliers in specs/tanks.ts).
 const TANK_AURA: Record<string, { name: string; why: string }> = {
   Warrior: { name: 'Defensive Stance', why: 'Out of it you make less threat (Defensive Stance is ×1.8) and take 10% more damage.' },
@@ -168,7 +212,51 @@ const TANK_AURA: Record<string, { name: string; why: string }> = {
   Druid: { name: 'bear form', why: 'Out of it you make less threat: bear form is ×2.15.' },
 };
 
-function tankFindings(you: TankMetrics, peers: TankMetrics[], spec: TankSpec): TankFinding[] {
+/** Crushing blows per swing a warrior takes with Shield Block down (90 per 1,000 on the guild's kills, December 2026). */
+const CRUSH_RATE = 0.09;
+
+/**
+ * Holy Shield / Shield Block: never used, up less than the peers had it, or crushing blows while it was down. How much of
+ * the swings it covered is what's judged: nobody covers them all, so a long kill has a few crushing blows in any case.
+ */
+export function mitigationFindings(you: TankMetrics, peers: TankMetrics[], spec: Pick<TankSpec, 'coversCrits'>): TankFinding[] {
+  const out: TankFinding[] = [];
+  const mit = you.mitigation[0];
+  if (!mit) return out;
+  const crushes = mit.crushesUncovered;
+  const cov = med(peers.map(coverage));
+  // Shield Block's +75% block fills the boss's attack table; Holy Shield's +30% does only with enough miss, dodge and parry.
+  const why = spec.coversCrits
+    ? `With ${mit.name} up you can't be crushed.`
+    : `${mit.name}'s +30% block pushes crushing blows off the boss's attack table only when your miss, dodge, parry and block fill it${mit.crushesCovered ? `: you took ${mit.crushesCovered} with it up too` : ''}.`;
+  const taken = crushes ? ` You took ${crushes} crushing blow${crushes === 1 ? '' : 's'} while it was down.` : '';
+  if (mit.uptime === 0 && (cov === null || cov > 0)) {
+    out.push({
+      severity: you.role === 'main' ? 'high' : 'medium',
+      tab: 'Mitigation',
+      title: `${mit.name} never used`,
+      detail: `${cov === null ? '' : `The peers had it up for ${pct(cov)} of the swings they took. `}Use it while the boss is on you: with it up you can't be crit or crushed.${taken}`,
+    });
+  } else if (cov !== null && mit.swingsCovered < cov - 0.15) {
+    out.push({
+      severity: mit.swingsCovered < cov - 0.3 && crushes >= 2 ? 'high' : 'medium',
+      tab: 'Mitigation',
+      title: `${mit.name} up for ${pct(mit.swingsCovered)} of the swings you took, peers ${pct(cov)}`,
+      detail: `Keep ${mit.name} up while the boss is on you, and refresh it before it runs out.${taken} ${why}`,
+    });
+  } else if (crushes >= 2) {
+    const usual = spec.coversCrits ? ` About ${Math.round(CRUSH_RATE * 100)} in 100 swings without it crush, so a few are part of any long kill.` : '';
+    out.push({
+      severity: cov === null && mit.swingsCovered < 0.6 ? 'medium' : 'low',
+      tab: 'Mitigation',
+      title: `${crushes} crushing blows while ${mit.name} was down`,
+      detail: `${why} It covered ${pct(mit.swingsCovered)} of the swings you took${cov === null ? '' : `, about as much as the peers (${pct(cov)})`}.${usual}`,
+    });
+  }
+  return out;
+}
+
+export function tankFindings(you: TankMetrics, peers: TankMetrics[], spec: TankSpec): TankFinding[] {
   const out: TankFinding[] = [];
   const m = (f: (t: TankMetrics) => number | null | undefined) => med(peers.map(f));
   // Crits: never acceptable on a boss. A warrior's Shield Block pushes them off the table while it's up, and 440 defense
@@ -179,35 +267,20 @@ function tankFindings(you: TankMetrics, peers: TankMetrics[], spec: TankSpec): T
     if (you.swings.crit > 0) {
       const name = spec.mitigation[0];
       out.push({
-        severity: down >= 2 ? 'high' : 'medium',
+        // One is mostly chance, and how much Shield Block covered has its own finding.
+        severity: down >= 2 ? 'high' : 'low',
         tab: 'Survivability',
         title: `The boss crit you ${you.swings.crit} time${you.swings.crit === 1 ? '' : 's'}${down ? `, ${down === you.swings.crit ? 'all' : down} while ${name} was down` : ''}`,
         detail: `${name} pushes crits (and crushing blows) off the boss’s attack table while it’s up, so keeping it up while the boss is on you is what keeps you crit immune. Gear alone needs 440 defense, which is out of reach in current gear. ${name} was up for ${pct(cover?.uptime ?? 0)} of the kill.`,
       });
     }
-  } else if (spec.className === 'Druid') {
-    // A bear has nothing that pushes crits off the table, and 440 defense is out of reach: crits are taken, not fixed.
-    if (you.swings.crit >= 2) {
-      out.push({ severity: 'low', tab: 'Survivability', title: `The boss crit you ${you.swings.crit} times`, detail: `A bear can't push crits off the boss's attack table, and 440 defense is out of reach in current gear: each point of defense over 300 takes 0.04% off the boss's 5.6%. Yours takes ${you.gear ? `${you.gear.critReduction.toFixed(2)}%` : 'an unknown share'} off. Armor and health are what carry a bear through them.` });
-    }
-  } else if (you.swings.crit > 0) {
-    out.push({ severity: 'high', tab: 'Survivability', title: `The boss crit you ${you.swings.crit} time${you.swings.crit === 1 ? '' : 's'}`, detail: `You need 5.6% less chance to be crit (defense 440: each point over 300 takes 0.04% off). Yours: ${you.gear ? `${you.gear.critReduction.toFixed(2)}%` : 'unknown'}.` });
-  } else if (you.gear && !you.gear.critImmune) {
-    out.push({ severity: 'medium', tab: 'Survivability', title: `Not crit immune by gear (${you.gear.critReduction.toFixed(2)}% of 5.6%)`, detail: 'You weren’t crit on this kill, but your defense doesn’t cover the boss’s 5.6% crit chance (440 defense does).' });
+  } else if (you.swings.crit >= 2) {
+    // Nothing of a bear's or paladin's surely pushes crits off the table (Holy Shield's 30% block only with enough
+    // avoidance), and 440 defense is out of reach: crits are taken, not fixed.
+    const bear = spec.className === 'Druid';
+    out.push({ severity: 'low', tab: 'Survivability', title: `The boss crit you ${you.swings.crit} times`, detail: `${bear ? "A bear can't push crits off the boss's attack table" : "Holy Shield's block pushes crits off the boss's attack table only when your miss, dodge, parry and block fill it"}, and 440 defense is out of reach in current gear: each point of defense over 300 takes 0.04% off the boss's 5.6%. Yours takes ${you.gear ? `${you.gear.critReduction.toFixed(2)}%` : 'an unknown share'} off. Armor and health are what carry ${bear ? 'a bear' : 'you'} through them.` });
   }
-  // Crushing blows while Holy Shield / Shield Block was down.
-  const mit = you.mitigation[0];
-  if (mit && mit.crushesUncovered >= 2) {
-    // Shield Block's +75% block fills the boss's attack table; Holy Shield's +30% does only with enough miss, dodge and parry.
-    const why = spec.coversCrits
-      ? `With ${mit.name} up you can't be crushed.`
-      : `${mit.name}'s +30% block pushes crushing blows off the boss's attack table only when your miss, dodge, parry and block fill it${mit.crushesCovered ? `: you took ${mit.crushesCovered} with it up too` : ''}.`;
-    out.push({ severity: 'high', tab: 'Mitigation', title: `${mit.crushesUncovered} crushing blows while ${mit.name} was down`, detail: `${why} It was up for ${pct(mit.uptime)} of the kill and covered ${pct(mit.swingsCovered)} of the swings you took.` });
-  }
-  const cov = m(coverage);
-  if (mit && cov !== null && mit.swingsCovered < cov - 0.15) {
-    out.push({ severity: 'medium', tab: 'Mitigation', title: `${mit.name} up for ${pct(mit.swingsCovered)} of the swings you took, peers ${pct(cov)}`, detail: `Keep ${mit.name} up while the boss is on you, and refresh it before it runs out.` });
-  }
+  out.push(...mitigationFindings(you, peers, spec));
   // Stance / form.
   if (you.tankAuraUptime < 0.9 && you.role !== 'adds') {
     const aura = TANK_AURA[spec.className] ?? { name: 'your tanking stance or form', why: 'Out of it you make less threat and take more damage.' };
@@ -222,23 +295,27 @@ function tankFindings(you: TankMetrics, peers: TankMetrics[], spec: TankSpec): T
   }
   // Survivability vs threat: the gear choice.
   const ehp = m((t) => t.survivability.effectiveHealth);
-  const tps = m((t) => t.threat.tps);
+  // On the enemy they tanked, not its adds: the same number as on the Sim tab.
+  const yourTps = you.threat.onTanked;
+  const tps = m((t) => t.threat.onTanked);
   if (ehp !== null && tps !== null && you.survivability.effectiveHealth < ehp * 0.85) {
-    const extraThreat = you.threat.tps >= tps;
+    const extraThreat = yourTps >= tps;
     out.push({
       severity: 'medium',
       tab: 'Survivability',
       title: `Effective health ${Math.round(you.survivability.effectiveHealth / 1000)}k, peers ${Math.round(ehp / 1000)}k`,
       detail: extraThreat
-        ? `Your threat (${Math.round(you.threat.tps)} TPS) is at least the peers' (${Math.round(tps)}), so there's room to swap some threat gear for stamina, armor or defense.`
+        ? `Your threat (${Math.round(yourTps)} TPS) is at least the peers' (${Math.round(tps)}), so there's room to swap some threat gear for stamina, armor or defense.`
         : 'Less armor or health than the peers; stamina and armor enchants are the cheapest gain.',
     });
   }
   // Threat.
   const opener = openerFinding(you, peers, spec);
   if (opener) out.push(opener);
-  if (tps !== null && you.threat.tps < tps * 0.75) {
-    out.push({ severity: 'low', tab: 'Threat', title: `Threat ${Math.round(you.threat.tps)} TPS, peers ${Math.round(tps)}`, detail: 'Threat per second over the kill. The Threat tab shows where it comes from, next to the peers.' });
+  const sunders = sunderFinding(you, peers);
+  if (sunders) out.push(sunders);
+  if (tps !== null && yourTps < tps * 0.75) {
+    out.push({ severity: 'low', tab: 'Threat', title: `Threat ${Math.round(yourTps)} TPS on ${you.tanked}, peers ${Math.round(tps)}`, detail: 'Threat per second over the kill, on the enemy you tanked. The Threat tab shows where it comes from, next to the peers.' });
   }
   // Debuffs on the boss that cut the raid's damage taken.
   const demo = m((t) => t.bossDebuffs.find((d) => d.name.startsWith('Demoralizing'))?.uptime ?? 0);
@@ -302,6 +379,7 @@ export async function analyzeTank(client: WclReader, report: string, fightId: nu
   if (!spec) {
     throw new BadRequest(`${data.tank.name} (${data.tank.icon.replace('-', ' ')}) isn't tanking on this kill.`);
   }
+  if (spec.className === 'Warrior') data.sunderEvents = await fetchSunders(client, report, data.raid.fight);
   const model = new FightModel(data.raid);
   const you = tankMetrics(data, model, spec);
   const warnings: string[] = [];
@@ -384,7 +462,7 @@ export async function analyzeTank(client: WclReader, report: string, fightId: nu
     you,
     peers,
     group,
-    judged: judgedRows(you, peers),
+    judged: judgedRows(you, peers, model.durationSec),
     context: contextRows(you, peers),
     // With too few peers, only the findings that don't compare with them.
     findings: tankFindings(you, judgedPeers, spec),

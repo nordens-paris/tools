@@ -56,11 +56,13 @@ first, then wipes), so you can go through the bosses without pasting a new link.
 
 If you died on the kill, a red bar under the header says so on every tab: when you died, how long you were dead and
 how much of the kill that was, and when a resurrection brought you back. Your DPS counts the whole kill, so the time
-you were dead pulls it and your execution down; the sim fought all of it. The healer and tank pages show the same
-bar.
+you were dead pulls it down; **Time dead** in the DPS gap shows by how much. Execution, idle time, casts per minute, cast
+efficiency and uptimes only count the time you were alive. The healer and tank pages show the same bar.
 
-When the sims are done, one bar shows the way from your DPS to the top 10's average: how much of the difference is
-gear and buffs, kill time, play and luck. **Full breakdown** opens the Sim tab, where each player has a bar.
+When the sims are done, a panel splits the difference between your DPS and the top 10's average into gear and buffs,
+kill time, play and luck, hits taken for warriors, and time dead when someone died. Each has its own row: a bar to the
+right is DPS they did more than you because of it, a bar to the left is DPS you did more, and **Together** is what it
+adds up to. **Full breakdown** opens the Sim tab, where each player has a bar.
 
 **Fix first** is the three things most likely to raise your DPS: the top 10's consumables, if
 the sim measures a real gain, the ability you lose most play on, and then the biggest findings. Each has its DPS
@@ -78,12 +80,12 @@ consumables, cooldown timing) in one line; the number in front is how many it co
 ![Gaps between casts](docs/images/04-gaps.png)
 
 **Gaps between casts** shows the whole fight for you and the top 10 on the same time axis: green is time where
-you were casting, and the gaps are colored by whether the group had them too. A grey gap was shared by at least
-half the group in the same place (a mechanic or movement); a red one most didn't have. Hover
-over a gap for "Shared: 8 of 10 had a gap here" or "Only you". "The same place" is the same
+you were casting, and the gaps are colored by whether the group had them too. Grey is time at least half the group
+was idle in the same place (a mechanic or movement); red is the rest. Where they stopped for 2 seconds and you for 5,
+2 are grey and 3 red. Time dead is hatched. Hover over a gap for "Shared: 8 of 10 had a gap here" or "Only you". "The same place" is the same
 boss health, because phases and most mechanics happen at the same health, not the same second; on a fight where
-the group's gaps line up better by time (mechanics on a clock), the same time. **Avoidable idle** is the time in gaps only you
-(or few) had, and for casters what it cost in DPS. Your longest gaps are listed under the chart.
+the group's gaps line up better by time (mechanics on a clock), the same time. **Avoidable idle** is all your red
+time, and for casters what it cost in DPS. Your longest gaps are listed under the chart.
 
 ![Casts per minute](docs/images/05-casts.png)
 
@@ -104,8 +106,8 @@ as a share of the kill, since a longer kill moves everything back.
 **A warlock's Infernal** is checked too. If the top 10 summoned one on the boss and you didn't, a finding says how many
 did and what it would have added to your DPS. The sim can't summon one, so that's measured from their logs: the landing,
 and the damage their Infernals did per second, over your kill, less the casting time and mana it costs you. Inferno has a 1-hour
-cooldown, so if you had used yours within the hour before the pull the page says so instead of calling it a mistake,
-and if you used it on a later boss it names that one.
+cooldown, so it's only something to fix when you used none within an hour of the pull, before or after. Otherwise a note says
+which boss yours went to. One summoned just before a pull counts too: its cast isn't in the log, but the Infernal is.
 
 ![Consumables](docs/images/14-consumables.png)
 
@@ -133,26 +135,35 @@ consumables, their raid buffs, rank 1's gear, and all of it together. "What chan
 was swapped, so you know what to get. A mana potion of yours isn't traded for a damage potion. Consumables and raid buffs are only added; nothing you had is ever
 removed. Some specs get a what-if of their own: a hunter who weaved melee gets **Full melee weave** (a swing after every
 Auto Shot) and **No weaving**, and a warlock whose Demonic Sacrifice was missing gets **With Demonic Sacrifice**. Each what-if has a ± (e.g. "+120 DPS · ±25"): the 95 % interval from
-the sim's own randomness. A what-if within its ± is grey, because it might as well be 0.
+the sim's own randomness. A what-if within its ± is grey, because it might as well be 0. When boss debuffs like Sunder Armor were up for only part of
+your kill, **Debuffs up all fight** shows what the gaps cost you. That is mostly your raid's setup, not your play.
 
 ![Where the difference comes from](docs/images/08-difference.png)
 
-**Where the DPS difference comes from** splits each top player's difference to you into four parts that
+**Where the DPS difference comes from** splits each top player's difference to you into parts that
 add up exactly:
 
 - **Gear & buffs** (blue): what their gear, talents, consumables and raid buffs are worth over yours,
-  at your kill time.
-- **Kill time** (yellow): how much their shorter (or longer) kill changes the sim's number. Short kills
-  give higher DPS, because cooldowns cover more of the fight.
+  at your kill time. Boss debuffs like Sunder Armor are in here too, each for as long as it was up.
+- **Kill time** (yellow): how much their kill, in place of yours, changes the sim's number: its length, the adds they hit
+  and, for warriors, how much of it was the execute phase. Short kills give higher DPS, because cooldowns cover more of the fight.
+- **Hits taken** (purple, only for warriors): what the rage from the hits they took (Thorns on the adds, boss AoE, swings), and
+  the Enrages some of those started, add in the sim, minus the same for you. The sims get both at the times in the log.
+  Taking more damage is a choice of yours or your raid's, so it's kept out of Play.
+- **Time dead** (red, only when someone died): what your setup would have done while you were dead, minus the same for
+  them. It goes by when in the kill the players who lived did their damage, so a warrior who dies before the execute
+  phase isn't held against the sim's Executes. With fewer than three of them to go by, as when you compare with your own
+  sim, it's just the share of the time.
 - **Play** (green): how much more of their setup's simmed DPS they got out of it than you, with luck
-  removed. A green bar to the left means you played your setup better than they played theirs.
+  and time dead removed. A green bar to the left means you played your setup better than they played theirs.
 - **Luck** (hatched): their luck minus yours.
 
 The sim's numbers are scaled by how much of their simmed DPS the median top player got out of it
-without luck, so a sim that hits a bit high or low for everyone doesn't count as play.
+without luck, so a sim that hits a bit high or low for everyone doesn't count as play. With fewer than three players to
+compare with nothing is scaled, and execution is against your own sim.
 
 Bars to the right of "You" are reasons they did more; to the left reasons they did
-less. The thin vertical line is the real difference. Click one of the four boxes to
+less. The thin vertical line is the real difference. Click one of the boxes to
 highlight that part. The boxes also have a ±: how much of the number can be the sim's noise and the uncertainty
 in the luck numbers. A box within its ± is grey.
 
@@ -208,7 +219,7 @@ With a link with only `source=` you get **your raid**:
 - **Key numbers:** median parse (and the change from your previous kills of each boss), DPS as a percentage of
   the top 10, your place in the raid among the DPS, and how many kills you were fully prepared for.
 - **Gear check** on one line: missing enchants and hit under the cap.
-- **Boss kills:** DPS against the top 10's median, your place in the raid, parse with ▲/▼ against your previous kill
+- **Boss kills:** DPS against the top 10's median, your place among the raid's DPS and among its melee or ranged, parse with ▲/▼ against your previous kill
   of the boss (hover for the previous kill and your best parse), and consumables as icons,
   red if something was missing. Click a boss for the full comparison; **Log** opens it on Warcraft Logs.
 - **Next to your raid:** your DPS next to the raid's others of the same class (or the raid's top three
@@ -297,11 +308,12 @@ says how close the match is: **Close match**, **Looser match** (±1 healer or ±
 (Warcraft Logs hadn't opened rankings for WoW Forever at first), you're compared with the other healers of your
 spec in the same kill, marked **Your own kill**: the same raid and fight, but often only one or two healers.
 
-**What's rated, and what's only context.** Healing per mana (also per spell), overheal you
+**What's rated, and what's only context.** Healing per mana (over the mana you spent on heals; also per spell), overheal you
 chose yourself, potions, runes and cooldowns, time under 10 % mana, time lost to cancelled casts, time without
-casting while someone you heal was under 70 %, reaction time, saves and preheals on tanks are
-compared. Times are shares of the fight (and saves per minute), because the peers' kills are shorter or
-longer than yours. HPS, share of the raid's healing, total overheal and mana left are only context, because
+casting while someone you heal was under 70 %, reaction time, the share of drops below 50 % you answered, saves and preheals on tanks are
+compared. Times are shares of the fight (and saves per minute), and the peers' potions and cooldowns are scaled to your kill's length, because their kills are shorter or
+longer than yours. HPS, share of the raid's healing, total overheal, mana left, mana spent on dispels and totems, and how many players had your
+Rejuvenation, Renew or Riptide at a time are only context, because
 they depend on the raid. At the top are also the raid's number of healers and damage per healer next to
 yours.
 
@@ -310,7 +322,7 @@ Logs' colors, but it's about how you heal. An 84 means the kill was better than 
 in other raids, after subtracting what the raid decides for you (damage per healer, number of healers,
 kill time and share on tanks). It's built from four habits (healing per mana,
 overheal by own choice, idle while someone is low, reaction time) and HPS for your situation, each
-as a percentile among 1,125 healer kills from other raids (every boss in Hyjal Summit, Barrow Deeps and Onyxia's Lair)
+as a percentile among 1,126 healer kills from other raids (every boss in Hyjal Summit, Barrow Deeps and Onyxia's Lair)
 and corrected for the boss (The Restoration of Ala'ro is easy to look good on, Torment of the Sayaad hard).
 Discipline Priests don't get a score yet: there were too few in those raids to compare with. One kill is a rough picture, so the score
 is also shown over **the last four weeks** up to the raid: your ranked
@@ -327,10 +339,10 @@ the raid; why is in [healer-score.md](docs/healer-score.md).
   and potions and with how much mana, and where the mana came from.
 - **Spells:** share of your healing, healing per mana and overheal per spell, against peers.
 - **Overheal:** overheal split into five causes. Only **your choice** is yours: the heal was already bigger
-  than the missing health when you started casting (or when an instant landed). Other healers who
+  than the missing health when you started casting (or when an instant landed). A heal over time is judged by all it had in it. Other healers who
   got there first, Chain Heal bounces, HoT ticks on full health and procs (Prayer of Mending, Earth Shield)
   are counted separately.
-- **Response:** reaction, saves, idle and cancelled casts. A cancelled cast where the player was already
+- **Response:** reaction (from a drop to a heal, shield or heal over time you started after it), drops answered, saves, idle and cancelled casts. A cancelled cast where the player was already
   topped up is marked as probably deliberate (it saves mana).
 - **Deaths:** each death with HP over the last seconds, the damage and what each healer cast. **Burst**
   (from 60 %+ in one hit) and **fast** (under 2 seconds below 50 %) nobody could reach; only **time to
@@ -371,7 +383,7 @@ many tanks and a kill time close to yours, who didn't die. Tank parses aren't us
 **What's rated:**
 
 - **Survival and gear:** effective health (health ÷ (1 − armor reduction) against a level 63 boss), armor,
-  health (from the log, raid buffs and form included), avoided hits, and whether you're crit immune
+  health (from the log, raid buffs and form included), Stoneshield potions (effective health is without their armor, and without the 25% from a healer's crit), avoided hits, and whether you're crit immune
   (defense and Anticipation against the boss's 5.6 %: 440 defense). A warrior is crit immune with Shield Block up,
   so for warriors crits while Shield Block was down count, not defense from gear. The Gear tab shows how much of your
   gear's stats goes to survival rather than threat.
@@ -379,10 +391,10 @@ many tanks and a kill time close to yours, who didn't die. Tank parses aren't us
   Crushing blows hit for 150 %. A warrior or paladin with Shield Block or Holy Shield up
   can't get them; bears always get some (some bosses don't crush at all).
 - **Active mitigation:** not just Holy Shield/Shield Block uptime, but the share of hits that landed
-  while it was up, and how many crushing blows came while it was down. Also stance/form,
+  while it was up, and how many crushing blows came while it was down. A warrior who never used Shield Block has it at 0 %. Also stance/form,
   time in Cat Form, and debuffs on the boss (Demoralizing Shout/Roar, Thunder Clap: from anyone in the raid;
-  Lacerate: your own).
-- **Threat:** threat per second and in the first 5, 10 and 20 seconds, computed with WoWSims' threat values
+  Lacerate: your own), not on its adds.
+- **Threat:** threat per second on the enemy you tanked (adds are context) and in the first 5, 10 and 20 seconds, computed with WoWSims' threat values
   (stance, form, talents and Righteous Fury included; rage, mana and your own heals count, as in WoWSims Forever).
   All three tank specs use WoWSims Forever's values.
 - **Opener:** threat in the first 10 seconds from the pull is what the DPS can open on. The page also shows
@@ -393,7 +405,10 @@ many tanks and a kill time close to yours, who didn't die. Tank parses aren't us
   own rate for the rest of the fight (your hit and expertise) and fewer crits than your own crit rate, each
   counted at the threat the ability usually gives; good luck counts the other way. If your opener is weak, the
   difference to the peers is split into a later start, bad luck (next to the peers' luck) and the rest, rotation and
-  gear (global cooldowns used, abilities most peers opened with). Off-tanks aren't judged here
+  gear (global cooldowns used, abilities most peers opened with). For a warrior the page also shows how long after your
+  first attack the enemy had five Sunder Armor and who cast them, with a finding when it took over 10 seconds: early
+  Sunder Armor is worth more to the raid than your own threat. Low threat with five in time isn't held
+  against you if the boss turned on nobody but a tank. Off-tanks aren't judged here
   (their opener depends on when the boss came to them).
 - **Cooldowns:** defensive cooldowns and potions with your health at the time, and threat you dropped yourself
   (Divine Shield or Blessing of Protection on yourself).
@@ -419,12 +434,14 @@ Seal of Righteousness instead of Seal of Fury is simmed with it. The boss hits a
 the raid's main tank (the median, so parry haste doesn't count twice; two weapons are found automatically) and its
 average hit before armor, worked back to WoWSims' numbers. The tab shows:
 
-- **Threat against what your gear can do:** your threat on the boss ÷ the sim's, and that held up against the peers'
+- **Threat against what your gear can do:** your threat on the boss while you were alive ÷ the sim's, and that held up against the peers'
   median (100 % = like the peers). The sim is a perfect player, so everyone is under 100 %; the comparison
-  with the peers removes what the sim gets wrong for everyone. The same for the opener.
+  with the peers removes what the sim gets wrong for everyone. The same for the opener, simmed with the debuffs that
+  were on the boss in those ten seconds. A warrior's simmed opener casts Sunder Armor when you did and spends the rest of
+  its time perfectly, so putting them up doesn't count against you. Ten seconds are short: a lucky opener can beat the sim.
 - **Damage taken from the boss's melee:** per second while you tanked it, next to the sim, which keeps
-  active mitigation and debuffs up all the time and is healed as you were in the log. If you clearly take more than the sim,
-  it points to mitigation that was down, crushing blows or missing debuffs on the boss.
+  active mitigation up all the time, has the raid's debuffs as long as they were up, and is healed as you were in the log. If you clearly take more than the sim,
+  it points to mitigation that was down, crushing blows or, for a warrior or bear, their own debuffs not kept up.
 - **Your setup with a peer's gear:** threat and damage taken with the gear from the peer with the most effective
   health and the one with the most threat, so you can see what's being traded.
 
@@ -460,7 +477,7 @@ particular to each class, and what the sim assumes. Every DPS spec is ported to 
 
 | Class | Specs | Particular |
 |---|---|---|
-| Warrior | Fury, Arms | Rage from damage taken (standing in boss AoE is a strategy). Recklessness, Death Wish and Retaliation are simmed at your own times, or not at all if you didn't use them. Fury: APL by weapon (two one-handers or a two-hander). Arms: Mortal Strike, Slam, Overpower, Rend and Spearing Strike in Battle Stance. Sunder Armor, Hamstring and stance dance are only simmed if you did them. Weapon skill is shown (race and gear count). The sim starts with the rage you had at the pull (from the log's rage graph; 0 if you had waited). If you took at least a third of the boss's melee damage, the page says you tanked, and doesn't judge your rotation. |
+| Warrior | Fury, Arms | Rage from damage taken (standing in boss AoE is a strategy), which the sims replay from the log with the Enrages it started. Recklessness, Death Wish and Retaliation are simmed at your own times, or not at all if you didn't use them. Fury: APL by weapon (two one-handers or a two-hander). Arms: Mortal Strike, Slam, Overpower, Rend and Spearing Strike in Battle Stance. Sunder Armor, Hamstring and stance dance are only simmed if you did them. Weapon skill is shown (race and gear count). The sim starts with the rage you had at the pull (from the log's rage graph; 0 if you had waited). If you took at least a third of the boss's melee damage, the page says you tanked, and doesn't judge your rotation. |
 | Warlock | Affliction, Demonology, Destruction | The sim's build is picked from your talents: Affliction with Wrack (or SM/Ruin without), Demonology with Searing Pain (Fire Brand) or Shadow Bolt (Shadow Brand), or Destruction (Incinerate, Conflagrate, Shadowburn). Your demon, Demon Armor and your curse (Elements, Recklessness or Weakness) come from the log. The log almost never shows Demonic Sacrifice, so with the talent you're simmed with the build's sacrifice (Imp for Affliction and Shadow Brand, Succubus for Fire Brand), unless your DoTs ticked about 13 % smaller than on your other boss fights in the log with the same consumables: then it's a finding and a what-if; Banes are cast by the rotation, Bane of Doom only when the fight is long enough for it to tick. An Imp that did no damage (phase shift for Blood Pact) isn't counted as out. Suppression gives 1 % hit per rank. An Infernal isn't in the sim: its damage is left out where your DPS is compared with a sim, and a missing one is a finding with its DPS measured from the top 10's logs. |
 | Mage | Arcane, Fire, Frost | The sim's rotation is picked from your talents: Arcane (Arcane Wrath, Missile Barrage, Arcane Blast), Arcane with Fire fill (Pyroblast on Heating Up), Fire (Scorch to five stacks, Fire Blast, Fireball), Frostfire Bolt if you cast it from a Fire or Arcane build, or Frost (Frostbolt, Cone of Cold on Winter's Chill, Ice Lance, Ice Barrier for Frigid Power) when Frost is your deepest tree, Frostfire Bolt or not. Your armor comes from the log; Arcane Power and Combustion are used when you used them. Arcane Missiles is logged as one cast per missile and counted as one cast per channel. The hit cap is 17 % against a raid boss; Precision gives 2 % per rank. |
 | Priest | Shadow | The sim's rotation: Shadow Word: Pain and Devouring Plague kept up, Mind Blast and Shadow Word: Death on cooldown, Starshards when it beats Mind Flay, Inner Focus with Mind Flay, Mind Flay clipped after the third tick. Adds get Shadow Word: Pain. The sim doesn't cast Vampiric Embrace (it heals the party). Your race's own spells (Elune's Light, Eureka!, Shadowguard) are used when you have them. Shadow Focus gives 1 % Shadow hit per rank. |
@@ -491,8 +508,8 @@ everyone alike doesn't count against you.
 
 - Bosses with adds: every sim fights the adds its player hit, each from their first hit on it to its death, and
   switches to its AoE spells (Blizzard, Multi-Shot, Whirlwind...) while three or more targets are up. The sims of
-  Arcane and Fire mages, rogues, Feral druids and Retribution paladins have no AoE and stay on the boss, and the page
-  says so. Shadow priests put Shadow Word: Pain on the adds. Warlocks Hellfire them if they cast Hellfire in the log;
+  Rogues, Feral druids and Retribution paladins have no AoE and stay on the boss, and the page
+  says so. Fire mages get Flamestrike, Blast Wave and Arcane Explosion, each if they cast it in the log, and Arcane mages Arcane Explosion. Shadow priests put Shadow Word: Pain on the adds. Warlocks Hellfire them if they cast Hellfire in the log;
   Affliction with Wrack keeps its DoTs on the boss, SM/Ruin puts them on the adds too. Pauses, when the boss can't be hit, aren't simmed.
 - Totems and self-buffs (Demon Armor, Shadowform, Mage Armor) aren't in the logs and are therefore assumed, and so
   are the long class buffs and Demonic Sacrifice, which WoW Forever's log loses. What the sim got is under "How the

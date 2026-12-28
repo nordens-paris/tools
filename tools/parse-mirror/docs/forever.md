@@ -13,9 +13,10 @@ tests. This page collects what's particular to Forever, and how the sim is kept 
   `WCL_CLIENT_SECRET`, which live only on the server. v2 is also fetched from `classic.warcraftlogs.com`
   (`WCL_V2_HOST`), since the Forever site issues tokens but has no v2 API. Rankings opened with the
   raids on 9 December; empty answers (a boss nobody has killed yet) are remembered for 15 minutes. See [architecture.md](architecture.md).
-- **Dungeon runs** are one fight each, with `dungeonPulls[]` and the dungeon's ID as boss. `dropDungeonRuns`
-  (`server/wcl/forever.ts`) sets their boss to 0, so only raid bosses are offered and counted, also in reports that
-  mix dungeon runs and raid kills. (Until the raids opened, each dungeon boss pull was analyzed as a test mode.)
+- **Dungeons** are one fight per run, with `dungeonPulls[]` and the dungeon's ID as boss, or one fight per dungeon boss (a
+  raid's log that went on into Scholomance). `raidBossesOnly` (`server/wcl/forever.ts`) sets the boss to 0 on every
+  encounter outside `RAID_ZONES` (`server/raids.ts`), so only raid bosses are offered and counted, also in reports that
+  mix dungeons and raid kills. A new raid shows up once it is in `RAID_ZONES`. (Until the raids opened, each dungeon boss pull was analyzed as a test mode.)
 - **Bosses typed as NPCs.** Warcraft Logs types some encounter bosses as NPCs (Sylvestris Dusksong beside Stormwraith).
   `BOSS_NPCS` in `server/wcl/forever.ts` lists them per encounter, and `isBossEnemy` counts them as bosses (for the
   tank pages, the boss's health and its melee; damage counts on every target, as Warcraft Logs ranks it).
@@ -39,7 +40,7 @@ In `baseline` the sim makes one row, "Your sim": your setup, played the way the 
 luck. It has rank 1, so the DPS gap tiles and Play by ability work unchanged: gear and kill time are 0,
 and the difference is split into play and luck. The sim isn't scaled (k = 1); nor is it with fewer than
 three players in the group (`simScale` in `shared/dpsGap.ts`), because one or two players' own play
-would otherwise set the scale. Findings in `baseline` are only those with a fixed answer (hit cap, missing
+would otherwise set the scale. Execution follows the same rule: below three players it's against your own sim, unscaled. Findings in `baseline` are only those with a fixed answer (hit cap, missing
 consumables); fixed bounds for cast efficiency don't fit a warrior who's short on rage.
 
 ## The sim
@@ -84,7 +85,8 @@ the page.
 
 The patch `request-error-text.patch` makes `raidSimJson` return the protobuf error instead of `null`, so
 an unknown field can be seen. `timed-adds.patch` adds a target AI (preset 99990, "Timed Add") that spawns and dies at
-the times in its target inputs, so a sim can fight a log's adds; see [Adds](#adds) under The raids.
+the times in its target inputs, so a sim can fight a log's adds; see [Adds](#adds) under The raids. `logged-hits.patch` gives a
+player rage and Enrage at the times in the log, and `logged-sunders.patch` has other warriors' Sunder Armor land when it did; see [sim-accuracy.md](sim-accuracy.md#patches-in-wowsims-wowsims-patches).
 
 ## Consumables and boss mechanics
 
@@ -99,7 +101,9 @@ the times in its target inputs, so a sim can fight a log's adds; see [Adds](#add
   to the sim as MP5 over the fight (`FREE_MANA_DEBUFFS` and `freeManaOf` in `server/wcl/forever.ts`). It also
   stacks every 3 s while the player stands in it, 3 % attack speed and spell haste per stack, added up (measured
   from a Retribution paladin's swings: 3.6 s at none, 1.7 s at about 38). `averageStacks` gives the sim that haste
-  as haste rating at its average over the kill, for melee players too. The sim setup lists both.
+  as haste rating at its average over the kill, for melee players too. Hunters' pets and warlocks' demons take their
+  owner's haste rating in the sim since WoWSims 1.0.156, and do so in the logs: on Well of Sorrow a succubus swings every
+  2.0 s at no stacks on its warlock and 0.88 s at about 45. The sim setup lists both.
 - **Mana with no buff:** Blessing of Wisdom (a tick every 5 s from the paladin) and Mana Tide Totem (four ticks, 3 s
   apart) show only as mana gains on the player, never in the buff table or the pull's auras. `manaTicksAsBuffs` in
   `collect.ts` makes them into buffs (uptime from the ticks, Mana Tide's uses from their groups), so the sim's
@@ -163,7 +167,7 @@ the times in its target inputs, so a sim can fight a log's adds; see [Adds](#add
 | Level | 60 against a level 63 boss (3731 armor) |
 | Ratings per 1 % | Hit 10, crit 14, haste 10, expertise 10; hit and crit are shared by melee and spells |
 | Melee miss | 8 % for special attacks without extra weapon skill, 6 % with +5; dual wield +19 % on white swings; boss dodge 6.5 % (`server/analysis/weaponSkill.ts`) |
-| Rage from damage | 2.5 rage per 243.6 damage from a level 63 boss |
+| Rage from damage | 2.5 rage per 243.6 damage from a level 63 boss, times 0.6: of a melee swing before armor, and of twice the damage of anything else (`server/analysis/hits.ts`) |
 | Tanks | Defense 300 + gear (1 rating per point), 440 to be crit immune (a warrior is with Shield Block up: 7 s, two blocks); armor against level 63: armor / (armor + 5755) |
 | Base health | Level 60 values from the sim's `base_stats.go` |
 
@@ -410,7 +414,7 @@ What the fights do to the analysis (measured on two kills of each boss, December
 | Elder Minderel | 30–45% of a player's damage on Druids of the Talon and the two Huntresses; the boss can't be hit for 60–80 s | Warcraft Logs ranks all damage, adds included, and so do DPS, Execution and the sim comparison. Each sim fights the adds its player hit ([Adds](#adds)). The gaps everyone has don't count as your idle time |
 | Gharalis the Abyssal | Kathris joins (a quarter of the damage); no boss damage for about 30 s | As above |
 | Kathris the Haunted, Council of Thorns, Bandalar, Elder Tangleclaw, Onyxia | Adds take 10–50% of the damage, depending on the raid's plan | As above |
-| Bandalar, Summit Guardian | Treants come in waves of up to eight; a Fury warrior's Cleave and Whirlwind hit them all, and their swings feed rage. Against a one-target sim the top 10 Furies did 130–157% | The sims fight the Treants too ([Adds](#adds)); what's left over is against the group, who had them as well |
+| Bandalar, Summit Guardian | Treants come in waves of up to eight; a Fury warrior's Cleave and Whirlwind hit them all, and their swings and your Thorns on them feed rage. Against a one-target sim the top 10 Furies did 130–157% | The sims fight the Treants too ([Adds](#adds)); what's left over is against the group, who had them as well |
 | Well of Sorrow | Corrupted Tears take about a tenth of the damage; Consecration and Seal of Command hit them. The top 10 Retribution Paladins do 98–123% of their sim (115–135% before Power Overwhelming's haste) | As for Bandalar |
 | Kathris, Elder Minderel, Onyxia | The boss swings at the tanks only 20–45% of the kill | The tank sim's damage taken compares per second it swung |
 | Time-Lost Battalion, the councils | Each tank holds a different boss | The tank sim uses the boss you tanked |
@@ -433,7 +437,7 @@ them by name.
 The WoWSims APLs that count targets (Frost mage, warriors, hunters, Elemental and Enhancement, Balance, Destruction
 and Demonology) switch to their AoE group at three targets, the boss included; on Bandalar Kimjong's sim casts about
 eight Blizzards and puts 40% of its damage on the Treants, and his execution reads 95% instead of 116%. The rest
-(Arcane and Fire mages, rogues, Feral, Retribution) stay on the boss, and only what hits several targets by
+(Arcane mages, rogues, Feral, Retribution) stay on the boss, and only what hits several targets by
 itself (Consecration, Seal of Command, Whirlwind's extra targets) reaches the adds. Shadow (since WoWSims 1.0.131) and
 SM/Ruin only put their DoTs on them (`rotationAdds` says 'dots'). The note under the findings says
 which a player got.
@@ -446,6 +450,18 @@ targets are there, ahead of the DoTs, cutting a Wrack channel short. Dotty Mcnut
 4.4 Hellfires, 67% of its damage on the boss as in his log (68%); placed at the filler instead, a running Wrack held
 it to half the log's Hellfires, and SM/Ruin, which DoTs every target, never got to it. A warlock who never cast
 Hellfire gets none, in the Destruction and Demonology rotations too, and doesn't step in for it.
+
+Arcane mages who cast Arcane Explosion get it in the sim at three or more targets (`mageAoe` in `specs/mage.ts`). The top 10 on
+Bandalar cast it all the time a wave was up and never otherwise, for half their damage: 160% of their sims before, 111% after,
+with 62 simmed casts against 61 for rank 1 and 36 against 34 for rank 2. It goes first in the rotation, above the Fire fill's Pyroblast and Fire
+Blast. Their Flamestrikes (one a wave at most) are left out. The sim still runs short of mana: 600 more MP5 adds 8–9%.
+
+Fire mages follow the log too (the same `mageAoe`): WoWSims' Fire rotations have no AoE, while the top 10 on
+Bandalar did 37% of their damage to the Treants, so they stood at 138% of their sims. In most waves they cast one Flamestrike,
+then Blast Wave, then Arcane Explosion until the adds were dead. Now the sim does that with those of the three spells the
+player cast, while three or more targets are up, stepping within 5 yards for the last two. The top 10 stand at 109% of their
+sims, as far apart as before (92–119% of their median); they cast 13 Arcane Explosions, 3.0 Flamestrikes and 1.8 Blast Waves a kill, their
+sims 17, 2.0 and 1.7.
 
 The page compares damage on adds as share and DPS (Rotation tab, "Damage on adds"), adds the abilities that did a
 tenth of someone's damage on adds to Casts per minute, and `addFindings` (`findings.ts`) names the group's spells on
@@ -500,14 +516,14 @@ fights the adds you engaged, not the ones you ignored: not hitting adds at all s
   character in another region, and the class must match. Answers are cached in `.cache/armory` (a week, 6 hours for one
   that doesn't exist). If the player isn't found, the race is guessed from the spec, and the page says "(guess)". The armory
   shows the race now, not on the log's day. Humans' +1 % crit is passive and can't be seen in the log.
-- The `debuff-uptime-windows` patch isn't ported to Forever's buff system; a debuff that's
-  up at least 40 % of the fight counts as up the whole fight.
+- The `debuff-uptime-windows` patch isn't ported to Forever's buff system. The sims split their iterations over the
+  debuffs that were up instead (`sim/debuffSplit.ts`), tank sims too.
 - **Auras that share a slot** in WoW Forever don't overwrite each other and can all be up, but only the strongest
   works; the sim puts them in one category. Faerie Fire and Curse of Recklessness (`MinorArmorReduction`),
   Demoralizing Shout, Demoralizing Roar, Vindication, Hex of Weakness and Demoralizing Screech (`Demoralizing`; a
   Retribution paladin's own Vindication is `selfProvided`, as the sim's paladin applies it), and Leader of the Pack and Moonkin Aura
   (`RaidCrit`) are each one row on the raid, guild and tank pages, with the time any of them was up. The sim gets the
-  one up longest when the slot was up 40 % of the fight (`analysis/auraSlots.ts`, `slotAuras` in
+  one up longest, for the time any of them was up (`analysis/auraSlots.ts`, `slotAuras` in
   `sim/environment.ts`).
 - **Personal debuffs:** Improved Shadow Bolt, Shadow Weaving, Improved Scorch and Winter's Chill raise only their own
   caster's damage in WoW Forever, so the raid page doesn't list them.

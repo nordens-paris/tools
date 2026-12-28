@@ -1,8 +1,8 @@
 // Dev helper: a whole analysis plus every sim, printed: scenarios with their changes, and each
-// player's execution split (gear & buffs, kill time, play, luck vs you), the ± ranges and Play by ability.
+// player's execution split (gear & buffs, kill time, time dead, play, luck vs you), the ± ranges and Play by ability.
 // Usage: npx tsx --env-file=.env scripts/full-run.ts <report> <fight> <source> [auto|top|peers|reference|baseline] [iterations] [refs,comma,separated]
 import { analyze, type RequestedMode } from '../server/analysis/analyze.ts';
-import { gapNoise, gapParts, NOISE_Z, playByAbility, simScale } from '../shared/dpsGap.ts';
+import { GAP_PARTS, gapNoise, gapParts, NOISE_Z, playByAbility, simScale } from '../shared/dpsGap.ts';
 import { runSim } from '../server/sim/runner.ts';
 import { runScenarios } from '../server/sim/scenarios.ts';
 import { WclClient } from '../server/wcl/client.ts';
@@ -27,7 +27,7 @@ for (const s of sim.scenarios) {
 const you = sim.execution.find((e) => !e.rank)!;
 const k = simScale(sim.execution);
 console.log(`Sim scale (top median real − luck / sim): ${(k * 100).toFixed(1)}%`);
-console.log('rank name        kill  real   sim  simYou  exec%  noLuck%  | gear  kill  play  luck');
+console.log('rank name        kill  real   sim  simYou  exec%  noLuck%  | gear  kill  hits  dead  play  luck');
 for (const e of [...sim.execution].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))) {
   const on = e.simDpsOnYourTime ?? e.simDps;
   const parts = Object.values(gapParts(e, you, k)).map((v) => v.toFixed(0).padStart(5));
@@ -38,7 +38,7 @@ for (const e of [...sim.execution].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
 
 const others = sim.execution.filter((e) => e.rank);
 const noise = gapNoise(sim.execution, you);
-for (const part of ['gear', 'kill', 'play', 'luck'] as const) {
+for (const part of GAP_PARTS) {
   const avg = others.reduce((s, e) => s + gapParts(e, you, k)[part], 0) / others.length;
   console.log(`${part.padEnd(5)} ${avg.toFixed(0).padStart(6)} ± ${noise.parts[part].half.toFixed(0)}`);
 }
