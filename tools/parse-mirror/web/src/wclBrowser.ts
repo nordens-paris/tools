@@ -8,7 +8,7 @@
 // read, rankings and parses come from the server instead (/api/wcl/*, on its own v2 credentials).
 import type { WclReader } from '../../server/wcl/reader.ts';
 import type { WclEvent, WclFightsResponse, WclParse, WclRaidRankingsResponse, WclRankingsResponse, WclTableAuras } from '../../server/wcl/types.ts';
-import { Limiter, allPages, debuffsOnFilter, fetchJson, reportOfEndpoint, slimEvent } from '../../server/wcl/fetchCore.ts';
+import { IP_BLOCKED, Limiter, allPages, debuffsOnFilter, fetchJson, reportOfEndpoint, slimEvent } from '../../server/wcl/fetchCore.ts';
 import { pullInfos, raidBossesOnly } from '../../server/wcl/forever.ts';
 import { game } from './game.ts';
 import { readStored, writeStored } from './wclStore.ts';
@@ -45,7 +45,12 @@ export class BrowserWcl implements WclReader {
     return (await fetchJson(url, this.limiter, {
       tooLong: (ms) => new Error(`Warcraft Logs is rate limiting your key for another ${Math.ceil(ms / 60_000)} min.`),
       refused: (said) => new Error(`Warcraft Logs refused the request${said ? ` (${said})` : ''}. Your key must be a v1 client key, and the report must be public.`),
-      failed: (status) => new Error(`Warcraft Logs ${endpoint.split('/').slice(0, 2).join('/')} failed (${status}).`),
+      failed: (status, body) =>
+        new Error(
+          IP_BLOCKED.test(body)
+            ? 'Warcraft Logs is blocking your IP address after too many requests, whatever the API key. It can take up to an hour.'
+            : `Warcraft Logs ${endpoint.split('/').slice(0, 2).join('/')} failed (${status}).`,
+        ),
     })) as T;
   }
 

@@ -324,27 +324,31 @@ little damage, few deaths) and speed ranking (fastest) for the boss. The raid mu
 healers as yours and about the same damage per healer, and the healer must parse at least middling over their
 kills in the tier (a great many healers parse low, so middling is already steady). The label at the top
 says how close the match is: **Close match**, **Looser match** (±1 healer or ±40 % damage) or
-**Closest assignment** (nobody with your assignment was found, so the nearest). When no ranked raid gives peers
-(Warcraft Logs hadn't opened rankings for WoW Forever at first), you're compared with the other healers of your
+**Closest assignment** (too few with exactly your assignment, so the nearest; it says how many do have it). When nobody
+of your spec is found on the boss, which happens to Discipline Priests, you get healers from the raid's nearest bosses, marked
+**Other bosses**, and only potions, cooldowns, cancelled casts and upkeep are judged. If that fails too, you're compared with the other healers of your
 spec in the same kill, marked **Your own kill**: the same raid and fight, but often only one or two healers.
 
 **What's rated, and what's only context.** Healing per mana (over the mana you spent on heals; also per spell), overheal you
-chose yourself, potions, runes and cooldowns, time under 10 % mana, time lost to cancelled casts, time without
+chose yourself, potions, runes and cooldowns, time under 10 % mana, time spent casting, time lost to cancelled casts, time without
 casting while someone you heal was under 70 %, reaction time, the share of drops below 50 % you answered, saves and preheals on tanks are
 compared. Times are shares of the fight (and saves per minute), and the peers' potions and cooldowns are scaled to your kill's length, because their kills are shorter or
 longer than yours. HPS, share of the raid's healing, total overheal, mana left, mana spent on dispels and totems, and how many players had your
 Rejuvenation, Renew or Riptide at a time are only context, because
-they depend on the raid. At the top are also the raid's number of healers and damage per healer next to
+they depend on the raid. Missing potions only count against you if you were under 40 % mana at some point, and cooldowns only if you have the
+talent. When the boss stops the whole raid (Sonya, Del'lynar, Gharalis), that time isn't idle. On Well of Sorrow casts are free, so nothing about mana
+is judged there. At the top are also the raid's number of healers and damage per healer next to
 yours.
 
 **Healer score.** At the top of Overview, and meant to replace the healing parse: it reads like one and has Warcraft
 Logs' colors, but it's about how you heal. An 84 means the kill was better than 84 % of the kills by healers of your spec
 in other raids, after subtracting what the raid decides for you (damage per healer, number of healers,
 kill time and share on tanks). It's built from four habits (healing per mana,
-overheal by own choice, idle while someone is low, reaction time) and HPS for your situation, each
-as a percentile among 1,126 healer kills from other raids (every boss in Hyjal Summit, Barrow Deeps and Onyxia's Lair)
-and corrected for the boss (The Restoration of Ala'ro is easy to look good on, Torment of the Sayaad hard).
-Discipline Priests don't get a score yet: there were too few in those raids to compare with. One kill is a rough picture, so the score
+overheal by own choice, idle while someone is low, reaction time) and HPS for your situation, half each (with two healers HPS is
+a quarter, since what one heals the other can't), each
+as a percentile among 1,803 healer kills from other raids (every boss in Hyjal Summit, Barrow Deeps and Onyxia's Lair)
+and corrected for the boss (The Restoration of Ala'ro is easy to look good on, Kathris the Haunted hard).
+One kill is a rough picture, so the score
 is also shown over **the last four weeks** up to the raid: your ranked
 healing kills are found with one call, and **Score N more kills** fetches the ones you haven't seen before (about
 10 calls per kill on your key). The browser stores them, so each kill is fetched once, and a kill fetched
@@ -357,7 +361,8 @@ the raid; why is in [healer-score.md](docs/healer-score.md).
   you're behind on first.
 - **Mana:** the mana curve against the peers' median and range (stretched to the same length), when you used cooldowns
   and potions and with how much mana, and where the mana came from.
-- **Spells:** share of your healing, healing per mana and overheal per spell, against peers.
+- **Spells:** casts per minute, share of your healing, healing per mana and overheal per spell, against peers, and each rank on
+  its own if you cast more than one.
 - **Overheal:** overheal split into five causes. Only **your choice** is yours: the heal was already bigger
   than the missing health when you started casting (or when an instant landed). A heal over time is judged by all it had in it. Other healers who
   got there first, Chain Heal bounces, HoT ticks on full health and procs (Prayer of Mending, Earth Shield)
@@ -366,7 +371,7 @@ the raid; why is in [healer-score.md](docs/healer-score.md).
   topped up is marked as probably deliberate (it saves mana).
 - **Deaths:** each death with HP over the last seconds, the damage and what each healer cast. **Burst**
   (from 60 %+ in one hit) and **fast** (under 2 seconds below 50 %) nobody could reach; only **time to
-  save** says something about the healing. Abilities on a timer are marked.
+  save** says something about the healing, and about all the healers together. A healer who was dead at the time is marked, and so are abilities on a timer.
 - **Peers:** the five healers, their raid (placement, healers, damage per healer, deaths) and links
   to their logs.
 
@@ -377,7 +382,8 @@ the raid; why is in [healer-score.md](docs/healer-score.md).
 ![Deaths](docs/images/24-healer-deaths.png)
 
 **The raid pages:** a healer's own raid shows healing per mana, overheal, mana left, potions and
-idle per boss. On **Everyone in this raid**, **Show healers** fetches every healer on every boss, with their healer scores first
+idle per boss, and what you had at the pull: in the reference raids, healers without a flask score about 10 points
+lower than those with one on the same kill, and the same goes for food and for a weapon oil. After you open two or more kills, **What comes back all evening** lists the advice they have in common. On **Everyone in this raid**, **Show healers** fetches every healer on every boss, with their healer scores first
 (it takes a little while the first time).
 
 ![Healers in the raid](docs/images/25-healers.png)

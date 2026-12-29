@@ -79,6 +79,8 @@ export const isBossSource = (source: { type: string; name?: string }, encounterI
  * keeps mana full). The sim has none of them: the mana they paid for goes in as MP5 (see `freeManaOf`).
  */
 export const FREE_MANA_DEBUFFS: Record<number, string> = { 1293537: 'Power Overwhelming' };
+/** The bosses with such a mechanic, by encounter ID: 94% of the healers there end with 90% mana or more. */
+export const FREE_MANA_BOSSES = new Set([3483]);
 /**
  * Haste per stack of a free-mana debuff. Power Overwhelming stacks every 3 s while the player stands in it, each stack
  * 3% attack speed and 3% spell haste, added up: a Retribution paladin's swing went from 3.6 s to 1.7 s at about 38

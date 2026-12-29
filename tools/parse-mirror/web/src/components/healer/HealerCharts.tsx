@@ -48,6 +48,7 @@ export function ManaChart({ analysis: a }: { analysis: HealerAnalysis }) {
           <p className="sub">
             {withMana.length ? "Your mana against the peers', stretched to the same length." : 'Your mana over the kill.'}
             {marks.length > 0 && ' Dashed verticals: your potions and cooldowns.'}
+            {you.mana.free && ' Casts are free for much of this fight, so mana isn’t judged.'}
           </p>
         </div>
         <div className="legend">
@@ -89,10 +90,11 @@ export function ManaChart({ analysis: a }: { analysis: HealerAnalysis }) {
           )}
           {marks.map(({ c, cx, left, row }, i) => (
             <g key={i} className="cd-mark">
-              <title>{`${fmtTime(c.atSec)} ${c.name}${c.from ? ` from ${c.from}` : ''}${c.manaPct !== undefined ? ` at ${pct(c.manaPct)} mana` : ''}`}</title>
+              <title>{`${fmtTime(c.atSec)} ${c.name}${c.from ? ` from ${c.from}` : ''}${c.to ? ` to ${c.to}` : ''}${c.manaPct !== undefined ? ` at ${pct(c.manaPct)} mana` : ''}`}</title>
               <line x1={cx} x2={cx} y1={-top + 4 + row * 15} y2={h - pad.b} />
               <text x={left} y={-top + 13 + row * 15}>
                 {c.name}
+                {c.to ? ' given away' : ''}
               </text>
             </g>
           ))}
@@ -115,7 +117,10 @@ export function ManaSources({ analysis: a }: { analysis: HealerAnalysis }) {
       <div className="panel-head">
         <div>
           <h2>Mana gained</h2>
-          <p className="sub">Potions, runes, totems and talents over the kill{a.peers.length ? ', you vs the peer median' : ''}.</p>
+          <p className="sub">
+            Potions, runes, totems and talents over the kill{a.peers.length ? ', you vs the peer median' : ''}.
+            {names.includes('Innervate') && ' Innervate is worked out from the mana bar: the log has no number for it.'}
+          </p>
         </div>
       </div>
       <div className="mana-sources">
@@ -171,10 +176,10 @@ export function CooldownList({ analysis: a }: { analysis: HealerAnalysis }) {
               <tr key={n}>
                 <td>{n}</td>
                 <td className={mine.length ? 'mono small' : 'muted small'}>
-                  {mine.length ? mine.map((c) => `${fmtTime(c.atSec)}${c.manaPct !== undefined ? ` (${pct(c.manaPct)})` : ''}${c.from ? ` from ${c.from}` : ''}`).join(', ') : 'not used'}
+                  {!mine.length && a.you.untalented?.includes(n) ? 'not talented' : mine.length ? mine.map((c) => `${fmtTime(c.atSec)}${c.manaPct !== undefined ? ` (${pct(c.manaPct)})` : ''}${c.from ? ` from ${c.from}` : ''}${c.to ? ` to ${c.to}` : ''}`).join(', ') : 'not used'}
                 </td>
                 {a.peers.length > 0 && (
-                  <td className={`num mono ${!mine.length && users >= Math.ceil(a.peers.length * 0.6) ? 'tone-bad' : ''}`}>
+                  <td className={`num mono ${!mine.length && !a.you.untalented?.includes(n) && users >= Math.ceil(a.peers.length * 0.6) ? 'tone-bad' : ''}`}>
                     {users}/{a.peers.length}
                   </td>
                 )}

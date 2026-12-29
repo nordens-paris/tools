@@ -158,7 +158,7 @@ const shots: Record<string, () => Promise<void>> = {
     await open(HEALER);
     await page.waitForSelector('.kpis', { timeout: 300_000 });
     // The healer score with its four weeks: find the kills and score them.
-    await page.waitForFunction(() => !document.body.innerText.includes('Finding your kills') && !document.body.innerText.includes('Looking up your ranked kills'), { timeout: 120_000 });
+    await page.waitForFunction(() => /Score \d+ more kill|All your ranked kills/.test(document.body.innerText), { timeout: 120_000 });
     await click('more kill');
     await page.waitForFunction(() => !/Fetching kill|Score \d+ more kill/.test(document.body.innerText), { timeout: 300_000 });
     await view('21-healer.png', 1150);

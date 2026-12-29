@@ -104,6 +104,29 @@ export const HEALER_COOLDOWNS: Record<string, string> = {
 };
 
 /**
+ * The cooldowns that need a talent, and where it is in the talent string (tree and place in it, both from 0): someone
+ * without it can't be told to use it. Checked against data/wowsims/talents by tests/healerAdvice.test.ts.
+ */
+export const COOLDOWN_TALENTS: Record<string, Partial<Record<string, [tree: number, index: number]>>> = {
+  Priest: { 'Inner Focus': [0, 8], 'Power Infusion': [0, 17] },
+  Paladin: { 'Divine Favor': [0, 6] },
+  Shaman: { 'Mana Tide': [2, 11], "Nature's Swiftness": [2, 13] },
+  Druid: { "Nature's Swiftness": [2, 11] },
+};
+
+/** Where a talent's points are in a talent string like "3030-0505-0" (0 without the string's tree). */
+export const talentRank = (talents: string, [tree, index]: [number, number]) => Number(talents.split('-')[tree]?.[index] ?? 0);
+
+/**
+ * Penance's mana by rank (WoWSims' spell data): the log says 0, and has a cast per bolt. Improved Healing takes 5% off per
+ * point: with all three, a Penance at the top rank costs 327, which is about what the mana bars in the log lose.
+ */
+export const PENANCE_MANA = [150, 220, 270, 385];
+export const IMPROVED_HEALING: [number, number] = [1, 9];
+/** A Penance's bolts are a second apart; it can be cast again after 12. */
+export const PENANCE_MS = 3000;
+
+/**
  * Heals that fire by themselves (when damage lands, from a proc or an item, or after the cast in Light's Vigil's
  * case): not a decision, so not a reaction or a save. Holy Binding, Divine Aegis, Bloom, Light's Vigil and Libram of
  * Divinity are WoW Forever's.

@@ -38,12 +38,14 @@ interface Sample {
   m: HealerMetrics;
 }
 const rows: { kill: string; name: string; healer: string; guild: string; night: number; boss: number; s: HealerScoreInputs }[] = [];
-const bossNames = new Map<number, string>();
+const nameCounts = new Map<number, Map<string, number>>();
 for (const x of JSON.parse(fs.readFileSync(IN, 'utf8')) as Sample[]) {
-  // Names in English where any report has them (some raids log in Korean or Chinese).
-  if (/^[\x20-\x7e]+$/.test(x.boss) || !bossNames.has(x.bossId)) bossNames.set(x.bossId, x.boss);
+  const names = nameCounts.get(x.bossId) ?? new Map<string, number>();
+  nameCounts.set(x.bossId, names.set(x.boss, (names.get(x.boss) ?? 0) + 1));
   rows.push({ kill: `${x.report}:${x.fight}`, name: x.name, healer: `${x.guild}:${x.name}`, guild: x.guild, night: x.night, boss: x.bossId, s: scoreInputs(x.m) });
 }
+// The name most logs have, which is the English one: some raids log in French, German or Korean.
+const bossNames = new Map([...nameCounts].map(([boss, names]) => [boss, [...names].sort((a, b) => b[1] - a[1])[0][0]]));
 
 function solve(a: number[][], b: number[]): number[] {
   // Normal equations with a little ridge, by Gaussian elimination.

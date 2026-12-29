@@ -8,7 +8,8 @@ import { Hint } from './Hint.tsx';
 import { BossArrow, BossCell, BossRow, GearChips, PlayerName, classIcon, upClass } from './RaidChecks.tsx';
 import { HealerBossTable, HealerKeyNote, HealerRaidKpis } from './healer/HealerRaid.tsx';
 import type { Evening } from '../tankEvening.ts';
-import { TankBossTable, TankEvening, TankRaidKpis } from './tank/TankRaid.tsx';
+import { EveningPanel } from './EveningPanel.tsx';
+import { TankBossTable, TankRaidKpis } from './tank/TankRaid.tsx';
 
 /** Warcraft Logs' percentile colours: grey, green, blue, purple, orange, pink, gold. */
 export function pctClass(p: number) {
@@ -25,6 +26,31 @@ export function pctClass(p: number) {
 function consumeState(b: RaidBoss, dps: boolean): { missing: string[]; half: boolean } {
   const potion = dps && !b.potions.length ? ['potion'] : [];
   return { missing: [...missingConsumes(b), ...potion], half: !missingBasics(b).length && !potion.length };
+}
+
+/** What a player had at the pull and the potions they drank, red with what was missing (`dps`: a potion too). */
+export function ConsumesCell({ boss: b, dps = false, potions = true }: { boss: RaidBoss; dps?: boolean; potions?: boolean }) {
+  const state = consumeState(b, dps);
+  const icons = [...(b.consumes?.used ?? []), ...(potions ? b.potions : [])];
+  return (
+    <td
+      className={`cons-cell ${state.missing.length ? (state.half ? 'cell-half' : 'cell-bad') : ''}`}
+      title={[
+        b.consumes ? `At the pull: ${b.consumes.used.map((u) => u.name).join(', ') || 'nothing'}` : 'Out of range at the pull',
+        potions ? `Potions: ${b.potions.map((p) => p.name).join(', ') || 'none'}` : '',
+        state.missing.length ? `Missing: ${state.missing.join(', ')}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')}
+    >
+      <span className="icon-row start">
+        {icons.map((x, i) => (
+          <img key={i} className="ic" src={itemIcon(x.icon ?? 'inv_misc_questionmark')} alt={x.name} />
+        ))}
+        {state.missing.length > 0 && <span className="miss-label">no {state.missing.map((m) => m.replace(/ \(.*\)$/, '')).join(', ')}</span>}
+      </span>
+    </td>
+  );
 }
 
 // Titles dropped in the narrow tables ("High Warlord Naj'entus" -> "Naj'entus").
@@ -112,6 +138,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
         </div>
       </section>
       {raid.parsesFailed && <p className="notes">{raid.parsesFailed}</p>}
+      {raid.rolesFailed && <p className="notes">Tank and healer rows couldn’t be fetched, so this page only shows DPS. {raid.rolesFailed}</p>}
 
       {player.tank ? (
         <TankRaidKpis raid={raid} />
@@ -171,11 +198,14 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
 
       {player.tank ? (
         <>
-          {evening && <TankEvening evening={evening} kills={bosses.filter((b) => b.tanking).length} />}
+          {evening && <EveningPanel evening={evening} kills={bosses.filter((b) => b.tanking).length} />}
           <TankBossTable raid={raid} onOpen={onOpen} loading={loading} />
         </>
       ) : player.healer ? (
-        <HealerBossTable raid={raid} onOpen={onOpen} loading={loading} />
+        <>
+          {evening && <EveningPanel evening={evening} kills={bosses.filter((b) => b.healing).length} />}
+          <HealerBossTable raid={raid} onOpen={onOpen} loading={loading} />
+        </>
       ) : (
         <section className="panel">
           <div className="panel-head">
@@ -210,8 +240,6 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
                   {bosses.map((b) => {
                     const pct = b.topMedianDps ? (b.dps / b.topMedianDps) * 100 : undefined;
                     const delta = b.percentile !== undefined && b.previous ? b.percentile - b.previous.percentile : undefined;
-                    const state = consumeState(b, player.dps);
-                    const icons = [...(b.consumes?.used ?? []), ...b.potions];
                     // A player who tanked or healed only some kills (a Protection paladin off-tanking)
                     // isn't a tank for the raid as a whole, but those kills have their analysis.
                     const why =
@@ -252,23 +280,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
                           <span className={`mono strong ${b.percentile !== undefined ? pctClass(b.percentile) : 'muted'}`}>{b.percentile !== undefined ? fmt(b.percentile) : '–'}</span>
                           {delta !== undefined && Math.round(delta) !== 0 && <span className={`trend ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? '▲' : '▼'}{fmt(Math.abs(delta))}</span>}
                         </td>
-                        <td
-                          className={`cons-cell ${state.missing.length ? (state.half ? 'cell-half' : 'cell-bad') : ''}`}
-                          title={[
-                            b.consumes ? `At the pull: ${b.consumes.used.map((u) => u.name).join(', ') || 'nothing'}` : 'Out of range at the pull',
-                            `Potions: ${b.potions.map((p) => p.name).join(', ') || 'none'}`,
-                            state.missing.length ? `Missing: ${state.missing.join(', ')}` : '',
-                          ]
-                            .filter(Boolean)
-                            .join('\n')}
-                        >
-                          <span className="icon-row start">
-                            {icons.map((x, i) => (
-                              <img key={i} className="ic" src={itemIcon(x.icon ?? 'inv_misc_questionmark')} alt={x.name} />
-                            ))}
-                            {state.missing.length > 0 && <span className="miss-label">no {state.missing.join(', ')}</span>}
-                          </span>
-                        </td>
+                        <ConsumesCell boss={b} dps={player.dps} />
                         <BossArrow why={why} />
                       </BossRow>
                     );

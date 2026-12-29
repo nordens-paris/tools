@@ -270,7 +270,15 @@ comes from the log and a comparison with other healers.
    overheal split by cause (judged from the hole when the healer committed: cast start, or
    just before an instant lands; a heal over time by its whole run), cancelled casts, reaction, saves, preheals on tanks, activity and
    idle in 100 ms steps, upkeep (Earth Shield, Lifebloom stacks, players with Rejuvenation and the like) and dispels, plus deaths (burst,
-   fast or with time to save, and whether the ability hits on a timer).
+   fast or with time to save, and whether the ability hits on a timer; healers who were dead then are marked). Ranks come from the spell ID
+   (`data/wowsims/heal-ranks.json`, from `extract-wowsims-data.mjs`). Four things the log doesn't say outright:
+   - **Penance** is logged at 0 mana with a cast per bolt. It counts as one cast at its rank's cost, less 5 % per point of Improved Healing, which matches the mana bars.
+   - **Innervate** gives mana without an event, so it's what the mana bar gained while it was up, beyond its usual. One cast on somebody else has `to`: it
+     counts as used, but isn't judged by the druid's own mana.
+   - **Breaks:** two seconds or more in which no healer casts and the rest of the raid casts less than half as often as usual are the fight's doing (`breakTicks`), and
+     aren't idle time or time not casting. No healer casting alone isn't enough: with two healers, both can stand idle in the middle of a fight.
+   - **Free casts** (`FREE_MANA_BOSSES`, Well of Sorrow): no healing per mana.
+   `untalented` lists the cooldowns the healer has no talent for (`COOLDOWN_TALENTS`).
 4. **`peers.ts`** finds five healers to compare with: the boss's `execution` and `speed` rankings
    (whole raids; the rows have number of healers, damage taken and deaths, so the environment is matched without extra
    calls). Rankings' `damageTaken` is exactly the sum of damage on players without absorbs, so peers are matched on
@@ -281,8 +289,11 @@ comes from the log and a comparison with other healers.
    ±1 healer and ±40 %; otherwise the nearest assignment. Up to 12 candidates per step get their
    parses checked at once (fight list for the server and 1 lookup each): median ≥ 50 over at least 3 kills, and the most stable are picked. (HPS parses are
    low for everyone in raids with many healers, so a higher bound throws exactly them out.)
+   With nobody on the boss, `findOtherBossPeers` tries the raid's three nearest bosses, 16 raids on each (`match: 'otherBoss'`).
 5. **`compare.ts`** fetches the peers' kills, splits the numbers into *rated* (fair whatever the raid) and
-   *context* (HPS, share of the raid's healing, total overheal, mana left) and makes findings.
+   *context* (HPS, share of the raid's healing, total overheal, mana left) and makes findings. With peers from other bosses only potions, cooldowns,
+   cancelled casts and upkeep are rated (`ANY_BOSS`): in the pool the rest differs as much between bosses as between healers. Casting less and spells hardly used are
+   findings only when the healer is behind on healing (HPS and share both), left someone low or cast less overall. `habit` on a finding is its name over an evening.
 6. **`raid.ts`** makes the healer rows for the raid pages, without peers but with each kill's healer score. Wipes are only
    fetched while the held-back check is on.
 7. **`history.ts`** and **`shared/healerScore.ts`** are the healer score. `shared/healerScoreRef.json`
@@ -548,7 +559,8 @@ least three do; the findings and what-ifs follow it. Tested in `tests/abilityCom
   tab opens, and is remembered per analysis. `tankEvening.ts` finds what the kills of a raid opened so far have in common, for the raid page;
   the other kills would cost about 100 requests each.
 - `components/healer/` is the healer page (Overview, Mana, Spells, Overheal, Response, Deaths, Peers)
-  and the healer parts of the raid pages. `/api/analyze` answers with `kind: 'healer'` for healers.
+  and the healer parts of the raid pages. `/api/analyze` answers with `kind: 'healer'` for healers. `healerEvening.ts` is what the opened kills'
+  advice has in common, by `habit`; `EveningPanel.tsx` shows it for healers and tanks.
 - `DeathBanner.tsx` marks the player's own death under the header of all three pages, on every tab, and as a pill in
   the header. `shared/death.ts` (`ownDeathOf`) finds it: the first death on the kill and the first cast after it (a
   resurrection). A hunter who acts again within 10 s had feigned it, and a priest's second death within 16 s is the

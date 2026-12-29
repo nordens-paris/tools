@@ -4,7 +4,7 @@
 // shared/healerScoreRef.json from it without requests.
 //
 //   npx tsx --env-file=.env scripts/healer-pool.ts [--raid=hyjal|barrow|onyxia] [--guilds=n] [--kills=n]
-//     [--second=n] [--boss=3488] [--per-hour=1500] [--plan] [--reports=code,code]
+//     [--second=n] [--boss=3488] [--per-hour=1500] [--plan] [--reports=code,code] [--spec="Discipline Priest"] [--healers=3]
 //   npx tsx --env-file=.env scripts/healer-pool.ts --again
 //
 // --again measures the kills already collected once more, with the metrics as they are now: for when a habit's
@@ -12,12 +12,16 @@
 // Without --raid, all three raids. About 2-3 requests per kill (healer-night.ts), about 1,100 in all. The hourly budget (3,600 points on older keys) may be shared with the hosted site, so it
 // keeps to --per-hour, one kill at a time, and stops at the first rate limit. Saved after every kill: run it again to
 // go on where it stopped. --plan only picks the raids. --reports takes these logs instead of picking any.
+// For what the pool has too little of: --spec looks through raids (--look=120 a raid
+// zone) for ones that brought the spec, and takes the kills that healer was on; --healers takes raids that brought that many. Both leave
+// out guilds it has.
 import fs from 'node:fs';
 import type { HealerMetrics } from '../shared/types.ts';
 import { healerMetrics } from '../server/analysis/healer/metrics.ts';
 import { FightModel } from '../server/analysis/healer/model.ts';
 import { WclClient } from '../server/wcl/client.ts';
-import type { WclFight, WclRaidRanking } from '../server/wcl/types.ts';
+import { healerSpecs } from '../server/specs/healers.ts';
+import type { WclFight, WclFightsResponse, WclRaidRanking } from '../server/wcl/types.ts';
 import { wclV2 } from '../server/wcl/v2.ts';
 import { fetchHealerNight } from './healer-night.ts';
 
@@ -64,6 +68,8 @@ interface Pick0 {
   page: number;
   region?: string;
   server?: string;
+  /** Only kills this healer was on (--spec). */
+  healer?: string;
 }
 
 const isRateLimit = (err: unknown) => /rate limit/i.test((err as Error).message);
@@ -71,16 +77,45 @@ const isRateLimit = (err: unknown) => /rate limit/i.test((err as Error).message)
 const BOSS = flag('boss', 0);
 const inRaid = (f: WclFight, raid: Raid) => !!f.kill && (BOSS ? f.boss === BOSS : f.boss >= raid.from && f.boss <= raid.to);
 
+const SPEC = text('spec');
+const HEALERS = flag('healers', 0);
+/** How many raids' fight lists to look through for one, at a request each. */
+const LOOK = flag('look', 120);
+
+/**
+ * Raids that brought a healer of the spec, from the same ranking pages as the rest. Not from the spec's own healing
+ * rankings: those list 2,000 at most, the best parses first, and the pool would then hold better healers of this spec than of the others.
+ */
+async function pickSpec(raid: Raid, count: number): Promise<Pick[]> {
+  const spec = healerSpecs.find((s) => s.label === SPEC);
+  if (!spec) throw new Error(`--spec is one of ${healerSpecs.map((s) => s.label).join(', ')}`);
+  const picks: Pick[] = [];
+  let looked = 0;
+  for (const p of await pickRaids(raid, LOOK)) {
+    if (picks.length >= count) break;
+    await pace();
+    looked++;
+    const fights = await client.fights(p.report).catch((err) => {
+      if (isRateLimit(err)) throw err;
+    });
+    const kills = new Set(fights?.fights.filter((f) => inRaid(f, raid)).map((f) => f.id));
+    const healer = fights?.friendlies.find((a) => a.icon === spec.icon && a.fights.some((f) => kills.has(f.id)));
+    if (healer) picks.push({ ...p, healer: healer.name });
+  }
+  console.log(`  ${picks.length} of ${looked} raids brought a ${SPEC}`);
+  return picks;
+}
+
 /** One log per guild, taken in turn from each ranking page, so clean and messy raids count alike. */
 async function pickRaids(raid: Raid, count: number): Promise<Pick[]> {
   const byPage: WclRaidRanking[][] = [];
   const pages = BOSS ? [1, 2] : PAGES;
   for (const [i, page] of pages.entries()) {
     const r = await client.raidRankings(BOSS || raid.rankedOn[i % raid.rankedOn.length], 'execution', page);
-    byPage.push(r.rankings.filter((x) => x.guildName && x.startTime >= SINCE));
+    byPage.push(r.rankings.filter((x) => x.guildName && x.startTime >= SINCE && (!HEALERS || x.healers === HEALERS)));
   }
   const picks: Pick[] = [];
-  const guilds = new Set<string>();
+  const guilds = new Set<string>(HEALERS || SPEC ? samples.map((s) => s.guild) : []);
   const reports = new Set<string>();
   for (let at = 0; picks.length < count && byPage.some((p) => at < p.length); at++) {
     for (const [i, rows] of byPage.entries()) {
@@ -129,13 +164,16 @@ async function pace() {
   while (client.quota().requestsLastHour + 20 > PER_HOUR) await new Promise((r) => setTimeout(r, 15_000));
 }
 
+/** Whether the healer a raid was picked for was on this kill. */
+const wasOn = (p: Pick, f: WclFight, fights: WclFightsResponse) => !p.healer || fights.friendlies.some((a) => a.name === p.healer && a.fights.some((x) => x.id === f.id));
+
 async function collect(p: Pick, raid: Raid, perNight: number) {
   await pace();
   const fights = await client.fights(p.report);
   const already = fights.fights.filter((f) => done.has(`${p.report}:${f.id}`)).length;
   // The bosses with the fewest kills in the pool first, so every boss gets about as many.
   const todo = fights.fights
-    .filter((f) => inRaid(f, raid) && !done.has(`${p.report}:${f.id}`))
+    .filter((f) => inRaid(f, raid) && !done.has(`${p.report}:${f.id}`) && (fights.start ?? Infinity) + f.start_time >= SINCE && wasOn(p, f, fights))
     .sort((a, b) => (killsOn.get(a.boss) ?? 0) - (killsOn.get(b.boss) ?? 0))
     .slice(0, Math.max(0, perNight - already));
   for (const data of await fetchHealerNight(client, p.report, todo, fights)) {
@@ -188,8 +226,8 @@ try {
   for (const [key, raid] of Object.entries(RAIDS)) {
     if (ONLY ? key !== ONLY : BOSS && !(BOSS >= raid.from && BOSS <= raid.to)) continue;
     const perNight = flag('kills', raid.kills);
-    const seconds = given ? 0 : flag('second', raid.second);
-    const picks: Pick[] = given ? given.map((report) => ({ guild: report, report, page: 0, night: 0 })) : await pickRaids(raid, flag('guilds', raid.guilds));
+    const seconds = given || SPEC || HEALERS ? 0 : flag('second', raid.second);
+    const picks: Pick[] = given ? given.map((report) => ({ guild: report, report, page: 0, night: 0 })) : await (SPEC ? pickSpec : pickRaids)(raid, flag('guilds', raid.guilds));
     console.log(`${key}: ${picks.length} raids${given ? '' : ` from ranking pages ${[...new Set(picks.map((p) => p.page))].join(', ')}`}, up to ${(picks.length + seconds) * perNight} kills, at most ${PER_HOUR} requests an hour`);
     if (args.includes('--plan')) continue;
     let found = 0;

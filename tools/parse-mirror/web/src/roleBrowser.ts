@@ -5,7 +5,7 @@
 // through the server, which fetches each tank's gear for them; they run in the browser as before.
 import { analyzeHealer } from '../../server/analysis/healer/compare.ts';
 import { healerRaidSummary } from '../../server/analysis/healer/raid.ts';
-import { applyRoleRows, roleRowsOn, type RoleRows } from '../../server/analysis/raidRoles.ts';
+import { applyRoleRows, roleRowsOn, withoutRoleRows, type RoleRows } from '../../server/analysis/raidRoles.ts';
 import { analyzeTank } from '../../server/analysis/tank/compare.ts';
 import { tankRaidSummary } from '../../server/analysis/tank/raid.ts';
 import type { HealerAnalysis, RaidSummary, TankAnalysis } from '../../shared/types.ts';
@@ -27,13 +27,18 @@ export async function raidRoles(key: string, raid: RaidSummary): Promise<RaidSum
   const can = raid.player.rolesPending;
   if (!can) return raid;
   const wcl = browserClient(key);
-  const fights = await wcl.fights(raid.report);
   const rows = new Map<number, RoleRows>();
-  await Promise.all(
-    raid.bosses.map(async (b) => {
-      rows.set(b.fight, await roleRowsOn(wcl, raid.report, b.fight, raid.player.source, fights, can));
-    }),
-  );
+  try {
+    const fights = await wcl.fights(raid.report);
+    await Promise.all(
+      raid.bosses.map(async (b) => {
+        rows.set(b.fight, await roleRowsOn(wcl, raid.report, b.fight, raid.player.source, fights, can));
+      }),
+    );
+  } catch (err) {
+    // All or none: with some kills missing, a tank could look like a DPS player.
+    return withoutRoleRows(raid, (err as Error).message);
+  }
   return applyRoleRows(raid, rows);
 }
 
