@@ -52,7 +52,7 @@ export async function infernoUses(client: Pick<WclReader, 'events'>, report: str
     .sort((a, b) => a - b)
     .map((t) => {
       const on = fights.fights.find((f) => f.boss && t >= f.start_time && t <= f.end_time);
-      return { fight: on && on.id !== here.id && on.boss === here.boss ? 'an earlier try' : on?.name, beforePullSec: (here.start_time - t) / 1000 };
+      return { fight: on && on.id !== here.id && on.boss === here.boss ? (on.start_time < here.start_time ? 'an earlier try' : 'a later try') : on?.name, beforePullSec: (here.start_time - t) / 1000 };
     });
 }
 

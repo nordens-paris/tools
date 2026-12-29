@@ -4,6 +4,8 @@ import { fmt, fmtSigned, fmtTime } from '../format.ts';
 import { Hint } from './Hint.tsx';
 import { useGroup } from '../group.ts';
 
+const NO_GEAR = 'Your gear isn’t in this log';
+
 export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?: SimResult }) {
   const G = useGroup();
   const get = (key: string) => analysis.metrics.summary.find((m) => m.key === key)!;
@@ -11,6 +13,7 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
   const noPi = analysis.metrics.summary.find((m) => m.key === 'dpsNoPi');
   const dur = get('duration');
   const ilvl = get('ilvl');
+  const geared = analysis.you.gear.length > 0;
   const active = get('active');
   const you = sim?.execution.find((e) => !e.rank);
 
@@ -28,7 +31,7 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
           mark={you?.simDps}
         />
         <Kpi label="Kill time" value={fmtTime(dur.you)} sub="The sims use your kill time" />
-        <Kpi label="Item level" value={fmt(ilvl.you, 1)} sub="Average of your gear" />
+        <Kpi label="Item level" value={geared ? fmt(ilvl.you, 1) : '–'} sub={geared ? 'Average of your gear' : NO_GEAR} />
         <Kpi label={analysis.spec.activityLabel} value={fmt(active.you)} unit="%" sub={analysis.spec.caster ? 'Share of the fight spent casting' : 'Share of the fight on the global cooldown'} bar={active.you} max={100} />
         <Kpi
           label="Execution vs your sim"
@@ -61,7 +64,7 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
         deltaText={longer === 0 ? '±0:00' : `${longer > 0 ? '+' : '−'}${fmtTime(Math.abs(longer))}`}
         sub={`${G.short} median ${fmtTime(dur.median)}${Math.abs(longer) < dur.median * 0.05 ? '' : longer > 0 ? ' · longer kills lower DPS' : ' · shorter kills raise DPS'}`}
       />
-      <Kpi label="Item level" value={fmt(ilvl.you, 1)} delta={ilvl.you - ilvl.median} digits={1} sub={`${G.short} median ${fmt(ilvl.median, 1)}`} />
+      <Kpi label="Item level" value={geared ? fmt(ilvl.you, 1) : '–'} delta={geared ? ilvl.you - ilvl.median : undefined} digits={1} sub={geared ? `${G.short} median ${fmt(ilvl.median, 1)}` : NO_GEAR} />
       <Kpi label={analysis.spec.activityLabel} value={fmt(active.you)} unit="%" delta={active.you - active.median} deltaUnit=" pts" good={active.you >= active.median - 1} sub={`${G.short} median ${fmt(active.median)}%`} bar={active.you} mark={active.median} max={100} />
       <Kpi
         label={scaled ? `Execution vs ${G.noun}` : 'Execution vs your sim'}

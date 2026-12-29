@@ -2,10 +2,11 @@
 import { CONSUME_CATEGORIES, type AnalysisResult, type ComparisonGroup, type Finding, type PlayerFight } from '../../shared/types.ts';
 import { ENCHANT_SLOTS, enchantable, itemInfo } from '../data/db.ts';
 import { noDpsTalents, talentPoints } from '../data/talents.ts';
+import { trinketOf } from '../specs/trinkets.ts';
 import { castLabel, type SpecConfig } from '../specs/types.ts';
 import { RACIALS } from './collect.ts';
 import { abilityLabel } from '../../shared/abilityCompare.ts';
-import { aliveSec, missedExecute } from '../../shared/death.ts';
+import { aliveSec, deadForGoodAt, deadTimes, deathOf, missedExecute } from '../../shared/death.ts';
 import { INFERNO, infernalFindings, type InfernoUse } from './infernal.ts';
 import { fmtClock, median, mostCommon as mostCommonBy } from './stats.ts';
 import { addNames } from './adds.ts';
@@ -44,24 +45,15 @@ const RAID_PROVIDED = [
 
 // Cooldowns whose absence costs the most.
 const MAJOR_COOLDOWNS = ['Death Wish', 'Recklessness', 'Arcane Power'];
-/**
- * Trinket on-use cooldowns (as shown) and the trinket. Without the trinket equipped, a top player's
- * use isn't a cooldown you skipped but a gear difference.
- */
-const TRINKET_COOLDOWNS: Record<string, { item: string; ids: number[] }> = Object.fromEntries(
-  (
-    [
-      ['Kiss of the Spider', 22954],
-      ['Earthstrike', 21180],
-      ['Jom Gabbar', 23570],
-      ['Badge of the Swarmguard', 21670],
-      ['Diamond Flask', 20130],
-      ["Slayer's Crest", 23041],
-      ['Zandalarian Hero Medallion', 19949],
-      ["Blackhand's Breadth", 13965],
-    ] as const
-  ).map(([name, id]) => [name, { item: name, ids: [id] }]),
-);
+const wears = (p: PlayerFight, id: number) => p.gear.some((g) => g.id === id);
+/** Another race's racial (a Gnome's Eureka! for a Night Elf) isn't yours to use. */
+const otherRacesRacial = (you: PlayerFight, cooldown: string) =>
+  !!RACIALS[cooldown] && RACIALS[cooldown] !== `Race${you.race.replace(/ \(guess\)$/, '').replace(/\s+/g, '')}`;
+/** A trinket's use without the trinket equipped: not a cooldown you skipped but a gear difference. */
+const trinketNotWorn = (you: PlayerFight, cooldown: string) => {
+  const trinket = trinketOf(cooldown);
+  return trinket && !wears(you, trinket.id) ? trinket : undefined;
+};
 
 // Buffs that come by themselves, from hits and crits. Less of one is fewer crits or less time on the boss, which have findings of their own.
 const PROCS = ['Quick Shots', 'Flurry', 'Elemental Devastation', 'Clearcasting', "Nature's Grace", 'Shadow Trance', 'Blood Craze', 'Vengeance', 'Conviction'];
@@ -285,7 +277,7 @@ export function buildFindings(
   if (spec.className === 'Warlock') findings.push(...infernalFindings(you, top, G, infernos));
   // You died for good before the point of the kill where most of them first used it.
   const deadBefore = (uses: { at: number; durationSec: number }[]) =>
-    you.diedAtSec !== undefined && you.backAtSec === undefined && you.diedAtSec / you.durationSec < median(uses.map((u) => u.at / u.durationSec));
+    (deadForGoodAt(you) ?? Infinity) / you.durationSec < median(uses.map((u) => u.at / u.durationSec));
   const early: { name: string; use: FirstUse }[] = [];
   for (const name of spec.cooldowns.map((c) => castLabel(spec, c))) {
     const yours = you.cooldowns.find((c) => c.name === name);
@@ -296,11 +288,10 @@ export function buildFindings(
     if (!topUses.length) continue;
     // An Infernal has its own finding, with what it's worth.
     if (name === INFERNO && !yours) continue;
-    // Another race's racial (a Gnome's Eureka! for a Night Elf) isn't yours to use.
-    if (RACIALS[name] && RACIALS[name] !== `Race${you.race.replace(/ \(guess\)$/, '').replace(/\s+/g, '')}`) continue;
-    const trinket = TRINKET_COOLDOWNS[name];
-    if (!yours && trinket && !you.gear.some((g) => trinket.ids.includes(g.id))) {
-      const wearers = top.filter((p) => p.gear.some((g) => trinket.ids.includes(g.id))).length;
+    if (otherRacesRacial(you, name)) continue;
+    const trinket = trinketNotWorn(you, name);
+    if (!yours && trinket) {
+      const wearers = top.filter((p) => wears(p, trinket.id)).length;
       if (most(wearers)) {
         findings.push({
           severity: 'low',
@@ -352,6 +343,8 @@ export function buildFindings(
   for (const cat of CONSUME_CATEGORIES.filter((c) => c !== 'Other')) {
     // No off-hand stone or oil to miss with a two-hander, a shield or a held-in-off-hand item.
     if ((cat === 'Weapon (OH)' || cat === 'Poison (OH)') && !offHandWeapon(you)) continue;
+    // Stones, oils and poisons are read from the gear at the pull: a log without it doesn't say they had none.
+    if (/^(Weapon|Poison) /.test(cat) && !you.gear.length) continue;
     const mine = you.consumes.filter((c) => c.category === cat);
     const topWith = top.filter((p) => p.consumes.some((c) => c.category === cat));
     if (!mine.length && most(topWith.length)) {
@@ -385,7 +378,7 @@ export function buildFindings(
     }
   }
   const ilvl = metrics.summary.find((m) => m.key === 'ilvl')!;
-  if (ilvl.you < ilvl.median - 3) {
+  if (you.gear.length && ilvl.you < ilvl.median - 3) {
     findings.push({
       severity: 'info',
       area: 'Gear',
@@ -548,13 +541,13 @@ function activeIn(p: PlayerFight, names: string[], from: number, to: number): Se
 
 /** Cooldowns most of the group had running while the boss took far more damage (Nythus: double, for 10 s), and you didn't. */
 function windowFindings(you: PlayerFight, top: PlayerFight[], spec: SpecConfig, G: string): Finding[] {
-  const names = spec.cooldowns.map((c) => castLabel(spec, c));
+  const names = spec.cooldowns.map((c) => castLabel(spec, c)).filter((name) => !otherRacesRacial(you, name) && !trinketNotWorn(you, name));
   const windowsOf = (p: PlayerFight) => (p.bossWindows ?? []).filter((w) => w.multiplier >= SAVE_FOR);
   return windowsOf(you).flatMap((w): Finding[] => {
     const theirs = top.flatMap((p) => windowsOf(p).filter((x) => x.name === w.name).slice(0, 1).map((x) => activeIn(p, names, x.from, x.to)));
     if (theirs.length < 3) return [];
     const yours = activeIn(you, names, w.from, w.to);
-    const missed = you.diedAtSec !== undefined && you.backAtSec === undefined && you.diedAtSec < w.from
+    const missed = deadTimes(deathOf(you), you.durationSec).some(([from, to]) => from < w.from && to >= w.to)
       ? []
       : names.map((name) => ({ name, users: theirs.filter((t) => t.has(name)).length })).filter((x) => x.users >= Math.ceil(theirs.length * 0.6) && !yours.has(x.name));
     if (!missed.length) return [];

@@ -591,7 +591,7 @@ least three do; the findings and what-ifs follow it. Tested in `tests/abilityCom
 | `GET /api/wcl/parses/:region/:server/:name?zone&metric` | A character's parses from v2 in v1's shape |
 
 Analyses are kept in memory (the latest 50, `MAX_ANALYSES`), so the sim step can reuse the
-fetched data; the oldest go first, but never while their sims run. Tank analyses sent from browsers are at most
+fetched data; the oldest go first, but never while their sims run, unless no browser has asked for their jobs for two minutes. Tank analyses sent from browsers are at most
 5 MB each and 64 MB together (`MAX_UPLOADS_MB`); one sent again keeps the copy already here. Other request bodies
 are at most 1 MB.
 
@@ -604,6 +604,11 @@ Every answer carries a Content-Security-Policy (`server/http/security.ts`: the p
 Wowhead's tooltips, Warcraft Logs; no inline scripts, which is why the theme and tooltip settings are in
 `web/public/boot.js`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and
 `X-Frame-Options: DENY`. A local install (listening on 127.0.0.1) answers only requests addressed to `localhost`,
-`127.0.0.1` or `[::1]`, so a web page can't reach it through a name of its own (DNS rebinding). Lookups on the server's Warcraft Logs key are limited per visitor
-(`VISITOR_LOOKUPS_PER_HOUR`); a healer or tank analysis counts as three lookups and their panels as two. With
-their own key there's no limit. `/api/wcl/*` has its own limit of 600 lookups an hour per visitor.
+`127.0.0.1` or `[::1]` (and `PUBLIC_HOST`), so a web page can't reach it through a name of its own (DNS rebinding). Lookups on the server's Warcraft Logs key are limited per visitor
+(`VISITOR_LOOKUPS_PER_HOUR`); an analysis counts as three lookups and the healer and tank panels as two, and what a
+request fetches beyond 15 calls per lookup is charged while it runs (`server/wcl/meter.ts`). With
+their own key there's no limit. `/api/wcl/*` and the search have their own limit of 1,200 points of the v2 account an hour per visitor.
+A visitor is an address: the last one in `X-Forwarded-For` that isn't a proxy of the host's or Cloudflare's
+(`TRUSTED_PROXIES` in `server/http/limits.ts`), as Render has Cloudflare in front of every site.
+Errors that would hit every other lookup too (rate limits, a blocked address, no answer) are a `WclOutage`
+(`server/wcl/fetchCore.ts`), which searches over many logs let through instead of skipping the log; the API marks them `outage`.

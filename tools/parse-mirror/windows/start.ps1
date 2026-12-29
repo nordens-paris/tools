@@ -101,22 +101,29 @@ if ((Get-Content '.env' -Raw) -notmatch '(?m)^WCL_CLIENT_ID=') {
 $port = if ((Get-Content '.env' -Raw) -match '(?m)^API_PORT=(\d+)') { [int]$Matches[1] } else { 5174 }
 
 # 4. Packages: the first time, and when an update has changed them.
-$lock = 'node_modules\.package-lock.json'
-if (-not (Test-Path $lock) -or (Get-Item 'package-lock.json').LastWriteTime -gt (Get-Item $lock).LastWriteTime) {
+#    By content, not date: an update's files carry the date they were made, which can be before this install.
+$installed = 'node_modules\.parse-mirror-packages'
+$wanted = (Get-FileHash 'package-lock.json' -Algorithm SHA256).Hash
+if (-not (Test-Path $installed) -or (Get-Content $installed -Raw).Trim() -ne $wanted) {
   Say ''
   Say 'Installing (the first time takes a few minutes)...' 'Yellow'
   & npm ci --no-audit --no-fund --loglevel=error
   if ($LASTEXITCODE -ne 0) { Fail 'The install failed. Check the internet connection and try again.' }
+  Set-Content $installed $wanted -Encoding ascii
 }
 
-# 5. The web page: built the first time and after an update.
+# 5. The web page: built the first time and after an update (another version, or a file changed since).
 $built = 'dist\index.html'
+$builtFor = 'dist\.version'
+$version = (Get-Content 'package.json' -Raw | ConvertFrom-Json).version
+$sameVersion = (Test-Path $builtFor) -and (Get-Content $builtFor -Raw).Trim() -eq $version
 $newest = Get-ChildItem 'web', 'shared', 'server', 'data' -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not (Test-Path $built) -or $newest.LastWriteTime -gt (Get-Item $built).LastWriteTime) {
+if (-not (Test-Path $built) -or -not $sameVersion -or $newest.LastWriteTime -gt (Get-Item $built).LastWriteTime) {
   Say ''
   Say 'Building the page...' 'Yellow'
   & npx vite build --logLevel error
   if ($LASTEXITCODE -ne 0) { Fail 'The page could not be built.' }
+  Set-Content $builtFor $version -Encoding ascii
 }
 
 # 6. Start, and open the page when the server answers.

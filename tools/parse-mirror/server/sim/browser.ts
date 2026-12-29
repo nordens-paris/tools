@@ -9,6 +9,8 @@ import type { SimDps, SimPlayerMetrics } from './runner.ts';
 const RESEND_AFTER_MS = 90_000;
 /** A browser polls again as soon as it's answered (at most 15 s), so this long of silence means it left. */
 const RUNNER_GONE_MS = 20_000;
+/** No browser has asked for jobs or sent a result for this long: nobody is waiting for the run any more. */
+const ABANDONED_AFTER_MS = 2 * 60_000;
 
 interface Job {
   request: unknown;
@@ -30,10 +32,28 @@ export class BrowserSims {
   private wake: (() => void)[] = [];
   /** When each browser last asked for jobs. */
   private polled = new Map<string, number>();
+  /** When any browser last asked for jobs or answered one. */
+  private lastSeen = Date.now();
+  private cancelled?: Error;
+
+  /** Whether every browser on this run has gone (tab closed, another page opened). One may still come back to it. */
+  get abandoned() {
+    return Date.now() - this.lastSeen > ABANDONED_AFTER_MS;
+  }
+
+  /** Ends the run: the jobs still waiting fail, and so does every later one. */
+  cancel(reason: string) {
+    this.cancelled = new Error(reason);
+    const jobs = [...this.jobs.values()];
+    this.jobs.clear();
+    for (const job of jobs) job.reject(this.cancelled);
+    this.notify();
+  }
 
   /** Queues a sim for the browser; resolves when its result comes back. */
   run = (request: unknown): Promise<SimDps> =>
     new Promise((resolve, reject) => {
+      if (this.cancelled) return reject(this.cancelled);
       this.jobs.set(crypto.randomUUID(), { request, sentAt: 0, resolve, reject });
       for (const w of this.wake.splice(0)) w();
     });
@@ -43,7 +63,8 @@ export class BrowserSims {
    * `waitMs` for new ones. `runner`: which browser is asking.
    */
   async take(waitMs: number, isDone: () => boolean, runner: string): Promise<{ id: string; request: unknown }[]> {
-    this.polled.set(runner, Date.now());
+    this.lastSeen = Date.now();
+    this.polled.set(runner, this.lastSeen);
     const left = (j: Job) => j.sentTo !== runner && Date.now() - (this.polled.get(j.sentTo ?? '') ?? 0) > RUNNER_GONE_MS;
     const due = () => [...this.jobs].filter(([, j]) => !j.sentAt || Date.now() - j.sentAt > RESEND_AFTER_MS || left(j));
     if (!due().length && !isDone()) {
@@ -64,6 +85,7 @@ export class BrowserSims {
   }
 
   complete(outcome: JobOutcome) {
+    this.lastSeen = Date.now();
     const job = this.jobs.get(outcome.id);
     if (!job) return;
     this.jobs.delete(outcome.id);

@@ -102,8 +102,9 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
         b.topMedianDps,
         b.percentile,
         b.previous?.percentile,
-        b.raidRank ? `${b.raidRank.rank}/${b.raidRank.of}` : undefined,
-        b.raidRank?.among ? `${b.raidRank.among.rank}/${b.raidRank.among.of} ${b.raidRank.among.role}` : undefined,
+        // Not "3/12": a spreadsheet opens that as a date.
+        b.raidRank ? `${b.raidRank.rank} of ${b.raidRank.of}` : undefined,
+        b.raidRank?.among ? `${b.raidRank.among.rank} of ${b.raidRank.among.of} ${b.raidRank.among.role}` : undefined,
         (b.consumes?.used ?? []).map((u) => u.name).join('; '),
         b.potions.map((p) => p.name).join('; '),
         ...peers.players.map((p) => b.peerDps[p.source]),

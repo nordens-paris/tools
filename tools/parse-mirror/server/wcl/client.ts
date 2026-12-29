@@ -15,8 +15,9 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 
 import { game } from '../game.ts';
-import { Limiter, allPages, debuffsOnFilter, fetchJson, reportOfEndpoint, sleep, slimEvent } from './fetchCore.ts';
+import { Limiter, WclOutage, allPages, debuffsOnFilter, fetchJson, reportOfEndpoint, sleep, slimEvent } from './fetchCore.ts';
 import { pullInfos, raidBossesOnly } from './forever.ts';
+import { countCall } from './meter.ts';
 import { shippedAnswer } from './shippedLogs.ts';
 import type {
   WclCombatantInfo,
@@ -145,14 +146,24 @@ export async function readCache<T>(base: string): Promise<{ data: T; mtimeMs: nu
   return undefined;
 }
 
-/** Writes to a temp file and renames, so a concurrent read never sees half a file. */
+let writeWarned = false;
+/**
+ * Writes to a temp file and renames, so a concurrent read never sees half a file. A disk that is full or can't be written
+ * to costs only the copy: the answer is already here, so it's used (and warned about once).
+ */
 export async function writeCache(base: string, data: unknown) {
-  await fs.mkdir(CACHE_DIR, { recursive: true });
   const tmp = `${base}.${process.pid}.${crypto.randomUUID()}.tmp`;
   const text = JSON.stringify(data);
-  await fs.writeFile(tmp, await gzip(text));
-  await fs.rename(tmp, `${base}.json.gz`);
   remember(base, data, Date.now(), text.length);
+  try {
+    await fs.mkdir(CACHE_DIR, { recursive: true });
+    await fs.writeFile(tmp, await gzip(text));
+    await fs.rename(tmp, `${base}.json.gz`);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    if (!writeWarned) console.warn(`Couldn't write to the Warcraft Logs cache: ${(err as Error).message}`);
+    writeWarned = true;
+  }
 }
 
 /** Oldest responses go first when the cache outgrows this. A kill's raid-wide events are a few MB. */
@@ -176,7 +187,9 @@ export async function pruneCache(dirs = [CACHE_DIR, path.join(CACHE_ROOT, 'armor
  * in its fight list, so a kill read it from the disk cache a dozen times: about 30 ms of CPU here,
  * and much more on the hosted site's tenth of a core.
  */
-const fightLists = new Map<string, { at: number; list: Promise<WclFightsResponse> }>();
+const fightLists = new Map<string, { at: number; list: WclFightsResponse }>();
+/** Those still being read, per key: a refusal of one visitor's key mustn't reach another's (as `inflight`). */
+const fightListsInFlight = new Map<string, Promise<WclFightsResponse>>();
 const FIGHT_LISTS_KEPT = 200;
 
 /**
@@ -212,7 +225,16 @@ function forgetOldKeys() {
 
 
 /** Warcraft Logs says this key has made too many requests: another key may still be allowed to ask. */
-export class RateLimited extends Error {}
+export class RateLimited extends WclOutage {}
+
+/**
+ * Warcraft Logs refuses this server's address, whatever the key, until this time. Every request then fails at once: asking
+ * on, with the reserve or visitors' keys, is refused too and may make the block last longer.
+ */
+let ipBlockedUntil = 0;
+/** For a block that doesn't say how long it lasts. */
+const IP_BLOCK_MS = 10 * 60_000;
+const ipBlocked = () => new WclOutage(`Warcraft Logs is blocking this server's address after too many requests, whatever the API key, for another ${Math.max(1, Math.ceil((ipBlockedUntil - Date.now()) / 60_000))} min.`);
 
 /** A second key, asked only while the first is rate limited. `allowed`: whether it can spare a request (see serverKeys.ts). */
 export interface ReserveKey {
@@ -262,10 +284,13 @@ export class WclClient {
     quotas.set(this.keyId, q);
     const kind = endpoint.split('/').slice(0, 2).join('/');
     const blockKey = `${this.keyId} ${kind}`;
+    // Its error texts reach visitors, so one that quotes the request mustn't hold the key.
+    const withoutKey = (said: string) => said.replaceAll(this.apiKey, '…');
     const rateLimited = (until: number) =>
       new RateLimited(`Warcraft Logs is rate limiting ${kind} requests for another ${Math.ceil((until - Date.now()) / 60_000)} min.`);
     return fetchJson(url, limiterFor(this.keyId), {
       before: async () => {
+        if (ipBlockedUntil > Date.now()) throw ipBlocked();
         const until = blockedUntil.get(blockKey) ?? 0;
         if (until > Date.now()) throw rateLimited(until);
         // Nearly out of the short window: wait for it to refill instead of getting a 429.
@@ -274,6 +299,7 @@ export class WclClient {
         const now = Date.now();
         q.sent = q.sent.filter((t) => t > now - 60 * 60 * 1000);
         q.sent.push(now);
+        countCall();
       },
       seen: (res) => {
         const limit = Number(res.headers.get('x-ratelimit-limit'));
@@ -285,9 +311,14 @@ export class WclClient {
         console.warn(`Warcraft Logs rate limited ${kind} for ${Math.round(ms / 1000)} s`);
         return rateLimited(Date.now() + ms);
       },
+      ipBlocked: (ms) => {
+        ipBlockedUntil = Date.now() + (ms ?? IP_BLOCK_MS);
+        console.warn(`Warcraft Logs blocked this address for ${Math.round((ms ?? IP_BLOCK_MS) / 1000)} s`);
+        return ipBlocked();
+      },
       refused: (said) =>
-        new Error(`Warcraft Logs refused the request${said ? ` (${said})` : ''}. The key must be a v1 client key from your Warcraft Logs profile, and the report must be public.`),
-      failed: (status, body) => new (status === 429 ? RateLimited : Error)(`Warcraft Logs ${endpoint} failed (${status}): ${body}`),
+        new Error(`Warcraft Logs refused the request${said ? ` (${withoutKey(said)})` : ''}. The key must be a v1 client key from your Warcraft Logs profile, and the report must be public.`),
+      failed: (status, body) => new (status === 429 ? RateLimited : Error)(`Warcraft Logs ${endpoint} failed (${status}): ${withoutKey(body)}`),
     });
   }
 
@@ -337,20 +368,28 @@ export class WclClient {
     }
   }
 
-  fights(report: string) {
+  fights(report: string): Promise<WclFightsResponse> {
     const key = `${this.host}/${report}`;
     const kept = fightLists.get(key);
-    if (kept && Date.now() - kept.at < LIVE_FIGHTS_TTL_MS) return kept.list;
+    if (kept && Date.now() - kept.at < LIVE_FIGHTS_TTL_MS) return Promise.resolve(kept.list);
+    const flightKey = `${this.keyId} ${key}`;
+    const pending = fightListsInFlight.get(flightKey);
+    if (pending) return pending;
     // A list saved soon after the report's last fight may be missing later ones, however long ago
     // that was now; a copy saved well after it is final.
     const list = this.get<WclFightsResponse>(`report/fights/${report}`, {}, (cached, savedAt) =>
       cached.end && savedAt - cached.end < LIVE_REPORT_MS ? LIVE_FIGHTS_TTL_MS : undefined,
-    ).then(raidBossesOnly);
-    list.catch(() => fightLists.delete(key));
-    fightLists.delete(key);
-    fightLists.set(key, { at: Date.now(), list });
-    // Oldest first (Map keeps insertion order).
-    if (fightLists.size > FIGHT_LISTS_KEPT) fightLists.delete(fightLists.keys().next().value!);
+    )
+      .then((raw) => {
+        const read = raidBossesOnly(raw);
+        fightLists.delete(key);
+        fightLists.set(key, { at: Date.now(), list: read });
+        // Oldest first (Map keeps insertion order).
+        if (fightLists.size > FIGHT_LISTS_KEPT) fightLists.delete(fightLists.keys().next().value!);
+        return read;
+      })
+      .finally(() => fightListsInFlight.delete(flightKey));
+    fightListsInFlight.set(flightKey, list);
     return list;
   }
 

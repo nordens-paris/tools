@@ -36,7 +36,7 @@ for (const file of fs.readdirSync('wowsims-patches').filter((f) => f.endsWith('.
       git(['--reverse', '--check']);
       console.log(`already applied ${file}`);
     } catch {
-      console.error(`${file} does not apply to this WoWSims version. Fix or delete it (see wowsims-patches/README.md).`);
+      console.error(`${file} does not apply to this WoWSims version. Fix or delete it (docs/sim-accuracy.md says what each does).`);
       process.exit(1);
     }
   }

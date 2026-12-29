@@ -2,6 +2,7 @@
 // has it, and so does the browser's (web/src/wclBrowser.ts): with the visitor's own key, healer
 // and tank pages run in their browser instead of on the hosted site's small server.
 import type { WclClient } from './client.ts';
+import { WclOutage } from './fetchCore.ts';
 
 /**
  * For a lookup that may fail on one private or deleted report: gives `fallback` then, but lets
@@ -10,7 +11,7 @@ import type { WclClient } from './client.ts';
 export const unlessOutage =
   <T,>(fallback: T) =>
   (err: unknown): T => {
-    if (/rate limit|\(429\)|couldn.t reach/i.test((err as Error).message)) throw err;
+    if (err instanceof WclOutage) throw err;
     return fallback;
   };
 

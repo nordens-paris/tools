@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import { afterEach, mock, test } from 'node:test';
 
 import { gameNamedAuras, gameNames } from '../server/analysis/healer/data.ts';
@@ -6,6 +7,7 @@ import { iconByTalents } from '../server/analysis/raidAudit.ts';
 import { detectConsumes, isRum } from '../server/data/consumes.ts';
 import { enchantable } from '../server/data/db.ts';
 import { WclClient, pruneCache } from '../server/wcl/client.ts';
+import { WclOutage } from '../server/wcl/fetchCore.ts';
 import { serverWclClient } from '../server/wcl/serverKeys.ts';
 import type { WclEvent, WclFightsResponse } from '../server/wcl/types.ts';
 import { csvText } from '../web/src/csv.ts';
@@ -158,4 +160,71 @@ test('Dragonbreath Chili and rum go with the food, not in its place', () => {
   assert.equal(found.find((c) => c.category === 'Chili')!.simId, 12217);
   assert.equal(isRum(21151), true, 'Rumsey Rum Black Label');
   assert.equal(isRum(12217), false);
+});
+
+test("one visitor's refused key doesn't fail another asking for the same log at the same time", async () => {
+  const [bad, good] = ['x', 'y'].map((c) => new WclClient(c.repeat(32), 'example.test'));
+  globalThis.fetch = (async (url: string) => {
+    await new Promise((r) => setTimeout(r, 5));
+    return url.includes('x'.repeat(32)) ? respond(401, { error: 'Invalid key' }) : respond(200, { fights: [], friendlies: [], lang: 'en', start: 0, end: 1 });
+  }) as typeof fetch;
+  const report = code();
+  const [refused, read] = await Promise.allSettled([bad.fights(report), good.fights(report)]);
+  assert.deepEqual([refused.status, read.status], ['rejected', 'fulfilled']);
+});
+
+test('a blocked address stops every key until the block is over', async () => {
+  // In the past, so the block is over for the tests after this one.
+  const now = Date.now() - 2 * 60 * 60_000;
+  mock.timers.enable({ apis: ['Date'], now });
+  let calls = 0;
+  let blocked = true;
+  globalThis.fetch = (async () => {
+    calls++;
+    return blocked ? new Response(JSON.stringify({ error: 'Too many requests from this IP address.' }), { status: 429, headers: { 'retry-after': '1800' } }) : respond(200, { fights: [], friendlies: [], lang: 'en', start: 0, end: 1 });
+  }) as typeof fetch;
+  const env = { WCL_API_KEY: 'd'.repeat(32), WCL_API_KEY_2: 'e'.repeat(32) };
+  const server = serverWclClient('example.test', env, { configured: () => false, pointsLeft: async () => 3600 })!;
+  await assert.rejects(server.fights(code()), (err: Error) => err instanceof WclOutage && /blocking this server's address.*another 30 min/.test(err.message));
+  await assert.rejects(new WclClient('f'.repeat(32), 'example.test').fights(code()), /blocking this server/);
+  assert.equal(calls, 1, 'neither the reserve nor another key is tried');
+  blocked = false;
+  mock.timers.setTime(now + 31 * 60_000);
+  await server.fights(code());
+  assert.equal(calls, 2);
+});
+
+test("the browser asks for a live log's fights again after five minutes, a finished one's never", async () => {
+  const { BrowserWcl } = await import('../web/src/wclBrowser.ts');
+  const now = Date.now();
+  mock.timers.enable({ apis: ['Date'], now });
+  let end = now;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    return respond(200, { fights: [], friendlies: [], lang: 'en', start: 0, end });
+  }) as typeof fetch;
+  const wcl = new BrowserWcl('g'.repeat(32), 'example.test');
+  const [live, done] = [code(), code()];
+  await wcl.fights(live);
+  await wcl.fights(live);
+  assert.equal(calls, 1);
+  mock.timers.setTime(now + 6 * 60_000);
+  await wcl.fights(live);
+  assert.equal(calls, 2);
+  end = now - 24 * 60 * 60_000;
+  await wcl.fights(done);
+  mock.timers.setTime(now + 20 * 60_000);
+  await wcl.fights(done);
+  assert.equal(calls, 3);
+});
+
+test("an error text from Warcraft Logs reaches visitors without the key, and a cache that can't be written loses no answer", async (t) => {
+  const key = 'h'.repeat(32);
+  globalThis.fetch = (async (url: string) => new Response(`Bad request: ${url}`, { status: 400 })) as typeof fetch;
+  await assert.rejects(new WclClient(key, 'example.test').fights(code()), (err: Error) => /failed \(400\)/.test(err.message) && !err.message.includes(key));
+  t.mock.method(fs, 'writeFile', async () => Promise.reject(new Error('ENOSPC')));
+  t.mock.method(console, 'warn', () => {});
+  globalThis.fetch = (async () => respond(200, { title: 'Read', fights: [], friendlies: [], lang: 'en', start: 0, end: 1 })) as typeof fetch;
+  assert.equal((await new WclClient(key, 'example.test').fights(code())).title, 'Read');
 });

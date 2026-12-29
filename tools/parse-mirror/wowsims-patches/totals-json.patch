@@ -1,9 +1,9 @@
-diff --git b/sim/wasm/totals.go b/sim/wasm/totals.go
+diff --git a/sim/wasm/totals.go b/sim/wasm/totals.go
 new file mode 100644
-index 0000000..20665bb
+index 0000000..a2c1374
 --- /dev/null
 +++ b/sim/wasm/totals.go
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,87 @@
 +//go:build wasm
 +
 +package main
@@ -17,29 +17,36 @@ index 0000000..20665bb
 +	"google.golang.org/protobuf/reflect/protoreflect"
 +)
 +
-+// Parse Mirror: raidSimJson with only what the page keeps of a result: the player's DPS, threat and damage taken, and
-+// their and their pets' actions with the targets added up. A row per ability and target is over 2 MB of JSON in a fight
-+// with twenty adds, which took longer to write than 30 iterations.
++// Parse Mirror: raidSim with JSON in and out, which WoWSims' own page no longer has. A request the sim can't read gives
++// an error that says why. raidSimTotalsJson has only what our page keeps of a result: the player's DPS, threat and
++// damage taken, and their and their pets' actions with the targets added up. A row per ability and target is over 2 MB
++// of JSON in a fight with twenty adds, which took longer to write than 30 iterations.
 +func init() {
-+	js.Global().Set("raidSimTotalsJson", js.FuncOf(raidSimTotalsJson))
++	js.Global().Set("raidSimJson", raidSimJson(func(result *proto.RaidSimResult) *proto.RaidSimResult { return result }))
++	js.Global().Set("raidSimTotalsJson", raidSimJson(resultTotals))
 +}
 +
-+func raidSimTotalsJson(_ js.Value, args []js.Value) any {
-+	rsr := &proto.RaidSimRequest{}
-+	if err := protojson.Unmarshal(getArgsJson(args[0]), rsr); err != nil {
-+		failed, _ := protojson.Marshal(&proto.RaidSimResult{Error: &proto.ErrorOutcome{Message: "could not read the request: " + err.Error()}})
-+		return js.ValueOf(string(failed))
++func raidSimJson(keep func(*proto.RaidSimResult) *proto.RaidSimResult) js.Func {
++	return js.FuncOf(func(_ js.Value, args []js.Value) any {
++		rsr := &proto.RaidSimRequest{}
++		if err := protojson.Unmarshal([]byte(args[0].String()), rsr); err != nil {
++			failed, _ := protojson.Marshal(&proto.RaidSimResult{Error: &proto.ErrorOutcome{Message: "could not read the request: " + err.Error()}})
++			return js.ValueOf(string(failed))
++		}
++		output, err := protojson.Marshal(keep(core.RunRaidSim(rsr)))
++		if err != nil {
++			return nil
++		}
++		return js.ValueOf(string(output))
++	})
++}
++
++func resultTotals(result *proto.RaidSimResult) *proto.RaidSimResult {
++	if result.Error != nil {
++		return &proto.RaidSimResult{Error: result.Error}
 +	}
-+	result := core.RunRaidSim(rsr)
-+	kept := &proto.RaidSimResult{Error: result.Error}
-+	if result.Error == nil {
-+		kept.RaidMetrics = &proto.RaidMetrics{Parties: []*proto.PartyMetrics{{Players: []*proto.UnitMetrics{unitTotals(result.RaidMetrics.Parties[0].Players[0])}}}}
-+	}
-+	output, err := protojson.Marshal(kept)
-+	if err != nil {
-+		return nil
-+	}
-+	return js.ValueOf(string(output))
++	player := unitTotals(result.RaidMetrics.Parties[0].Players[0])
++	return &proto.RaidSimResult{RaidMetrics: &proto.RaidMetrics{Parties: []*proto.PartyMetrics{{Players: []*proto.UnitMetrics{player}}}}}
 +}
 +
 +func unitTotals(unit *proto.UnitMetrics) *proto.UnitMetrics {

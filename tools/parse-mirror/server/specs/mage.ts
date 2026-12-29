@@ -7,6 +7,7 @@
 // Forever logs Arcane Missiles as one cast per missile and none for the channel (spec.tickedChannels folds them).
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { talentRank } from '../data/talents.ts';
+import { CASTER_TRINKETS } from './trinkets.ts';
 import { castOften, type AplFight, type AplListItem, type AplRotation, type PlayerUse, type SpecConfig } from './types.ts';
 
 const ARCANE_POWER = 12042;
@@ -14,8 +15,6 @@ const COMBUSTION = 11129;
 
 /** Offensive racials a mage can have: Troll, Orc, Gnome (Eureka!) and Night Elf (Elune's Light). */
 const RACIALS = ['Berserking', 'Blood Fury', 'Eureka!', "Elune's Light"];
-/** On-use caster trinkets, by the name of the spell they cast. */
-const TRINKETS = ['Eye of the Beast', 'Ephemeral Power', 'Mind Quickening', 'Unstable Power', 'Essence of Sapphiron', 'Chromatic Infusion'];
 
 /** Points per talent tree (Arcane, Fire, Frost), from the dash-separated talent string. */
 const treePoints = (talents: string) => [0, 1, 2].map((i) => [...(talents.split('-')[i] ?? '')].reduce((s, d) => s + Number(d), 0));
@@ -47,6 +46,8 @@ const FLAMESTRIKE = 10216;
 const BLAST_WAVE = 13021;
 const ARCANE_EXPLOSION = 10202;
 const SCORCH = 10207;
+/** Fireball's ranks in the sim, from rank 1 to the book's rank 12. */
+const FIREBALL_RANKS = [133, 143, 145, 3140, 8400, 8401, 8402, 10148, 10149, 10150, 10151, 25306];
 const FIREBALL = 10151;
 const MISSILE_BARRAGE = 400589;
 /** An Arcane mage's mana for the next wave, and how long before it they start to save: 30% comes back in about 45 s. */
@@ -80,10 +81,13 @@ export function mageAoe(apl: AplRotation, player: PlayerUse, aplFile: string, fi
   const cast = (name: string) => castOften(player, name);
   const arcane = aplFile.startsWith('mage-arcane');
   // The Arcane-Fire rotation ends on Scorch. Top mages hardly cast it, and it kept the sim's mana so low that it rarely had
-  // enough for Arcane Blast, Fire Blast or Pyroblast. Without it the sim waits for those, or casts Fireball if they did.
+  // enough for Arcane Blast, Fire Blast or Pyroblast. Without it the sim waits for those, or casts Fireball if they did, at
+  // their rank: most who do cast rank 1. It's cheap and quick, and gives Missile Barrage and Heating Up as often as the top
+  // rank. In the sim it beat waiting by 2% on a two-minute kill and 5% on three minutes; the top rank gained under 1%.
   if (aplFile === 'mage-arcane-fire.apl.json' && !cast('Scorch')) {
+    const rank = player.ranks?.Fireball;
     const at = apl.priorityList.findIndex((i) => i.action.castSpell?.spellId.spellId === SCORCH);
-    if (at >= 0) apl.priorityList.splice(at, 1, ...(cast('Fireball') ? [{ action: { castSpell: spell(FIREBALL) } }] : []));
+    if (at >= 0) apl.priorityList.splice(at, 1, ...(cast('Fireball') ? [{ action: { castSpell: spell(rank && FIREBALL_RANKS.includes(rank) ? rank : FIREBALL) } }] : []));
   }
   const blastWave = !arcane && cast('Blast Wave');
   const rate = (name: string) => player.perMinute?.[name] ?? 0;
@@ -140,6 +144,7 @@ const mageBase = {
     'Ice Barrier',
     'Ice Block',
     'Remove Lesser Curse',
+    'Fire Ward',
     'Read Leyline',
     'Arcane Blast',
     'Arcane Wrath',
@@ -182,6 +187,7 @@ const mageSim = {
   notes: [
     'Talents come from the log; the rotation is one of WoWSims Forever’s five mage APLs, picked from them: Arcane (Arcane Wrath, Missile Barrage, Arcane Blast), Arcane with a Fire fill (Pyroblast on Heating Up), Fire (Scorch to five stacks, Fire Blast, Fireball), Frost (deepest in Frost, Frostfire Bolt or not), or Frostfire Bolt if you cast it from a Fire or Arcane build.',
     'Your armor comes from the log. Arcane Power and Combustion are used when you first used them, or never if you didn’t; Evocation (with Read Leyline for Skyborne) when mana runs low.',
+    'Arcane with a Fire fill casts Fireball while it waits for mana only if you did, at the rank you cast most: rank 1 is cheap and gives Missile Barrage and Heating Up as often as the top rank.',
   ],
   distanceFromTarget: 20,
   defaultRace: { horde: 'RaceTroll', alliance: 'RaceGnome' },
@@ -193,7 +199,7 @@ export const mageArcane: SpecConfig = {
   specName: 'Arcane',
   wcl: { classId: 4, specId: 1, actorType: 'Mage' },
   trackedCasts: tracked(['Arcane Blast', 'Arcane Wrath']),
-  cooldowns: ['Arcane Power', 'Presence of Mind', ...RACIALS, 'Restore Mana', 'Replenish Mana', 'Evocation', ...TRINKETS],
+  cooldowns: ['Arcane Power', 'Presence of Mind', ...RACIALS, 'Restore Mana', 'Replenish Mana', 'Evocation', ...CASTER_TRINKETS],
   uptimes: ['Arcane Power'],
   sim: {
     ...mageSim,
@@ -209,7 +215,7 @@ export const mageFire: SpecConfig = {
   specName: 'Fire',
   wcl: { classId: 4, specId: 2, actorType: 'Mage' },
   trackedCasts: tracked(['Pyroblast', 'Fire Blast']),
-  cooldowns: ['Combustion', 'Presence of Mind', 'Arcane Power', ...RACIALS, 'Restore Mana', 'Replenish Mana', 'Evocation', ...TRINKETS],
+  cooldowns: ['Combustion', 'Presence of Mind', 'Arcane Power', ...RACIALS, 'Restore Mana', 'Replenish Mana', 'Evocation', ...CASTER_TRINKETS],
   uptimes: ['Combustion', 'Arcane Power'],
   debuffUptimes: ['Fire Vulnerability'],
   sim: {
@@ -226,7 +232,7 @@ export const mageFrost: SpecConfig = {
   specName: 'Frost',
   wcl: { classId: 4, specId: 3, actorType: 'Mage' },
   trackedCasts: tracked(['Frostbolt']),
-  cooldowns: ['Cold Snap', 'Presence of Mind', 'Arcane Power', ...RACIALS, 'Restore Mana', 'Replenish Mana', 'Evocation', ...TRINKETS],
+  cooldowns: ['Cold Snap', 'Presence of Mind', 'Arcane Power', ...RACIALS, 'Restore Mana', 'Replenish Mana', 'Evocation', ...CASTER_TRINKETS],
   uptimes: ['Frigid Power'],
   debuffUptimes: ["Winter's Chill"],
   sim: { ...mageSim, knockOn: 'Fingers of Frost, Winter’s Chill and Clearcasting' },

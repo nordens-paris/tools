@@ -88,4 +88,7 @@ test('an Infernal summoned before a pull has no cast in the log: its fights give
   assert.deepEqual(await uses(3), [{ fight: 'Bandalar', beforePullSec: 33 * 60 }, { fight: 'Ala’ro', beforePullSec: -50.5 * 60 }]);
   assert.equal(infernalFindings(lock(210, 840), top, 'top players', await uses(3))[0].title, 'Your Infernal was on cooldown');
   assert.match(infernalFindings(lock(210, 840), top, 'top players', await uses(5))[0].detail, /on an earlier try 9 min before this pull/);
+  // From the earlier try, the other one is a later try.
+  const swapped = { events: async () => [{ timestamp: min(96) }] };
+  assert.equal((await infernoUses(swapped as never, 'x', { ...fights, friendlyPets: [] } as never, 4, { id: 7, name: 'Lock' }))[0].fight, 'a later try');
 });

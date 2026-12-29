@@ -5,7 +5,8 @@
 // it), Holy Shock's, and Unsealed Wrath twisting Seal of Fury. The sim's own UI picks among them and sets their
 // variables from its "simple" rotation (ui/specs/paladin/retribution/spec.ts); this does the same from the log.
 import { talentRank } from '../data/talents.ts';
-import { MELEE_RACIALS, MELEE_TRINKETS } from './melee.ts';
+import { MELEE_RACIALS } from './melee.ts';
+import { MELEE_TRINKETS } from './trinkets.ts';
 import type { PlayerUse, SpecConfig } from './types.ts';
 
 const on = (yes: boolean) => ({ const: { val: yes ? 'true' : 'false' } });
@@ -51,8 +52,8 @@ export const paladinRetribution: SpecConfig = {
     { name: 'Seal of Fury', higherIsBetter: null },
   ],
   efficiency: [],
-  // Seal of Command logs a cast for each proc (20424) as well as the seal's own (20920).
-  castIds: { 'Seal of Command': 20920 },
+  // Seal of Command logs a cast for each proc (20424) as well as the seal's own (its five ranks).
+  castIds: { 'Seal of Command': [20375, 20915, 20918, 20919, 20920] },
   gcdAbilities: [
     'Holy Strike',
     'Consecration',
@@ -68,6 +69,7 @@ export const paladinRetribution: SpecConfig = {
     'Seal of Light',
     'Seal of Justice',
     'Hammer of Justice',
+    'Cleanse',
   ],
   gcdSec: 1.5,
   cooldowns: ['Divine Favor', ...MELEE_RACIALS, 'Restore Mana', ...MELEE_TRINKETS],

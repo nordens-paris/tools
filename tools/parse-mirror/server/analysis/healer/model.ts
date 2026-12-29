@@ -7,7 +7,7 @@
 //   HP needed a max-HP estimate. The timelines here are percents either way.
 // - classResources comes in two layouts: amount/max/type 0/cost (most logs), or shifted one field
 //   (amount = max mana, max = cost, type = current mana) in some loggers' logs, our guild's included.
-// - Hunter Feign Death is logged as a death at full HP.
+// - A hunter's Feign Death is logged as a death marked `feign`.
 import { deadSpans } from '../../../shared/death.ts';
 import { TANK_ICON, healerSpecFor, type HealerSpec } from '../../specs/healers.ts';
 import { specNameFor } from '../../specs/trees.ts';
@@ -51,7 +51,8 @@ export function manaOf(e: LogEvent): Mana | undefined {
   if (!c) return undefined;
   // Normal layout has type 0 (mana) and max >= amount. Shifted: current mana sits in `type`.
   if (c.type === 0 && (c.max ?? 0) >= (c.amount ?? 0)) return { current: c.amount ?? 0, max: c.max ?? 0, cost: c.cost ?? 0 };
-  if (c.type === undefined || !c.amount) return undefined;
+  // A druid's rage or energy also has another type: there the maximum isn't below the amount, as a cost is.
+  if (c.type === undefined || !c.amount || (c.max ?? 0) >= c.amount) return undefined;
   return { current: c.type, max: c.amount, cost: c.max ?? 0 };
 }
 
@@ -163,7 +164,7 @@ export class FightModel {
     for (const e of data.deaths) {
       const who = e.targetID;
       if (who === undefined || !this.players.has(who)) continue;
-      if (this.players.get(who)!.icon.startsWith('Hunter') && this.hpAt(who, e.timestamp - 1) >= 100) continue; // Feign Death
+      if (e.feign) continue;
       this.deathTimes.set(who, [...(this.deathTimes.get(who) ?? []), e.timestamp]);
     }
     for (const [id, times] of this.deathTimes) {

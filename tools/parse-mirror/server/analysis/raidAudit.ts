@@ -13,7 +13,7 @@ import { auraBands } from './auraEvents.ts';
 import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength, tableUptime } from './auraSlots.ts';
 import { WCL_SLOTS, hitChance } from './collect.ts';
 import { isPullInfo, normalizeCombatantInfo } from '../wcl/forever.ts';
-import { LONG_BUFFS, assumedClassBuffs, buffEventsIn, longBuffPct, longBuffUptimes, raidLogEvents } from './longBuffs.ts';
+import { LONG_BUFFS, assumedClassBuffs, blessingToSpare, buffEventsIn, longBuffPct, longBuffUptimes, raidLogEvents } from './longBuffs.ts';
 import { missingElixirs } from './elixirs.ts';
 import { assumedEventBuffs, bringsBuff } from './eventBuffs.ts';
 import { battleShoutOn } from './battleShout.ts';
@@ -223,13 +223,19 @@ function buffBands(log: WclEvent[], id: number, f: WclFight): Map<number, [numbe
 /**
  * The players of one kill with the spec they played on it, from its damage table. The log's player list has only the
  * class ("Druid") for someone who changed spec during the raid, which would leave them out of the buffs' coverage.
+ * Someone without damage (a healer) isn't in the table: their talents at the pull tell, when `infos` has them.
  */
-export function withKillSpecs(players: WclActor[], damage: Pick<WclTableEntries, 'entries'>): WclActor[] {
+export function withKillSpecs(players: WclActor[], damage: Pick<WclTableEntries, 'entries'>, infos: Info[] = []): WclActor[] {
   return players.map((p) => {
-    const icon = p.icon.includes('-') ? undefined : damage.entries.find((e) => e.id === p.id)?.icon;
-    return icon?.startsWith(`${p.icon}-`) ? { ...p, icon } : p;
+    if (p.icon.includes('-')) return p;
+    const played = damage.entries.find((e) => e.id === p.id)?.icon;
+    const icon = played?.startsWith(`${p.icon}-`) ? played : iconByTalents(p.icon, infos.find((i) => i.sourceID === p.id));
+    return icon === p.icon ? p : { ...p, icon };
   });
 }
+
+/** Whether someone was a DPS on a kill, by their spec there (withKillSpecs). With only a class left, nothing says they were. */
+const wasDps = (p: WclActor) => p.icon.includes('-') && !NOT_DPS.has(p.icon);
 
 /**
  * A player's place among the DPS on one kill, by damage. `players` with the spec they played on it (withKillSpecs), so a
@@ -238,7 +244,7 @@ export function withKillSpecs(players: WclActor[], damage: Pick<WclTableEntries,
  */
 export function placeAmongDps(players: WclActor[], damage: Pick<WclTableEntries, 'entries'>, source: number): RaidBoss['raidRank'] {
   const total = (id: number) => damage.entries.find((e) => e.id === id)?.total ?? 0;
-  const dps = players.filter((p) => !NOT_DPS.has(p.icon)).sort((a, b) => total(b.id) - total(a.id));
+  const dps = players.filter(wasDps).sort((a, b) => total(b.id) - total(a.id));
   const placeIn = (list: WclActor[]) => ({ rank: list.findIndex((p) => p.id === source) + 1, of: list.length });
   const you = dps.find((p) => p.id === source);
   if (!you) return undefined;
@@ -258,7 +264,7 @@ export function raidDps(kills: WclActor[][]): (WclActor & { dpsOn: Set<number> }
       const s = seen.get(p.id) ?? { actor: p, at: 0, dpsOn: new Set<number>(), icons: new Map<string, number>() };
       seen.set(p.id, s);
       s.at++;
-      if (NOT_DPS.has(p.icon)) continue;
+      if (!wasDps(p)) continue;
       s.dpsOn.add(i);
       s.icons.set(p.icon, (s.icons.get(p.icon) ?? 0) + 1);
     }
@@ -300,14 +306,16 @@ export function raidBuffCoverage(log: WclEvent[], f: WclFight, players: WclActor
   const buffEvents = buffEventsIn(log);
   // The log's own long class buffs, and those taken as up because someone in the kill brings them (see longBuffs.ts).
   const icons = players.map((p) => p.icon);
-  const long = new Map(players.map((p) => [p.id, [...longBuffUptimes(buffEvents, p.id, f.start_time, f.end_time), ...assumedClassBuffs(icons, p.icon, PHYSICAL_OR_TANK.test(p.icon))]]));
+  const long = new Map(players.map((p) => [p.id, [...longBuffUptimes(log, p.id, f.start_time, f.end_time), ...assumedClassBuffs(icons, p.icon, PHYSICAL_OR_TANK.test(p.icon))]]));
   const out: Record<string, number> = {};
   for (const b of RAID_BUFFS) {
     const helped = players.filter((p) => helps(b, p.icon));
     if (!helped.length || duration <= 0) continue;
     if (LONG_BUFFS.some((l) => l.name === b.name)) {
       const best = (id: number) => Math.max(0, ...(long.get(id) ?? []).filter((u) => longBuffPct([u], b.name) !== undefined).map((u) => u.uptimePct));
-      out[b.name] = Math.min(100, helped.reduce((s, p) => s + best(p.id), 0) / helped.length);
+      // A blessing no paladin was left to give isn't a gap: only those who could have it, or did, count.
+      const could = helped.filter((p) => best(p.id) > 0 || !blessingToSpare(b.name, icons, p.icon, PHYSICAL_OR_TANK.test(p.icon)));
+      if (could.length) out[b.name] = Math.min(100, could.reduce((s, p) => s + best(p.id), 0) / could.length);
       continue;
     }
     if (b.name === 'Battle Shout') {
@@ -340,6 +348,8 @@ export function raidBuffRows(kills: WclFight[], coverage: Map<number, Record<str
     }
     const bringers = canBring(b.by, actors);
     if (!bringers.length && !Object.values(uptime).some((u) => u > 0)) continue;
+    // Blessings there were too few paladins for on every kill.
+    if (b.name.startsWith('Blessing of ') && !Object.keys(uptime).length) continue;
     // Long class buffs are taken as up when someone brings them (the log loses them; see longBuffs.ts).
     const assumed = bringers.length > 0 && LONG_BUFFS.some((l) => l.name === b.name);
     const perKill = b.name === 'Battle Shout' ? [...shouts] : [];
@@ -377,7 +387,7 @@ export function playerRaidBuffs(icon: string, table: WclTableAuras, actors: WclA
     const known = b.name === 'Battle Shout' ? shoutPct : undefined;
     const eventAssumed = assumedEventBuffs(actors.map((a) => a.icon), icon, table.auras.map((a) => a.guid)).some((a) => b.ids.includes(a.id)) ? 100 : 0;
     const uptime = known ?? Math.max(table.totalTime ? Math.min(100, (best / table.totalTime) * 100) : 0, longBuffPct(long, b.name) ?? 0, assumed, eventAssumed);
-    if (!uptime && !canBring(b.by, actors).length) continue;
+    if (!uptime && (!canBring(b.by, actors).length || blessingToSpare(b.name, actors.map((a) => a.icon), icon, PHYSICAL_OR_TANK.test(icon)))) continue;
     out.push({ name: b.name, icon: b.icon, uptime, target: RAID_BUFF_TARGET, ...(known === undefined && (assumed || eventAssumed) ? { assumed: true } : {}) });
   }
   return out;

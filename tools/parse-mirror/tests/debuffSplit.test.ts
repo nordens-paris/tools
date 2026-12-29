@@ -91,6 +91,8 @@ test('the sets’ sims become one: averages by iterations, totals added up', () 
   assert.equal(merged.player.actions[0].targets.reduce((s, t) => s + t.casts!, 0), 8);
   assert.equal(merged.player.pets![0].actions[0].targets.reduce((s, t) => s + t.casts!, 0), 8);
   assert.equal(merged.player.auras[0].uptimeSecondsAvg, 15);
+  // A shorter sim's whole iterations round the sets' shares: the weights say what they are.
+  assert.equal(mergeSims([{ result: result([100], 1), iterations: 1, weight: 70 }, { result: result([200], 1), iterations: 1, weight: 30 }]).avg, 130);
   // The gap between the sets isn't noise.
   assert.ok(meanSe(merged.values)! < 1);
   assert.ok(Math.abs(merged.values!.reduce((s, v) => s + v, 0) / 4 - merged.avg) < 1e-9);

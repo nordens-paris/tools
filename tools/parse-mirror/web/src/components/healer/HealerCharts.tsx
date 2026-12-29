@@ -1,6 +1,7 @@
 import { median } from '../../../../server/analysis/stats.ts';
 import type { HealerAnalysis, HealerMetrics } from '../../../../shared/types.ts';
 import { fmt, fmtTime } from '../../format.ts';
+import { Tip } from '../Hint.tsx';
 import { useWidth } from '../../useWidth.ts';
 import { pct } from './HealerTables.tsx';
 
@@ -215,9 +216,9 @@ export function OverhealBars({ analysis: a }: { analysis: HealerAnalysis }) {
         </div>
         <div className="legend">
           {CAUSES.map((c) => (
-            <span key={c.key} title={c.hint}>
+            <Tip key={c.key} text={c.hint}>
               <i className={`sw ${c.cls}`} /> {c.label}
-            </span>
+            </Tip>
           ))}
         </div>
       </div>

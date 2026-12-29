@@ -67,25 +67,44 @@ export function playerLogEvents(client: Pick<WclReader, 'events'>, report: strin
   return client.events('summary', report, 0, reportEndOf(fights), { filter: `${buffs} or (type="combatantinfo" and source.name=${who})` });
 }
 
+type LongBuff = (typeof LONG_BUFFS)[number];
+/** The log's events of the long class buffs by player and buff, in order: the raid page asks per player, buff and kill. */
+const indexed = new WeakMap<WclEvent[], Map<number, Map<LongBuff, WclEvent[]>>>();
+function byPlayerAndBuff(events: WclEvent[]) {
+  const known = indexed.get(events);
+  if (known) return known;
+  const index = new Map<number, Map<LongBuff, WclEvent[]>>();
+  for (const e of events) {
+    if (e.targetID === undefined || !e.ability || (e.type !== 'applybuff' && e.type !== 'refreshbuff' && e.type !== 'removebuff')) continue;
+    const group = groupOf(e.ability.guid);
+    if (!group) continue;
+    const own = index.get(e.targetID) ?? new Map<LongBuff, WclEvent[]>();
+    index.set(e.targetID, own);
+    own.set(group, [...(own.get(group) ?? []), e]);
+  }
+  for (const own of index.values()) for (const evs of own.values()) evs.sort((a, b) => a.timestamp - b.timestamp);
+  indexed.set(events, index);
+  return index;
+}
+
 /**
  * One player's long class buffs on a fight, from the whole log's events of them. Off at a removal and on at an apply,
  * as Warcraft Logs reads them, but with the rest of the log as evidence for the pull: a buff is on at the pull when
- * the next event takes it off (no apply logged in between), when the last one before left it on, or when the last
+ * the next event takes it off or refreshes it (no apply logged in between), when the last one before left it on, or when the last
  * one before took it off and nothing follows (the raid rebuffed without a logged apply). It's off when an apply is
  * the next event after a removal, or when the log never shows it on the player.
  */
 export function longBuffUptimes(events: WclEvent[], target: number, start: number, end: number): AuraUptime[] {
   const out: AuraUptime[] = [];
   if (end <= start) return out;
+  const own = byPlayerAndBuff(events).get(target);
   for (const group of LONG_BUFFS) {
-    const evs = events
-      .filter((e) => e.targetID === target && e.ability && group.ids.includes(e.ability.guid) && (e.type === 'applybuff' || e.type === 'refreshbuff' || e.type === 'removebuff'))
-      .sort((a, b) => a.timestamp - b.timestamp);
-    if (!evs.length) continue;
+    const evs = own?.get(group);
+    if (!evs) continue;
     const off = (e: WclEvent) => e.type === 'removebuff';
     const prev = evs.filter((e) => e.timestamp < start).at(-1);
     const next = evs.find((e) => e.timestamp >= start);
-    let on = next ? off(next) || (!!prev && !off(prev)) : true;
+    let on = next ? off(next) || next.type === 'refreshbuff' || (!!prev && !off(prev)) : true;
     const bands: [number, number][] = [];
     const starts: number[] = on ? [0] : [];
     let from = start;
@@ -148,6 +167,13 @@ export function blessingOrder(playerIcon: string, physical: boolean): string[] {
   return physical ? ['Blessing of Kings', 'Blessing of Might'] : ['Blessing of Kings', 'Blessing of Wisdom'];
 }
 
+/** The blessings a player can have from the kill's paladins, one from each. */
+export const blessingsFor = (icons: string[], playerIcon: string, physical: boolean) =>
+  blessingOrder(playerIcon, physical).slice(0, icons.filter((i) => i === 'Paladin' || i.startsWith('Paladin-')).length);
+
+/** Whether a buff is a blessing the kill's paladins had no one left to give this player: nothing they missed. */
+export const blessingToSpare = (name: string, icons: string[], playerIcon: string, physical: boolean) => name in BLESSING_IDS && !blessingsFor(icons, playerIcon, physical).includes(name);
+
 /**
  * The long class buffs a player is taken to have all fight because someone in the kill brings them: the log can't be
  * trusted to show them (see LONG_BUFFS), so they count as up whenever a mage, priest or druid is there. Blessings: as
@@ -158,7 +184,7 @@ export function assumedClassBuffs(icons: string[], playerIcon: string, physical:
   const has = (cls: string) => icons.some((i) => i === cls || i.startsWith(`${cls}-`));
   const names = [
     ...Object.entries(BROUGHT_BY).filter(([, b]) => has(b.by)).map(([name]) => name),
-    ...blessingOrder(playerIcon, physical).slice(0, icons.filter((i) => i === 'Paladin' || i.startsWith('Paladin-')).length),
+    ...blessingsFor(icons, playerIcon, physical),
   ];
   return names.map((name) => {
     const id = BROUGHT_BY[name]?.id ?? BLESSING_IDS[name];

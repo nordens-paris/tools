@@ -15,11 +15,11 @@ import { talentRank } from '../data/talents.ts';
 import type { SimPlayerSetup } from '../sim/request.ts';
 import type { WclEvent } from '../wcl/types.ts';
 import type { PlayerFight } from '../../shared/types.ts';
+import { CASTER_TRINKETS } from './trinkets.ts';
 import { castOften, type AplListItem, type AplRotation, type PlayerUse, type SpecConfig } from './types.ts';
 
 /** Offensive racials a warlock can have: Orc, Troll, Gnome (Eureka!) and Night Elf (Elune's Light). */
 const RACIALS = ['Blood Fury', 'Berserking', 'Eureka!', "Elune's Light"];
-const TRINKETS = ['Eye of the Beast', 'Ephemeral Power', 'Mind Quickening', 'Unstable Power', 'Essence of Sapphiron', 'Chromatic Infusion'];
 
 /** Points per talent tree (Affliction, Demonology, Destruction), from the dash-separated talent string. */
 const treePoints = (talents: string) => [0, 1, 2].map((i) => [...(talents.split('-')[i] ?? '')].reduce((s, d) => s + Number(d), 0));
@@ -107,6 +107,14 @@ export function sacrificeTickPct(
   return ratios.length ? { pct: Math.round(median(ratios) * 10) / 10, fights: compared } : undefined;
 }
 
+/** The demon that fought for them: one that did no damage may be an Imp phase-shifted for Blood Pact. */
+const demonOut = (fight: Pick<PlayerFight, 'pets'>) => {
+  const summons = (fight.pets ?? []).filter((p) => p.kind === 'pet' && p.damage > 0).map((p) => p.summon ?? '');
+  return DEMONS.find((d) => summons.includes(`Summon ${d}`));
+};
+/** A demon fought for them and they lack Demonic Pact, so none was sacrificed: summoning one ends the bonus. */
+const keptDemon = (fight: Pick<PlayerFight, 'pets' | 'talents'>) => !!demonOut(fight) && talentRank('Warlock', fight.talents, 'Demonic Pact') <= 0;
+
 /**
  * Demonic Sacrifice on a kill. WoW Forever's log rarely shows its buff: the sacrifice before the pull is never logged,
  * only its removal at a death, so Warcraft Logs' table has it on a kill only when it ended there. With the talent, a
@@ -119,6 +127,7 @@ export async function demonicSacrificeOf(ctx: Parameters<NonNullable<SpecConfig[
   if (talentRank('Warlock', fight.talents, 'Demonic Sacrifice') <= 0) return {};
   const seen = fight.buffs.find((b) => SACRIFICES[b.id] && b.uptimePct > 0);
   if (seen) return { demonicSacrifice: { demon: SACRIFICES[seen.id].demon, buff: SACRIFICES[seen.id].buff, state: 'log' } };
+  if (keptDemon(fight)) return {};
   const demon = BUILD_SACRIFICE[warlockAplFile({ fight } as Pick<PlayerFightRaw, 'fight'>)] ?? 'Imp';
   const sacrifice = Object.values(SACRIFICES).find((s) => s.demon === demon)!;
   const all = SACRIFICE_DOTS[sacrifice.school ?? 'shadow'];
@@ -184,12 +193,11 @@ export function curseOf(raw: Pick<PlayerFightRaw, 'fight'>): string {
  * damage counts as out: an Imp kept phase-shifted for Blood Pact is in the log's pet list but doesn't attack.
  */
 export function demonsOf(raw: Pick<PlayerFightRaw, 'fight'>): { summon: string; sacrificedDemon: string } {
-  const summons = (raw.fight.pets ?? []).filter((p) => p.kind === 'pet' && p.damage > 0).map((p) => p.summon ?? '');
-  const summon = DEMONS.find((d) => summons.includes(`Summon ${d}`));
+  const summon = demonOut(raw.fight);
   const sac = raw.fight.demonicSacrifice;
   // Saved analyses from before demonicSacrifice: the buff, if the log has it.
   const fromBuff = raw.fight.buffs.find((b) => SACRIFICES[b.id] && b.uptimePct > 0);
-  const sacrificed = sac ? (sac.state === 'missing' ? undefined : sac.demon) : fromBuff && SACRIFICES[fromBuff.id].demon;
+  const sacrificed = sac ? (sac.state === 'missing' || (sac.state === 'assumed' && keptDemon(raw.fight)) ? undefined : sac.demon) : fromBuff && SACRIFICES[fromBuff.id].demon;
   return { summon: summon ?? 'NoSummon', sacrificedDemon: sacrificed ?? 'NoSummon' };
 }
 
@@ -369,7 +377,7 @@ export const warlockAffliction: SpecConfig = {
   specName: 'Affliction',
   wcl: { classId: 10, specId: 1, actorType: 'Warlock' },
   trackedCasts: tracked(['Wrack', 'Corruption', 'Bane of Agony']),
-  cooldowns: ['Amplify Curse', INFERNO, ...RACIALS, 'Restore Mana', ...TRINKETS],
+  cooldowns: ['Amplify Curse', INFERNO, ...RACIALS, 'Restore Mana', ...CASTER_TRINKETS],
   uptimes: ['Shadow Trance'],
   debuffUptimes: ['Corruption', 'Bane of Agony', 'Siphon Life'],
   sim: { ...warlockSim },
@@ -381,7 +389,7 @@ export const warlockDemonology: SpecConfig = {
   specName: 'Demonology',
   wcl: { classId: 10, specId: 2, actorType: 'Warlock' },
   trackedCasts: tracked(['Searing Pain', 'Soul Fire']),
-  cooldowns: [INFERNO, ...RACIALS, 'Restore Mana', ...TRINKETS],
+  cooldowns: [INFERNO, ...RACIALS, 'Restore Mana', ...CASTER_TRINKETS],
   uptimes: ['Decimation'],
   debuffUptimes: ['Immolate', 'Bane of Agony', 'Demonic Brand'],
   sim: { ...warlockSim },
@@ -393,7 +401,7 @@ export const warlockDestruction: SpecConfig = {
   specName: 'Destruction',
   wcl: { classId: 10, specId: 3, actorType: 'Warlock' },
   trackedCasts: tracked(['Conflagrate', 'Incinerate', 'Immolate']),
-  cooldowns: [INFERNO, ...RACIALS, 'Restore Mana', ...TRINKETS],
+  cooldowns: [INFERNO, ...RACIALS, 'Restore Mana', ...CASTER_TRINKETS],
   uptimes: [],
   debuffUptimes: ['Immolate', 'Bane of Agony'],
   sim: { ...warlockSim },

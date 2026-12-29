@@ -29,13 +29,17 @@ export interface Stored {
   bytes: number;
 }
 
+/** Refused analyses remembered, to tell their page why it gets no sims. */
+const MAX_REFUSED = 200;
+
 /**
  * Analyses kept in memory so the sim step can reuse the collected data. Oldest go first, but never while their sims
- * run. Each takes a few MB; free hosts often have 512 MB.
+ * run, unless the browser running them has gone. Each takes a few MB; free hosts often have 512 MB.
  */
 export class AnalysisStore {
   private items = new Map<string, Stored>();
   private uploadBytes = 0;
+  private refused = new Set<string>();
 
   constructor(
     private maxCount: number,
@@ -54,16 +58,25 @@ export class AnalysisStore {
     return this.items.size;
   }
 
+  /** Whether there was no room for this analysis when it was made. */
+  wasRefused(id: string) {
+    return this.refused.has(id);
+  }
+
   /** Keeps an analysis; false if there was no room for it (everything older is still simming). */
   remember(id: string, simulate: Stored['simulate'], bytes = 0): boolean {
     this.drop(id);
+    this.refused.delete(id);
     this.items.set(id, { simulate, bytes });
     this.uploadBytes += bytes;
     for (const [oldId, old] of this.items) {
       if (this.items.size <= this.maxCount && this.uploadBytes <= this.maxUploadBytes) break;
-      if (!old.running) this.drop(oldId);
+      if (!old.running || old.browser?.abandoned) this.drop(oldId);
     }
-    return this.items.has(id);
+    if (this.items.has(id)) return true;
+    this.refused.add(id);
+    if (this.refused.size > MAX_REFUSED) this.refused.delete(this.refused.values().next().value!);
+    return false;
   }
 
   private drop(id: string) {
@@ -71,6 +84,8 @@ export class AnalysisStore {
     if (!old) return;
     this.uploadBytes -= old.bytes;
     this.items.delete(id);
+    // Its unanswered jobs would otherwise keep the analysis (and a visitor's key, for tank sims) in memory.
+    if (old.running) old.browser?.cancel('Nobody was running these sims any more.');
   }
 }
 
@@ -89,6 +104,7 @@ const BROWSER_PARALLEL = 24;
 /** How long a browser's request for jobs waits for one (a long poll). */
 const JOBS_WAIT_MS = 15_000;
 const NOT_FOUND = 'Analysis not found (the server may have restarted). Run the analysis again.';
+const BUSY = 'The server is busy with other sims. Reload the page in a few minutes.';
 
 /** Marks the stored analysis as simming until `sim` settles. */
 function track(stored: Stored, sim: Promise<AnySimResult>) {
@@ -113,7 +129,8 @@ export function simRoutes(app: express.Express, { store, simMode, cliPath, clien
   app.post('/api/sim', async (req, res) => {
     const stored = typeof req.body?.analysisId === 'string' ? store.get(req.body.analysisId) : undefined;
     if (!stored) {
-      res.status(404).json({ error: NOT_FOUND });
+      if (store.wasRefused(String(req.body?.analysisId))) res.status(503).json({ error: BUSY });
+      else res.status(404).json({ error: NOT_FOUND });
       return;
     }
     if (simMode === 'browser') {

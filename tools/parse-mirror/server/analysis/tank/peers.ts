@@ -10,6 +10,7 @@ import { type TankSpec, tankSpecFor } from '../../specs/tanks.ts';
 import { unlessOutage, type WclReader } from '../../wcl/reader.ts';
 import type { WclRaidRanking } from '../../wcl/types.ts';
 import type { ActorTableEntry } from '../healer/data.ts';
+import { isYou } from '../healer/peers.ts';
 import { bossMeleeShare, fetchTankFightLite, type TankFightData } from './data.ts';
 
 const PEERS = 5;
@@ -27,6 +28,8 @@ export interface TankPeerQuery {
   tanks: number;
   durationSec: number;
   report: string;
+  /** The analysed player: their kills in other logs aren't peers either. */
+  you?: { name: string; server?: string };
 }
 
 type Raid = WclRaidRanking & { metric: 'execution' | 'speed'; rank: number; startTime: number; reportStart: number };
@@ -121,7 +124,7 @@ export async function findTankPeers(
       if (!g || picked.length >= PEERS) continue;
       // A peer who died isn't one to copy.
       const died = g.d.raid.deaths.some((e) => e.targetID === g.d.tank.id);
-      if (died) continue;
+      if (died || isYou(q.you, g.c.name, g.d.tank.server ?? g.c.raid.serverName)) continue;
       fights.set(`${g.c.raid.reportID}:${g.c.name}`, g.d);
       picked.push({
         name: g.c.name,

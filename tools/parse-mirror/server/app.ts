@@ -17,9 +17,9 @@ import { raidSummary } from './analysis/raid.ts';
 import { roleOf } from './analysis/role.ts';
 import { analyzeTank, type StoredTank } from './analysis/tank/compare.ts';
 import { tankRaidSummary } from './analysis/tank/raid.ts';
-import { BadRequest, KeyRequired } from './errors.ts';
+import { BadRequest, KeyRequired, TooManyLookups } from './errors.ts';
 import { GUILD_ID, GUILD_SERVERS, publicGameConfig } from './game.ts';
-import { HourlyLimit } from './http/limits.ts';
+import { HourlyLimit, TRUSTED_PROXIES } from './http/limits.ts';
 import { localHostsOnly, securityHeaders } from './http/security.ts';
 import { AnalysisStore, simRoutes } from './http/sims.ts';
 import { runScenarios } from './sim/scenarios.ts';
@@ -29,6 +29,8 @@ import { mayBeDps, specForIcon } from './specs/index.ts';
 import { tankSimSpecs } from './specs/tank-sim.ts';
 import { mayTank } from './specs/tanks.ts';
 import { WclClient } from './wcl/client.ts';
+import { WclOutage } from './wcl/fetchCore.ts';
+import { metered, type Meter } from './wcl/meter.ts';
 import { isPlayer } from './wcl/types.ts';
 import { rankingsFromV2, wclV2, type WclV2 } from './wcl/v2.ts';
 
@@ -58,6 +60,8 @@ export interface AppOptions {
   dist?: string;
   /** A local install: only requests addressed to localhost are answered. */
   localOnly?: boolean;
+  /** With localOnly: the names a proxy in front of the server is reached by. */
+  publicHosts?: string[];
 }
 
 const REPORT_CODE = /^[A-Za-z0-9]{16}$/;
@@ -68,10 +72,13 @@ const WCL_REGIONS = new Set(['US', 'EU', 'KR', 'TW', 'CN']);
 const MAX_TANK_SIM_PLAYERS = 12;
 /** Tank analyses a visitor can leave here for sims in an hour: each can be megabytes of memory. */
 const TANK_UPLOADS_PER_HOUR = 30;
-/** Rankings and parses lookups through /api/wcl/* (v2, server credentials) per visitor an hour. Cached for hours. */
-const RANKING_LOOKUPS_PER_HOUR = 600;
-/** A character's raids can ask for 20 logs. */
-const CHARACTER_WEIGHT = 5;
+/** Uncached v1 requests one lookup stands for: at the default 60 lookups, 900 an hour of the 1,500 or so Warcraft Logs takes from one address. */
+const CALLS_PER_LOOKUP = 15;
+/**
+ * Rankings and parses through /api/wcl/* and the search (v2, server credentials) per visitor an hour, in points: a
+ * request counts as 1, and what isn't cached as what it costs of the account's 3,600.
+ */
+const RANKING_POINTS_PER_HOUR = 1200;
 /** The guild's raids linked on the front page. */
 const FRONT_PAGE_RAIDS = 3;
 /** A tank analysis a browser sends for sims. */
@@ -113,21 +120,51 @@ export function createApp(options: AppOptions): express.Express {
   const v2 = options.v2 ?? wclV2;
   const store = new AnalysisStore(options.maxAnalyses, options.maxUploadBytes);
   const lookups = new HourlyLimit(visitorLookupsPerHour);
-  const rankingLookups = new HourlyLimit(RANKING_LOOKUPS_PER_HOUR);
+  const rankingLookups = new HourlyLimit(RANKING_POINTS_PER_HOUR);
   const tankUploads = new HourlyLimit(TANK_UPLOADS_PER_HOUR);
 
   const visitor = (req: express.Request) => req.ip ?? 'unknown';
 
-  /** `weight`: how many lookups a request counts as (a whole-raid page or analysis fetches many logs). */
-  function limitVisitor(req: express.Request, weight = 1) {
-    if (req.get('x-wcl-key') || !visitorLookupsPerHour) return;
-    if (!lookups.spend(visitor(req), weight)) {
-      throw new BadRequest(`You've looked up a lot of logs this hour. Wait a bit, or add your own Warcraft Logs key under “API key”.`);
-    }
+  /**
+   * The visitor's own Warcraft Logs key, if they sent one. Every check goes by this: a header with only blanks is no
+   * key, so it mustn't lift the limits on the server's own.
+   */
+  function visitorKey(req: express.Request): string | undefined {
+    const key = req.get('x-wcl-key')?.trim();
+    if (!key) return undefined;
+    if (!API_KEY.test(key)) throw new BadRequest('That doesn’t look like a Warcraft Logs v1 client key (32 letters and digits).');
+    return key;
   }
 
+  /** Per request on the server's key: uncached Warcraft Logs requests its lookups paid for that are still left. */
+  const callsPaid = new WeakMap<express.Request, number>();
+
+  /**
+   * `weight`: how many lookups a request counts as from the start (a whole-raid page or analysis fetches many logs). What
+   * it needs beyond that is charged as it goes (meterFor), so a cached page stays cheap and a new one costs what it takes.
+   */
+  function limitVisitor(req: express.Request, weight = 1) {
+    if (visitorKey(req) || !visitorLookupsPerHour) return;
+    if (!lookups.spend(visitor(req), weight)) {
+      throw new TooManyLookups(`You've looked up a lot of logs this hour. Wait a bit, or add your own Warcraft Logs key under “API key”.`);
+    }
+    callsPaid.set(req, (callsPaid.get(req) ?? 0) + weight * CALLS_PER_LOOKUP);
+  }
+
+  /** Charges the visitor for what their request fetches from Warcraft Logs. Rankings are always on the server's account. */
+  const meterFor = (req: express.Request): Meter => ({
+    call: () => {
+      const paid = callsPaid.get(req);
+      // Not limited: the visitor's own key, or no limit set.
+      if (paid === undefined) return;
+      if (!paid) lookups.charge(visitor(req));
+      callsPaid.set(req, (paid || CALLS_PER_LOOKUP) - 1);
+    },
+    points: (n) => rankingLookups.charge(visitor(req), n),
+  });
+
   /** Whether this request may run healer and tank views. */
-  const rolesAllowed = (req: express.Request) => !rolesNeedOwnKey || !!req.get('x-wcl-key');
+  const rolesAllowed = (req: express.Request) => !rolesNeedOwnKey || !!visitorKey(req);
   function requireRoleKey(req: express.Request) {
     if (!rolesAllowed(req)) {
       throw new KeyRequired(
@@ -141,11 +178,8 @@ export function createApp(options: AppOptions): express.Express {
    * stored or logged. Without one, the server's key is used.
    */
   function clientFor(req: express.Request): WclClient {
-    const key = req.get('x-wcl-key')?.trim();
-    if (key) {
-      if (!API_KEY.test(key)) throw new BadRequest('That doesn’t look like a Warcraft Logs v1 client key (32 letters and digits).');
-      return clientForKey(key);
-    }
+    const key = visitorKey(req);
+    if (key) return clientForKey(key);
     if (!serverClient) throw new BadRequest('This server has no Warcraft Logs key. Add your own under “API key”.');
     return serverClient;
   }
@@ -159,7 +193,12 @@ export function createApp(options: AppOptions): express.Express {
   function fail(res: express.Response, what: string, err: unknown) {
     const message = (err as Error).message;
     if (!(err instanceof BadRequest)) log(`${what} failed: ${message}`);
-    res.status(err instanceof KeyRequired ? 403 : err instanceof BadRequest ? 400 : 502).json({ error: message, needsKey: err instanceof KeyRequired || undefined });
+    res.status(err instanceof KeyRequired ? 403 : err instanceof BadRequest ? 400 : 502).json({
+      error: message,
+      needsKey: err instanceof KeyRequired || undefined,
+      // The browser's Warcraft Logs reader (web/src/wclBrowser.ts) stops its search on this.
+      outage: err instanceof WclOutage || err instanceof TooManyLookups || undefined,
+    });
   }
 
   /** A route whose errors become fail()'s answers. */
@@ -167,7 +206,7 @@ export function createApp(options: AppOptions): express.Express {
     (what: string, handler: (req: express.Request, res: express.Response) => unknown): express.RequestHandler =>
     async (req, res) => {
       try {
-        const body = await handler(req, res);
+        const body = await metered(meterFor(req), () => handler(req, res));
         if (body !== undefined) res.json(body);
       } catch (err) {
         fail(res, what, err);
@@ -178,10 +217,10 @@ export function createApp(options: AppOptions): express.Express {
     store.remember(stored.analysis.id, async (run, parallel, simClient) => runTankSims(stored, simClient(), run, iterations, log, parallel), bytes);
 
   const app = express();
-  // Behind a host's proxy, the visitor's address is in X-Forwarded-For.
-  app.set('trust proxy', 1);
+  // Behind a host's proxies, the visitor's address is in X-Forwarded-For.
+  app.set('trust proxy', TRUSTED_PROXIES);
   app.disable('x-powered-by');
-  if (options.localOnly) app.use(localHostsOnly());
+  if (options.localOnly) app.use(localHostsOnly(options.publicHosts));
   app.use(securityHeaders());
   // The tank upload is parsed first, with its own limit; the general parser then leaves it alone. Not compressed: its
   // Content-Length is what counts against maxUploadBytes.
@@ -195,14 +234,14 @@ export function createApp(options: AppOptions): express.Express {
 
   app.get(
     '/api/quota',
-    route('Quota', (req) => ({ own: !!req.get('x-wcl-key'), ...clientFor(req).quota() })),
+    route('Quota', (req) => ({ own: !!visitorKey(req), ...clientFor(req).quota() })),
   );
 
   // Rankings, raid rankings and character parses from the v2 API, on the server's v2 credentials,
   // for the browser's Warcraft Logs reader (web/src/wclBrowser.ts): v1 keys can't read v2, and
   // WoW Forever's rankings are only there. No visitor key is needed or read here.
-  function wclLookup(req: express.Request, weight = 1) {
-    if (!rankingLookups.spend(visitor(req), weight)) throw new BadRequest('Too many rankings lookups this hour. Wait a bit.');
+  function wclLookup(req: express.Request) {
+    if (!rankingLookups.spend(visitor(req))) throw new TooManyLookups('Too many rankings lookups this hour. Wait a bit.');
   }
 
   app.get(
@@ -250,7 +289,7 @@ export function createApp(options: AppOptions): express.Express {
     '/api/characters',
     route('Characters', (req) => {
       const guild = req.query.guild === undefined ? GUILD_ID : intParam(req.query.guild, 'a guild id', 2_147_483_647);
-      wclLookup(req, 2);
+      wclLookup(req);
       return v2().guildCharacters(guild);
     }),
   );
@@ -275,7 +314,7 @@ export function createApp(options: AppOptions): express.Express {
     '/api/character/:id/raids',
     route('Character raids', (req) => {
       const id = intParam(req.params.id, 'a character id', 2_147_483_647);
-      wclLookup(req, CHARACTER_WEIGHT);
+      wclLookup(req);
       return characterRaids(v2(), id, GUILD_ID);
     }),
   );
@@ -303,7 +342,7 @@ export function createApp(options: AppOptions): express.Express {
       const [code, source] = [reportCode(req.params.code), intParam(req.params.source, 'a player id')];
       limitVisitor(req);
       // ?roles=browser: the visitor's browser makes the healer and tank rows on their own key.
-      const roles = !rolesAllowed(req) ? 'locked' : req.query.roles === 'browser' && req.get('x-wcl-key') ? 'browser' : 'server';
+      const roles = !rolesAllowed(req) ? 'locked' : req.query.roles === 'browser' && visitorKey(req) ? 'browser' : 'server';
       return raidSummary(clientFor(req), code, source, roles);
     }),
   );
@@ -443,7 +482,8 @@ export function createApp(options: AppOptions): express.Express {
       // Browsers list gzip first ("gzip, deflate, br, zstd"), so ask about brotli on its own.
       const br = brotli && req.acceptsEncodings('br') === 'br';
       res.set({ 'Content-Type': 'application/wasm', 'Content-Encoding': br ? 'br' : 'gzip', 'Cache-Control': 'public, max-age=86400', Vary: 'Accept-Encoding' });
-      res.sendFile(path.join(dist, 'sim', br ? 'wowsim.wasm.br' : 'wowsim.wasm.gz'));
+      // With `root`: a whole path is refused when any folder in it starts with a dot, the install folder's included.
+      res.sendFile(br ? 'wowsim.wasm.br' : 'wowsim.wasm.gz', { root: path.join(dist, 'sim') });
     });
     // Built files have their content's hash in the name, so browsers keep them for good. One from an older build is a
     // 404, not the page: the open tab then knows to reload (web/src/main.tsx).
@@ -451,7 +491,7 @@ export function createApp(options: AppOptions): express.Express {
       res.status(404).type('text').send('Not found.');
     });
     app.use(express.static(dist));
-    app.get(/^(?!\/api).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+    app.get(/^(?!\/api).*/, (_req, res) => res.sendFile('index.html', { root: dist }));
   }
 
   // A body too large or not JSON: say so as JSON, like every other API answer.

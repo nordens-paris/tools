@@ -2,6 +2,7 @@ import type { AnalysisResult, SimResult } from '../../../shared/types.ts';
 import type { AnyFinding } from '../findingGroups.ts';
 import { fixes, type FixItem } from '../fixFirst.ts';
 import { fmt, fmtSigned } from '../format.ts';
+import { Tip } from './Hint.tsx';
 import { useGroup } from '../group.ts';
 import { Findings } from './Findings.tsx';
 import { usePlayByAbility } from './PlayByAbility.tsx';
@@ -58,11 +59,11 @@ export function FixFirst({ items, next, sim, onTab }: { items: FixItem[]; next: 
         <p className="small fix-next">
           <b>After those:</b>{' '}
           {next.map((item, i) => (
-            <span key={item.title} title={item.text}>
+            <Tip key={item.title} text={item.text}>
               {i > 0 && ' · '}
               {item.title}
               {item.dps !== undefined && <span className="muted"> ({item.from === 'sim' ? fmtSigned(item.dps) : `${fmt(item.dps)} behind`})</span>}
-            </span>
+            </Tip>
           ))}
         </p>
       )}

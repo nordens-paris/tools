@@ -49,6 +49,7 @@ const app = createApp({
   log,
   dist: path.resolve('dist'),
   localOnly: HOST === '127.0.0.1' || HOST === 'localhost',
+  publicHosts: process.env.PUBLIC_HOST?.split(',').filter((h) => h.trim()),
 });
 
 // The disk caches grow with every log looked at: trimmed at startup and every hour.

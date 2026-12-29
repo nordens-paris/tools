@@ -10,6 +10,7 @@ import { computeLuck } from '../server/sim/luck.ts';
 import type { SimPlayerMetrics } from '../server/sim/runner.ts';
 import { BrowserSims } from '../server/sim/browser.ts';
 import { buildEnvironment, withConsumablesFrom } from '../server/sim/environment.ts';
+import { WclOutage } from '../server/wcl/fetchCore.ts';
 import { unlessOutage } from '../server/wcl/reader.ts';
 import { parseLogUrl } from '../web/src/api.ts';
 import { parseRoute, routeUrl } from '../web/src/route.ts';
@@ -18,24 +19,23 @@ const CODE = 'abcdABCD12345678';
 
 test('unlessOutage falls back on one bad report, not on an outage', async () => {
   assert.equal(await Promise.reject(new Error('Warcraft Logs parses/character failed (400)')).catch(unlessOutage('skip')), 'skip');
-  for (const message of ['Warcraft Logs is rate limiting parses/character requests', 'failed (429)', "Couldn't reach Warcraft Logs."]) {
-    await assert.rejects(Promise.reject(new Error(message)).catch(unlessOutage('skip')));
-  }
+  await assert.rejects(Promise.reject(new WclOutage('Warcraft Logs is blocking your IP address')).catch(unlessOutage('skip')), /blocking/);
 });
 
-test('only a hunter dying at full HP counts as Feign Death', () => {
+test('a Feign Death is what the log marks as one, not any death of a hunter at full health', () => {
   const player = (id: number, icon: string) => ({ id, name: `P${id}`, icon, type: icon.split('-')[0], fights: [{ id: 1 }] });
   const data = {
     report: CODE,
     fight: { id: 1, name: 'Boss', start_time: 0, end_time: 60_000, boss: 1 },
-    players: [player(1, 'Hunter-Survival'), player(2, 'Priest-Holy')],
+    players: [player(1, 'Hunter-Survival'), player(2, 'Priest-Holy'), player(3, 'Hunter-Marksmanship')],
     healing: [],
     damage: [],
     casts: [],
     buffs: [],
     deaths: [
-      { timestamp: 10_000, type: 'death', targetID: 1 },
+      { timestamp: 10_000, type: 'death', targetID: 1, feign: true },
       { timestamp: 20_000, type: 'death', targetID: 2 },
+      { timestamp: 30_000, type: 'death', targetID: 3 },
     ],
     resources: [],
     combatants: [],
@@ -43,7 +43,7 @@ test('only a hunter dying at full HP counts as Feign Death', () => {
     meleeTaken: [],
   } as unknown as HealerFightData;
   const model = new FightModel(data);
-  assert.deepEqual(model.deaths(), [{ id: 2, t: 20_000 }]);
+  assert.deepEqual(model.deaths(), [{ id: 2, t: 20_000 }, { id: 3, t: 30_000 }]);
   assert.equal(model.alive(1, 30_000), true);
   assert.equal(model.alive(2, 30_000), false);
 });

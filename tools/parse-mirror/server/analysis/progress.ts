@@ -16,8 +16,10 @@ export async function progressSummary(client: WclClient, report: string, source:
   // Healers rank on healing: whichever the character has more kills of.
   const heals = mayHeal(actor.icon) ? await parsesFor(client, actor.name, actor.server, reportZones(fights), 'hps', report) : undefined;
   const healKills = heals?.parses.filter((p) => HEALER_PARSE_SPECS.includes(p.spec)) ?? [];
-  const healer = healKills.length > dps.parses.filter((p) => !HEALER_PARSE_SPECS.includes(p.spec)).length;
-  const parses = healer ? healKills : dps.parses;
+  const dpsKills = dps.parses.filter((p) => !HEALER_PARSE_SPECS.includes(p.spec));
+  const healer = healKills.length > dpsKills.length;
+  // Warcraft Logs' DPS parses can include kills someone healed: their damage there says nothing about their DPS.
+  const parses = healer ? healKills : dpsKills;
   const region = healer ? heals?.region : dps.region;
 
   const byBoss = new Map<number, ProgressSummary['bosses'][number]>();
@@ -42,7 +44,9 @@ export async function progressSummary(client: WclClient, report: string, source:
   }
   // Kills still waiting for a percentile, one per pull (two reports of the same kill are pulled moments apart).
   const pending = parses.filter(isPending).sort((a, b) => a.startTime - b.startTime);
-  const pendingKills = pending.filter((p, i) => !pending.slice(0, i).some((q) => q.encounterID === p.encounterID && p.startTime - q.startTime < 120_000)).length;
+  // One that has its percentile from the other report isn't waiting.
+  const ranked = (p: (typeof pending)[number]) => byBoss.get(p.encounterID)?.kills.some((k) => Math.abs(k.startTime - p.startTime) < 120_000);
+  const pendingKills = pending.filter((p, i) => !ranked(p) && !pending.slice(0, i).some((q) => q.encounterID === p.encounterID && p.startTime - q.startTime < 120_000)).length;
   return {
     report,
     metric: healer ? 'hps' : 'dps',

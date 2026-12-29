@@ -8,23 +8,36 @@ Object.defineProperty(globalThis, 'navigator', { value: { hardwareConcurrency: 2
 g.sessionStorage = { getItem: () => null };
 g.localStorage = { getItem: () => null };
 
-/** What the next sim does: answer, crash the worker, or never answer (a stuck sim). */
-let next: 'answer' | 'crash' | 'hang' = 'answer';
+/**
+ * What the next sim does: answer, crash the worker, never answer (a stuck sim), or end the Go program in it: once
+ * ('exit'), after which that worker fails every job at once.
+ */
+let next: 'answer' | 'crash' | 'hang' | 'exit' = 'answer';
 let workersMade = 0;
+/** How many of the next workers fail to start. */
+let failStarts = 0;
 /** Sims handed to a worker. */
 let sims = 0;
 class FakeWorker {
   onmessage?: (e: { data: unknown }) => void;
   onerror?: (e: { message: string }) => void;
   terminated = false;
+  exited = false;
   constructor() {
     workersMade++;
   }
   postMessage(msg: { type: string; id?: string }) {
     if (this.terminated) return;
     if (msg.type === 'sim') sims++;
-    if (msg.type === 'init') queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } }));
-    else if (next === 'crash') queueMicrotask(() => this.onerror?.({ message: 'out of memory' }));
+    if (msg.type === 'init' && failStarts > 0) {
+      failStarts--;
+      queueMicrotask(() => this.onmessage?.({ data: { type: 'failed', error: 'out of memory' } }));
+    } else if (msg.type === 'init') queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } }));
+    else if (next === 'exit' || this.exited) {
+      next = 'answer';
+      this.exited = true;
+      queueMicrotask(() => this.onmessage?.({ data: { type: 'result', id: msg.id, error: 'The sim crashed', crashed: true } }));
+    } else if (next === 'crash') queueMicrotask(() => this.onerror?.({ message: 'out of memory' }));
     else if (next === 'hang') next = 'answer';
     else queueMicrotask(() => !this.terminated && this.onmessage?.({ data: { type: 'result', id: msg.id, player: { dps: { avg: 1, stdev: 0 } } } }));
   }
@@ -118,6 +131,17 @@ test('a worker that crashes fails its job, and the next run still has workers', 
   assert.deepEqual(await runBrowserSims('c', () => {}), { ok: true });
 });
 
+test('a worker whose sim program ended is replaced, and the job it failed runs on another', async () => {
+  const { runBrowserSims } = await import('../web/src/browserSims.ts');
+  const { posted } = server(6);
+  const before = workersMade;
+  next = 'exit';
+  assert.deepEqual(await runBrowserSims('exit', () => {}), { ok: true });
+  assert.equal(workersMade, before + 1);
+  assert.deepEqual(posted.flatMap((p) => p.results).filter((r) => r.error), []);
+  assert.equal(posted.length, 6);
+});
+
 test('a stuck sim times out, and its worker is replaced instead of taking the next job', async () => {
   const { runBrowserSims, simLimits } = await import('../web/src/browserSims.ts');
   simLimits.jobTimeoutMs = 30;
@@ -172,6 +196,38 @@ test('a sim this browser has run before comes from its cache', async () => {
   }
 });
 
+test('an analysis given up while the simulator loads and opened again gets a run of its own', async () => {
+  const { runBrowserSims } = await import('../web/src/browserSims.ts');
+  server(1);
+  const controller = new AbortController();
+  const first = runBrowserSims('again', () => {}, controller.signal);
+  // Given up before the first request: the pool is still being waited for.
+  controller.abort();
+  const second = runBrowserSims('again', () => {});
+  await assert.rejects(first, { name: 'AbortError' });
+  assert.deepEqual(await second, { ok: true });
+});
+
+test('a sim worker that cannot start leaves the sims to the others; with none left the run fails, and the next one tries again', async () => {
+  const { runBrowserSims, simLimits } = await import('../web/src/browserSims.ts');
+  // Close the pool from the tests above.
+  simLimits.idleCloseMs = 1;
+  server(1);
+  await runBrowserSims('close', () => {});
+  await new Promise((r) => setTimeout(r, 30));
+  simLimits.idleCloseMs = 60_000;
+  Object.defineProperty(globalThis, 'navigator', { value: { hardwareConcurrency: 4 }, configurable: true });
+  failStarts = 3;
+  server(1);
+  await assert.rejects(runBrowserSims('none', () => {}), /out of memory/);
+  failStarts = 2;
+  server(4);
+  const before = workersMade;
+  assert.deepEqual(await runBrowserSims('some', () => {}), { ok: true });
+  assert.equal(workersMade, before + 3);
+});
+
+// Last in the file: it leaves a worker with a sim that never answers.
 test('giving up a run stops it and tells the server', async () => {
   const { runBrowserSims } = await import('../web/src/browserSims.ts');
   const { calls } = server(1);

@@ -14,7 +14,10 @@ import express from 'express';
 import { type AppOptions, createApp } from '../server/app.ts';
 import { HourlyLimit } from '../server/http/limits.ts';
 import { AnalysisStore, simRoutes } from '../server/http/sims.ts';
+import { BrowserSims } from '../server/sim/browser.ts';
 import type { WclClient } from '../server/wcl/client.ts';
+import { WclOutage } from '../server/wcl/fetchCore.ts';
+import { countCall, countPoints } from '../server/wcl/meter.ts';
 
 const REPORT = 'AbCdEfGh12345678';
 const KEY = 'k'.repeat(32);
@@ -121,6 +124,31 @@ test('visitors on the serverâ€™s key are limited, with their own key they arenâ€
   assert.equal((await get(`/api/report/${REPORT}`, { headers: { 'X-WCL-Key': KEY } })).status, 200);
 });
 
+test('behind proxies each visitor has a limit of their own, whatever they write in the header', async () => {
+  const get = await start({ visitorLookupsPerHour: 1 });
+  const from = async (forwarded: string) => (await get(`/api/report/${REPORT}`, { headers: { 'X-Forwarded-For': forwarded } })).status;
+  const CLOUDFLARE = '104.22.17.40';
+  // Render: Cloudflare adds the visitor, Render adds Cloudflare. Two visitors through the same Cloudflare server.
+  assert.deepEqual([await from(`203.0.113.1, ${CLOUDFLARE}`), await from(`203.0.113.2, ${CLOUDFLARE}`), await from(`203.0.113.1, ${CLOUDFLARE}`)], [200, 200, 400]);
+  // With one more proxy inside the host, and with an address the visitor made up.
+  assert.equal(await from(`203.0.113.2, ${CLOUDFLARE}, 10.21.157.68`), 400);
+  assert.equal(await from(`198.51.100.9, 203.0.113.2, ${CLOUDFLARE}`), 400);
+  assert.deepEqual([await from('2001:db8::1, 2606:4700::6810:1628'), await from('2001:db8::1, 2606:4700::6810:1628')], [200, 400]);
+  // Caddy on the same machine: only the visitor.
+  assert.deepEqual([await from('203.0.113.7'), await from('203.0.113.7'), await from('203.0.113.8')], [200, 400, 200]);
+});
+
+test('a blank key is no key: it lifts no limits and opens no healer pages', async () => {
+  // Sent as it is: fetch and Node trim ordinary blanks themselves, but not a non-breaking space.
+  const headers = { 'X-WCL-Key': '\u00a0' };
+  const get = await start({ visitorLookupsPerHour: 2 });
+  assert.equal((await get(`/api/guild/${REPORT}/healers`, { headers })).status, 403);
+  const answers = [];
+  for (let i = 0; i < 4; i++) answers.push((await get(`/api/report/${REPORT}`, { headers })).status);
+  assert.deepEqual(answers, [200, 200, 400, 400]);
+  assert.equal((await get('/api/quota', { headers })).body.own, false);
+});
+
 test('a request that weighs more than what is left of the hour is refused whole', () => {
   const limit = new HourlyLimit(5);
   assert.equal(limit.spend('a', 4), true);
@@ -161,6 +189,44 @@ test('the analysis store drops the oldest idle analyses first, never one whose s
   store.get('c')!.running = true;
   assert.equal(store.remember('d', simulate, 2000), false);
   assert.equal(store.has('d'), false);
+});
+
+test('sims whose browser left make room for a new analysis, and are ended', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const store = new AnalysisStore(2, 1000);
+  const simulate = async () => ({}) as never;
+  const runs = ['a', 'b'].map((id) => {
+    store.remember(id, simulate);
+    const browser = new BrowserSims();
+    Object.assign(store.get(id)!, { running: true, browser });
+    return { browser, job: browser.run({}).then(() => 'done', (err: Error) => err.message) };
+  });
+  // Both browsers still ask for jobs: no room.
+  assert.equal(store.remember('c', simulate), false);
+  assert.equal(store.wasRefused('c'), true);
+  t.mock.timers.tick(100_000);
+  await runs[1].browser.take(0, () => false, 'here');
+  t.mock.timers.tick(50_000);
+  // Nobody has asked for a's jobs for two and a half minutes.
+  assert.equal(store.remember('c', simulate), true);
+  assert.equal(store.wasRefused('c'), false);
+  assert.deepEqual(['a', 'b', 'c'].map((id) => store.has(id)), [false, true, true]);
+  assert.match(await runs[0].job, /Nobody was running/);
+  await assert.rejects(runs[0].browser.run({}), /Nobody was running/);
+});
+
+test('an analysis there was no room for says so, instead of asking for a new one', async () => {
+  const store = new AnalysisStore(1, 1000);
+  store.remember('a', async () => ({}) as never);
+  store.get('a')!.running = true;
+  store.remember('b', async () => ({}) as never);
+  const app = express();
+  app.use(express.json());
+  simRoutes(app, { store, simMode: 'browser', clientFor: () => fakeClient(), log: () => {} });
+  const call = await listen(app);
+  const answer = await call('/api/sim', { json: { analysisId: 'b' } });
+  assert.equal(answer.status, 503);
+  assert.match(String(answer.body.error), /busy/);
 });
 
 test('a browser sim run: jobs out, results in, the result back', async () => {
@@ -266,4 +332,46 @@ test('a local install only answers requests addressed to localhost', async () =>
   assert.equal(await status(`evil.example:${port}`), 403);
   assert.equal(await status(`localhost:${port}`), 200);
   assert.equal(await status(`127.0.0.1:${port}`), 200);
+  // Behind a proxy on this machine, the name visitors use (PUBLIC_HOST) gets through too.
+  const { localHostsOnly } = await import('../server/http/security.ts');
+  const passes = (host: string) => {
+    let passed = false;
+    localHostsOnly(['Parses.example.com'])({ get: () => host } as never, { status: () => ({ json: () => {} }) } as never, () => void (passed = true));
+    return passed;
+  };
+  assert.deepEqual([passes('parses.example.com'), passes('localhost:5174'), passes('evil.example')], [true, true, false]);
+});
+
+test("a visitor is charged for what a request really fetches, and an answer from the cache costs one lookup", async () => {
+  let calls = 0;
+  const client = { ...fakeClient(), fights: async (c: string) => {
+    for (let i = 0; i < calls; i++) countCall();
+    return fakeClient().fights(c);
+  } } as unknown as WclClient;
+  const get = await start({ serverClient: client, visitorLookupsPerHour: 6 });
+  const ask = async (headers = {}) => (await get(`/api/report/${REPORT}`, { headers })).status;
+  assert.equal(await ask(), 200);
+  // 60 requests: four lookups of 15, one of them paid from the start.
+  calls = 60;
+  assert.equal(await ask(), 200);
+  calls = 0;
+  assert.equal(await ask(), 200);
+  const refused = await get(`/api/report/${REPORT}`);
+  assert.deepEqual([refused.status, refused.body.outage], [400, true]);
+});
+
+test('rankings lookups are charged by their points, whatever key the visitor has', async () => {
+  const v2 = { rankings: async () => {
+    countPoints(700);
+    return { rankings: [] };
+  } };
+  const get = await start({ v2: () => v2 as never });
+  const ask = async () => (await get('/api/wcl/rankings/1/1/1', { headers: { 'X-WCL-Key': KEY } })).status;
+  assert.deepEqual([await ask(), await ask(), await ask()], [200, 200, 400]);
+});
+
+test("an outage is marked in the answer, so the browser's search stops", async () => {
+  const get = await start({ v2: () => ({ rankings: async () => Promise.reject(new WclOutage('rate limiting')) }) as never });
+  const r = await get('/api/wcl/rankings/1/1/1');
+  assert.deepEqual([r.status, r.body.outage], [502, true]);
 });

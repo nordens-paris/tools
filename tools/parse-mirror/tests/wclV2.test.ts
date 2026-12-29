@@ -429,3 +429,45 @@ test('too many logins is said as that, and a short wait is waited out', async ()
   logins([json(503, {})]);
   await assert.rejects(token(make()), /v2 login failed \(503\)/);
 });
+
+test('parses: not found through one log says nothing about another, and a log read mid-raid is read again', async () => {
+  const start = Date.now();
+  const kill = { rankPercent: 80, rankTotalParses: 50, report: { code: 'x', fightID: 1, startTime: 0 }, duration: 1, startTime: 1, amount: 1, spec: 'Fury' };
+  let lateIsRanked = false;
+  const fake = fakeWcl((query, variables) => {
+    if (query.includes('regions {')) return json(200, { data: { worldData: { regions: [{ id: 6, slug: 'EU' }] } } });
+    if (query.includes('servers(')) return json(200, { data: { worldData: { region: { servers: { has_more_pages: false, data: [] } } } } });
+    if (query.includes('rankedCharacters')) {
+      const char = (id: number, name: string) => ({ id, name, server: { slug: 'pvp', region: { slug: 'EU' } } });
+      const has = variables.code === 'GoodGoodGoodGood' || lateIsRanked;
+      return json(200, { data: { reportData: { report: { rankedCharacters: [char(1, 'Early Bird'), ...(has ? [char(2, 'Late Comer')] : [])] } } } });
+    }
+    if (query.includes('character(name:')) return json(200, { data: { characterData: { character: null } } });
+    if (query.includes('zoneRankings')) return json(200, { data: { characterData: { character: { zoneRankings: { rankings: [{ encounter: { id: 5, name: 'Boss' }, totalKills: 1 }] } } } } });
+    return json(200, { data: { characterData: { character: { e0: { ranks: [kill] } } } } });
+  });
+  const lists = () => fake.calls.filter((c) => c.query?.includes('rankedCharacters')).length;
+  const h = host();
+  const parses = (report: string) => client(h).parses('Late Comer', 'PvP', 'EU', 1, 'dps', report);
+  assert.equal((await parses('LiveLiveLiveLive')).length, 0);
+  assert.equal((await parses('LiveLiveLiveLive')).length, 0);
+  assert.equal(lists(), 1, 'not found is remembered for the log');
+  assert.equal((await parses('GoodGoodGoodGood')).length, 1);
+  // Another zone, so not from the answer above: the live log's list is read again once it is 15 minutes old.
+  lateIsRanked = true;
+  mock.timers.enable({ apis: ['Date'], now: start + EMPTY_TTL_MS + 60_000 });
+  assert.equal((await client(h).parses('Late Comer', 'PvP', 'EU', 2, 'dps', 'LiveLiveLiveLive')).length, 1);
+});
+
+test('a login that fails on the network is tried again', async () => {
+  let logins = 0;
+  const answer = fakeWcl(() => json(200, { data: { ok: 1 } }));
+  const fake = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/oauth/token') && ++logins < 3) throw new TypeError('fetch failed');
+    return fake(url, init);
+  }) as typeof fetch;
+  const v2 = new WclV2({ host: host(), clientId: 'id', clientSecret: 'secret', loginRetryMs: 1 });
+  assert.deepEqual(await v2.query('{ ok }'), { ok: 1 });
+  assert.deepEqual([logins, answer.tokenCalls()], [3, 1]);
+});

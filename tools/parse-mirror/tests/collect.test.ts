@@ -45,6 +45,13 @@ test('casts are counted by name; abilities missing from the casts come from the 
   assert.equal(castsByName.get('Whirlwind')!.casts, 1, 'cast events win over the damage table');
 });
 
+test('a spell cast at several ranks keeps the one cast most', () => {
+  const events = [cast(0, 'Fireball', 10151), cast(3_000, 'Fireball', 133), cast(5_000, 'Fireball', 133), cast(6_000, 'Fire Blast', 10199), cast(7_000, 'Fireball', 133, 'cast', 2)];
+  const { castsByName } = castCounts(events, [], spec, 1, 1);
+  assert.deepEqual([castsByName.get('Fireball')!.id, castsByName.get('Fireball')!.mainRank, castsByName.get('Fireball')!.casts], [10151, 133, 3]);
+  assert.equal(castsByName.get('Fire Blast')!.mainRank, undefined);
+});
+
 test('active time: GCDs, cast times and channels merge; long stretches without one are gaps', () => {
   const events = [
     cast(1_000, 'Bloodthirst', 23894),
@@ -65,6 +72,26 @@ test('active time: GCDs, cast times and channels merge; long stretches without o
   ]);
 });
 
+test('active time: an auto attack that logs a cast time is no action', () => {
+  const events = [
+    cast(1_000, 'Arcane Shot', 14287),
+    // Two Auto Shots' wind-ups, one of them inside a channel: neither is time spent acting, nor ends the channel.
+    cast(5_000, 'Auto Shot', 75, 'begincast'),
+    cast(5_500, 'Auto Shot', 75),
+    cast(8_000, 'Volley', 14295),
+    cast(9_000, 'Auto Shot', 75, 'begincast'),
+    cast(9_500, 'Auto Shot', 75),
+  ];
+  const hunter = { gcdAbilities: ['Arcane Shot'], gcdSec: 1.5, gapThresholdSec: 3, channels: { Volley: 6 }, autoAttacks: ['Auto Shot'] };
+  const { activePct, gaps } = activeTime(events, [], hunter, 1, 0, 20);
+  // Busy 1–2.5 (GCD) and 8–14 (the channel): 7.5 s of 20.
+  assert.equal(Math.round(activePct * 10) / 10, 37.5);
+  assert.deepEqual(gaps, [
+    { start: 14, duration: 6 },
+    { start: 2.5, duration: 5.5 },
+  ]);
+});
+
 test('active time: time dead is neither busy nor idle', () => {
   const hit = (t: number) => cast(t, 'Bloodthirst', 23894);
   // Dead from 5 s to the end of 20: 3 s of GCDs in 5 s alive.
@@ -76,6 +103,10 @@ test('active time: time dead is neither busy nor idle', () => {
   const back = activeTime([hit(0), hit(4_000), hit(10_000)], [], spec, 1, 0, 20, { atSec: 5, backAtSec: 10 });
   assert.equal(back.idleSec, 15 - 1.5 - 1 - 1.5);
   assert.deepEqual(back.gaps, [{ start: 11.5, duration: 8.5 }]);
+  // Dead again at 13: the rest isn't idle time either.
+  const again = activeTime([hit(0), hit(4_000), hit(10_000)], [], spec, 1, 0, 20, { atSec: 5, backAtSec: 10, again: [{ atSec: 13 }] });
+  assert.equal(again.idleSec, 8 - 1.5 - 1 - 1.5);
+  assert.deepEqual(again.gaps, []);
 });
 
 test('active time: Execute missing from the casts counts by its hits', () => {

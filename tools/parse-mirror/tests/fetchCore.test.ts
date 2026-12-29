@@ -7,6 +7,7 @@ import { Limiter, MAX_EVENT_PAGES, allPages, fetchJson, reportOfEndpoint, slimEv
 
 const hooks: FetchHooks = {
   tooLong: (ms) => new Error(`too long ${ms}`),
+  ipBlocked: (ms) => new Error(`blocked ${ms}`),
   refused: (said) => new Error(`refused ${said ?? ''}`),
   failed: (status, body) => new Error(`failed ${status} ${body}`),
 };
@@ -49,8 +50,10 @@ test('answers: JSON back, refusals and failures through the hooks', async () => 
 
 test('a blocked IP address fails at once, also where the browser hides the Retry-After', async () => {
   const calls = answering(() => Response.json({ status: 429, error: 'Too many requests from this IP address.' }, { status: 429 }));
-  await assert.rejects(fetchJson('https://x', new Limiter(1), hooks), /failed 429 .*this IP address/);
+  await assert.rejects(fetchJson('https://x', new Limiter(1), hooks), /blocked undefined/);
   assert.equal(calls(), 1);
+  answering(() => Response.json({ status: 429, error: 'Too many requests from this IP address.' }, { status: 429, headers: { 'Retry-After': '1800' } }));
+  await assert.rejects(fetchJson('https://x', new Limiter(1), hooks), /blocked 1800000/);
 });
 
 test('a short Retry-After is waited out, then the request is sent again', async () => {

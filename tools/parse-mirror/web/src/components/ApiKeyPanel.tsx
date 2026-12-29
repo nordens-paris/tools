@@ -126,7 +126,7 @@ export function ApiKeyPanel() {
               Forget my key and use the shared one
             </button>
           )}
-          {error && <div className="banner error">{error}</div>}
+          {error && <div className="banner error" role="alert">{error}</div>}
           <p className="muted small">
             The key stays in your browser{remember ? '' : ' (this tab only)'}. It’s sent with each request and the server uses it for that request only; it isn’t stored or logged.
           </p>

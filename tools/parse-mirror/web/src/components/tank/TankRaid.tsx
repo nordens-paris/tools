@@ -180,7 +180,7 @@ export function TankRaidPanel({ report, onFight }: { report: string; onFight: (f
           <span className="muted small"> Fetches each boss's tanking from Warcraft Logs, so it takes a little while the first time.</span>
         </div>
       )}
-      {error && <div className="banner error">{error}</div>}
+      {error && <div className="banner error" role="alert">{error}</div>}
       {data && (
         <div className="table-scroll">
           <table className="t guild compact">

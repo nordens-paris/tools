@@ -157,6 +157,7 @@ export function setupFromRaw(raw: PlayerFightRaw, spec: SpecConfig): SimPlayerSe
     used: {
       used: [...raw.fight.casts.map((c) => c.name), ...(raw.fight.pets ?? []).map((p) => p.summon ?? p.name)],
       perMinute: Object.fromEntries(raw.fight.casts.map((c) => [c.name, c.perMinute])),
+      ranks: Object.fromEntries(raw.fight.casts.map((c) => [c.name, c.mainRank ?? c.id])),
       ownAuras: raw.ownAuras,
       buffs: raw.fight.buffs.filter((b) => b.uptimePct > 0).map((b) => b.name),
       ...(raw.adds?.length ? { addTicks: addTicks(raw) } : {}),
@@ -297,7 +298,7 @@ interface AplPrepull {
 
 interface AplItem {
   hide?: boolean;
-  action: { condition?: unknown; groupReference?: { groupName: string }; castSpell?: { spellId: { spellId?: number; tag?: number } }; sequence?: unknown };
+  action: { condition?: unknown; groupReference?: { groupName: string }; castSpell?: { spellId: { spellId?: number; tag?: number } }; sequence?: unknown; strictSequence?: { actions: unknown[] } };
 }
 
 /**
@@ -329,6 +330,30 @@ function castsSpell(node: unknown, spellId: number): boolean {
   if (cast?.spellId?.spellId === spellId) return true;
   // Conditions only test the spell (spellIsReady...); they don't cast it.
   return Object.entries(node).some(([k, v]) => k !== 'condition' && castsSpell(v, spellId));
+}
+/** An APL condition without the part that spreads this cooldown's uses over the kill; undefined when nothing else is left. */
+function withoutOwnTiming(condition: unknown, spellId: number): unknown {
+  const c = condition as { multipleCdUsages?: { targetSpellId?: { spellId?: number } }; and?: { vals: unknown[] } } | undefined;
+  if (c?.multipleCdUsages?.targetSpellId?.spellId === spellId) return undefined;
+  if (!c?.and) return condition;
+  const vals = c.and.vals.map((v) => withoutOwnTiming(v, spellId)).filter((v) => v !== undefined);
+  return vals.length ? { and: { vals } } : undefined;
+}
+
+/**
+ * A sequence with a timed cooldown in it (a rogue's Blood Fury with Blade Flurry, Arms' stance swap for Recklessness)
+ * goes at the player's time as well. Never used: the rest of the sequence goes without it, unless that's only a stance.
+ */
+function timeSequence(item: AplItem, spellId: number, atSec: number | undefined) {
+  if (atSec !== undefined) {
+    const own = withoutOwnTiming(item.action.condition, spellId);
+    item.action.condition = own ? { and: { vals: [atOrAfter(atSec), own] } } : atOrAfter(atSec);
+    return;
+  }
+  const rest = item.action.strictSequence!.actions.filter((a) => !castsSpell(a, spellId));
+  const stances = Object.values(STANCE_SPELL);
+  if (rest.every((a) => stances.some((s) => castsSpell(a, s)))) item.hide = true;
+  else item.action.strictSequence!.actions = rest;
 }
 const atOrAfter = (sec: number) => ({ cmp: { op: 'OpGe', lhs: { currentTime: {} }, rhs: { const: { val: `${sec.toFixed(1)}s` } } } });
 
@@ -412,6 +437,9 @@ export function loadRotation(spec: SpecConfig, player: SimPlayerSetup, fight: Ap
       item.action.condition = t.keepCondition && own && t.atSec !== undefined ? { and: { vals: [condition, own] } } : condition;
       if (t.atSec !== undefined && t.stanceSwap) inStance(item, t.spellId.spellId, home);
     }
+    if (t.spellId.tag === undefined)
+      for (const item of apl.priorityList)
+        if (!item.hide && item.action.strictSequence && castsSpell(item.action, t.spellId.spellId)) timeSequence(item, t.spellId.spellId, t.atSec);
     // Some APLs cast it only from a group (Enhancement's Fire Elemental, inside a totem-twist sequence):
     // the group's reference gets the timing on top of its own condition. Not when the APL also casts it
     // directly, as a group with other spells too (Protection's Execute group with Recklessness) would wait on it.

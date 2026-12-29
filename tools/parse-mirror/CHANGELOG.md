@@ -9,6 +9,31 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.34 (29 December 2026) · Windows package
+
+From a review of all the code: everything it found is fixed, most of it with a test.
+
+- **WoWSims Forever 1.0.164** (it was 1.0.156). Of 60 kills simmed with both versions, 56 gave the same DPS to one decimal. Amplify Curse's cooldown now starts when the
+  curse is used up, which cost one Affliction kill 0.75%.
+- **Sims don't get stuck.** A simulator that crashes or can't start is replaced and its work done again. Leaving a page stops its sims, and coming back while the
+  simulator downloads starts them again. Analyses somebody left no longer pile up on the server until it refuses new ones.
+- **Cooldowns are simmed when you used them** in two places they weren't: Blade Flurry and Adrenaline Rush pressed together with a racial, and Arms' Recklessness.
+- **Arcane Mages who cast rank 1 Fireball are simmed with rank 1.** It's cheap and gives Missile Barrage and Heating Up as often as the top rank: 2 to 5% more
+  DPS in the sim than waiting for mana.
+- **GCD usage counts the right things.** Hunters' Auto Shot is left out, as it takes no global cooldown, so their number is lower than before. Death Wish, Berserker
+  Rage, Recklessness, Retaliation and Pummel count, and Sweeping Strikes doesn't. A few abilities of other specs were missing too.
+- **No advice to use a trinket you don't wear,** or another race's racial, also in "Save it for double damage". Analyzing Weaknesses counts for every caster.
+- **Dying twice in a kill** counts both times, instead of the second one looking like idle time.
+- **The raid page:** healers without damage no longer count as DPS in "Place in the raid". Someone who ends the evening in another role keeps their DPS row, and with one paladin
+  only the blessing they could give is asked for. It also loads faster.
+- **Healers and tanks aren't compared with themselves** from another log, and a druid's rage in bear form isn't read as mana. When Warcraft Logs is down or
+  limits requests, the page says so instead of finding nobody to compare with.
+- **New kills show up** on healer and tank pages while the tab is open, and parses missing during a raid are looked up again after 15 minutes instead of 6 hours.
+- **Explanations open by keyboard and with a tap,** on pills, table cells and chart bars. Each table is one Tab stop, and the arrow keys go from cell to cell.
+- **The website's hourly limit is your own.** Visitors could share one with others behind the same Cloudflare server. It now goes by what a request really fetches from
+  Warcraft Logs, so what's already saved costs little.
+- **Windows:** an update always installs the packages it needs and builds its page again.
+
 ## v0.9.33 (29 December 2026) · Windows package
 
 From a review of the healer pages: 43 kills, compared with healers from other raids, on 22 of the 23 raid bosses.

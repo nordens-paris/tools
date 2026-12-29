@@ -1,52 +1,29 @@
 import { useEffect, useState } from 'react';
 
 import type { TankAnalysis, TankSimResult } from '../../../../shared/types.ts';
-import { resendTankSims, runSim } from '../../api.ts';
-import { runBrowserSims } from '../../browserSims.ts';
+import { resendTankSims } from '../../api.ts';
 import { fmt, fmtSigned } from '../../format.ts';
-import { game } from '../../game.ts';
+import { simulateTank, tankSimResults, type SimProgress } from '../../tankSims.ts';
 import { Hint } from '../Hint.tsx';
-
-// Results and runs by analysis id, so switching tabs doesn't sim again.
-const results = new Map<string, TankSimResult>();
-const running = new Map<string, Promise<TankSimResult>>();
-type Progress = { done: number; total: number };
-const listeners = new Map<string, (p: Progress) => void>();
-
-function simulate(id: string): Promise<TankSimResult> {
-  let run = running.get(id);
-  if (!run) {
-    run = (game.simMode === 'browser' ? runBrowserSims<TankSimResult>(id, (done, total) => listeners.get(id)?.({ done, total })) : runSim<TankSimResult>(id))
-      .then((r) => {
-        results.set(id, r);
-        return r;
-      })
-      .finally(() => running.delete(id));
-    running.set(id, run);
-  }
-  return run;
-}
 
 const ROLE = { main: 'Main', off: 'Off', adds: 'Adds' } as const;
 const pctText = (v: number) => `${Math.round(v)}%`;
 const tone = (relative: number) => (relative >= 97 ? 'tone-good' : relative < 85 ? 'tone-bad' : '');
 
 export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
-  const [sim, setSim] = useState<TankSimResult | undefined>(() => results.get(a.id));
+  const [sim, setSim] = useState<TankSimResult | undefined>(() => tankSimResults.get(a.id));
   const [error, setError] = useState<string>();
-  const [progress, setProgress] = useState<Progress>();
+  const [progress, setProgress] = useState<SimProgress>();
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (results.has(a.id)) {
-      setSim(results.get(a.id));
-      return;
-    }
-    let live = true;
-    setSim(undefined);
+    // The last fight's error and progress aren't this one's.
     setError(undefined);
-    listeners.set(a.id, (p) => live && setProgress(p));
-    simulate(a.id).then(
+    setProgress(undefined);
+    setSim(tankSimResults.get(a.id));
+    if (tankSimResults.has(a.id)) return;
+    let live = true;
+    simulateTank(a.id, (p) => live && setProgress(p)).then(
       (r) => live && setSim(r),
       (err) => live && setError((err as Error).message),
     );
@@ -64,7 +41,7 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
   if (error) {
     return (
       <section className="panel">
-        <div className="banner error">{error}</div>
+        <div className="banner error" role="alert">{error}</div>
         <div>
           {/* The server forgot the analysis (it restarted): send it again, or run a fresh one. */}
           {error.startsWith('Analysis not found') ? <button onClick={sendAgain}>Run the sims again</button> : <button onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
@@ -77,7 +54,7 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
       <section className="loading">
         <div className="spinner" />
         <div>
-          <strong>Running WoWSims tank sims…</strong>
+          <strong role="status">Running WoWSims tank sims…</strong>
           <div className="muted small">
             {progress?.total
               ? `In your browser: ${progress.done} of ${progress.total} sims so far. Usually under a minute.`

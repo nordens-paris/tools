@@ -644,15 +644,11 @@
   "allGaps": [
    {
     "start": 94,
-    "duration": 5
+    "duration": 3.5
    },
    {
     "start": 63.2,
     "duration": 3.2
-   },
-   {
-    "start": 35.5,
-    "duration": 3
    }
   ],
   "bossHp": [
@@ -3130,8 +3126,18 @@
     {
      "id": 25898,
      "name": "Greater Blessing of Kings",
+     "icon": "spell_magic_greaterblessingofkings",
      "uptimePct": 100,
-     "uses": 0,
+     "uses": 1,
+     "starts": [
+      0
+     ],
+     "bands": [
+      [
+       0,
+       126.6
+      ]
+     ],
      "assumed": true
     },
     {
@@ -3746,22 +3752,18 @@
      ]
     }
    ],
-   "activePct": 75.37900322152741,
+   "activePct": 79.95072958120146,
    "gaps": [
     {
      "start": 94,
-     "duration": 5
+     "duration": 3.5
     },
     {
      "start": 63.2,
      "duration": 3.2
-    },
-    {
-     "start": 35.5,
-     "duration": 3
     }
    ],
-   "idleSec": 31.181999999999974,
+   "idleSec": 25.39199999999998,
    "hit": {
     "pct": 6.5,
     "capPct": 8,
@@ -11761,6 +11763,13 @@
      "icon": "inv_misc_gem_ruby_01.jpg",
      "times": [
       78.8
+     ]
+    },
+    {
+     "name": "Analyzing Weaknesses",
+     "icon": "spell_holy_mindvision.jpg",
+     "times": [
+      3.6
      ]
     }
    ],

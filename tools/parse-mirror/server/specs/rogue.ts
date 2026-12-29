@@ -3,7 +3,8 @@
 // Hemorrhage, or Sinister Strike (Backstab with daggers when "Use Backstab" is on). Forever adds Shank, Death Mark
 // (a Subtlety finisher), Venom and Boot Knife. Poisons come from the weapons' temporary enchants in the log, like
 // stones and oils (consumes.ts); the sim procs them off the weapon that carries them.
-import { MELEE_RACIALS, MELEE_TRINKETS } from './melee.ts';
+import { MELEE_RACIALS } from './melee.ts';
+import { MELEE_TRINKETS } from './trinkets.ts';
 import { castOften, type PlayerUse, type SpecConfig } from './types.ts';
 
 const ADRENALINE_RUSH = 13750;
@@ -36,6 +37,9 @@ const rogueBase = {
     'Ambush',
     'Kidney Shot',
     'Feint',
+    'Kick',
+    'Blade Flurry',
+    'Preparation',
   ],
   gcdSec: 1,
   castLabels: { 'Restore Energy': 'Thistle Tea' },

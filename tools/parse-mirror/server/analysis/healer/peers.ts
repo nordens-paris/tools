@@ -45,8 +45,14 @@ export interface HealerPeerQuery {
   dtpsPerHealer: number;
   /** Our own raid, never a peer. */
   report: string;
+  /** The analysed player: their kills in other logs aren't peers either. */
+  you?: { name: string; server?: string };
   maxRaids?: number;
 }
+
+/** Whether a candidate is the analysed player: names repeat between servers, and an anonymous log gives no server. */
+export const isYou = (you: { name: string; server?: string } | undefined, name: string, server?: string) =>
+  !!you && you.name === name && (!you.server || !server || you.server.toLowerCase() === server.toLowerCase());
 
 /** A healer found in a candidate raid. */
 interface Candidate {
@@ -214,6 +220,10 @@ export async function findHealerPeers(client: WclReader, q: HealerPeerQuery, log
     );
     const considered: (HealerPeer & { tier: HealerPeerGroup['match'] })[] = [];
     for (const { c, server, cons } of checked) {
+      if (isYou(q.you, c.name, server)) {
+        rejected.add(`${c.name}:${c.raid.reportID}`);
+        continue;
+      }
       // Kills without percentiles yet can't be judged: enough of them takes the peer unchecked, after the checked ones.
       if (!cons || (cons.pending !== undefined ? cons.pending < MIN_KILLS : cons.median < CONSISTENT_PCT)) {
         rejected.add(`${c.name}:${c.raid.reportID}`);

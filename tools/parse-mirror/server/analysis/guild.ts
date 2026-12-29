@@ -7,9 +7,9 @@ import { mayHeal } from '../specs/healers.ts';
 import { mayTank } from '../specs/tanks.ts';
 import { mayBeDps, specForIcon } from '../specs/index.ts';
 import type { WclClient } from '../wcl/client.ts';
-import { isPlayer, type WclActor, type WclEvent } from '../wcl/types.ts';
+import { isPlayer } from '../wcl/types.ts';
 import { raidPercentiles } from './characters.ts';
-import { NOT_DPS, consumesAt, fetchRaidLog, iconByTalents, gearIssues, killEvents, latestPull, othersUsed, potionsUsed, raidBuffCoverage, raidBuffRows, raidDeaths, raidDebuffs, shoutDetails, withKillSpecs } from './raidAudit.ts';
+import { NOT_DPS, consumesAt, fetchRaidLog, iconByTalents, gearIssues, killEvents, latestPull, othersUsed, potionsUsed, raidBuffCoverage, raidBuffRows, raidDeaths, raidDebuffs, raidDps, shoutDetails, withKillSpecs } from './raidAudit.ts';
 import { flasksAtPulls } from './flasks.ts';
 import { raidTotemRows, totemEvents } from './raidTotems.ts';
 import { buffEventsIn } from './longBuffs.ts';
@@ -20,19 +20,25 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
   const players = fights.friendlies.filter((a) => isPlayer(a) && kills.some((k) => a.fights.some((f) => f.id === k.id)));
 
   const logEvents = kills.length ? fetchRaidLog(client, report, fights) : Promise.resolve([]);
-  // Players who don't parse on DPS get no parse on the page. Gear and spec are read from their latest kill.
-  const isDps = (p: WclActor, log: WclEvent[]) => !NOT_DPS.has(iconByTalents(p.icon, latestPull(log, kills, p.id)));
   // For the totems: only kills with a shaman. The rest of the page doesn't need them, so it goes on without.
   const shamanOn = (f: (typeof kills)[number]) => players.some((p) => p.icon.startsWith('Shaman') && p.fights.some((x) => x.id === f.id));
   const totems = Promise.all(kills.map((f) => (shamanOn(f) ? totemEvents(client, report, f) : []))).catch(() => undefined);
-  const [log, tables, parses] = await Promise.all([
+  const fetchedTables = Promise.all(
+    kills.map((f) => Promise.all([client.table('damage-done', report, { start: f.start_time, end: f.end_time }), client.bossDebuffs(report, f.start_time, f.end_time)])),
+  );
+  // Players who don't parse on DPS get no parse on the page. Someone who changed spec during the raid has only a class
+  // in the log ("Druid"): a DPS player if they were one on at least half of their kills, whatever they ended the raid as.
+  const dpsPlayers = Promise.all([logEvents, fetchedTables]).then(([log, tables]) => {
+    const changed = new Set(raidDps(kills.map((f, i) => withKillSpecs(players.filter((p) => p.fights.some((x) => x.id === f.id)), tables[i][0], killEvents(log, f).infos))).map((p) => p.id));
+    return new Set(players.filter((p) => (p.icon.includes('-') ? !NOT_DPS.has(p.icon) : changed.has(p.id))).map((p) => p.id));
+  });
+  const [log, tables, isDps, parses] = await Promise.all([
     logEvents,
-    Promise.all(
-      kills.map((f) => Promise.all([client.table('damage-done', report, { start: f.start_time, end: f.end_time }), client.bossDebuffs(report, f.start_time, f.end_time)])),
-    ),
+    fetchedTables,
+    dpsPlayers,
     raidPercentiles(client, report, fights, kills, async () => {
-      const log = await logEvents;
-      return players.filter((p) => isDps(p, log));
+      const dps = await dpsPlayers;
+      return players.filter((p) => dps.has(p.id));
     }),
   ]);
   const perBoss = kills.map((f, i) => {
@@ -55,12 +61,6 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
     return new Map(theirs.map((b, i) => [b.fight.id, flasks[i]]));
   };
   const flasks = new Map(players.map((p) => [p.id, flasksOf(p.id, p.icon)]));
-  // Someone who changed spec during the raid has only a class in the log ("Druid"): a DPS player only if they were one
-  // on at least half of their kills.
-  const mostlyDps = (p: WclActor) => {
-    const specs = perBoss.flatMap((b) => b.inFight.filter((x) => x.id === p.id).map((x) => (b.damage.entries.some((e) => e.id === p.id) ? x.icon : undefined)));
-    return specs.filter((icon) => icon && !NOT_DPS.has(icon)).length >= specs.length / 2;
-  };
 
   return {
     report,
@@ -78,7 +78,7 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
         server: p.server,
         icon: p.icon,
         supported: !!specForIcon(p.icon) || mayBeDps(p.icon) || mayHeal(p.icon) || mayTank(p.icon),
-        dps: isDps(p, log) && (p.icon.includes('-') || mostlyDps(p)),
+        dps: isDps.has(p.id),
         fights: Object.fromEntries(
           perBoss
             .filter((b) => p.fights.some((f) => f.id === b.fight.id))
@@ -91,7 +91,8 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
                 b.fight.id,
                 {
                   dps: durationSec ? total / durationSec : 0,
-                  percentile: parses.of(p, b.fight),
+                  // A healer's or tank's DPS parse says nothing.
+                  percentile: isDps.has(p.id) ? parses.of(p, b.fight) : undefined,
                   consumes: consumesAt(info, icon, flasks.get(p.id)?.get(b.fight.id)),
                   potions: potionsUsed(b.events, p.id, info, b.fight.start_time),
                   others: othersUsed(b.events, p.id),

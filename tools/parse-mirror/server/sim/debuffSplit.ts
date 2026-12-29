@@ -100,11 +100,13 @@ function byId<T extends { id: unknown }>(lists: T[][], merge: (same: { item: T; 
 /**
  * One result from the sims of each set of debuffs: averages by iterations, totals added up. `values` are moved to one
  * average per set: how far the sets lie apart is known, not noise, so it stays out of the ± (noise.ts).
+ * `weight`: what a set counts for when that isn't its iterations (a shorter sim, whose whole iterations round the shares).
  */
-export function mergeSims(parts: { result: SimDps; iterations: number }[]): SimDps {
+export function mergeSims(parts: { result: SimDps; iterations: number; weight?: number }[]): SimDps {
   if (parts.length === 1) return parts[0].result;
-  const total = parts.reduce((s, p) => s + p.iterations, 0);
-  const average = (of: (r: SimDps) => number) => parts.reduce((s, p) => s + of(p.result) * p.iterations, 0) / total;
+  const weightOf = (p: (typeof parts)[number]) => p.weight ?? p.iterations;
+  const total = parts.reduce((s, p) => s + weightOf(p), 0);
+  const average = (of: (r: SimDps) => number) => parts.reduce((s, p) => s + of(p.result) * weightOf(p), 0) / total;
   const avg = average((r) => r.avg);
   const values = parts.every((p) => p.result.values?.length === p.iterations) ? parts.flatMap((p) => p.result.values!.map((v) => v - p.result.avg + avg)) : undefined;
   const perSecond = (key: 'threat' | 'dtps') => (parts[0].result.player[key] ? { [key]: { ...parts[0].result.player[key], avg: average((r) => r.player[key]?.avg ?? 0) } } : {});
@@ -115,7 +117,7 @@ export function mergeSims(parts: { result: SimDps; iterations: number }[]): SimD
     actions: actions(parts.map((p) => p.result.player.pets?.[i]?.actions ?? [])),
   }));
   const auraAverage = (same: { item: SimPlayerMetrics['auras'][number]; sim: number }[], key: 'uptimeSecondsAvg' | 'procsAvg') =>
-    same.reduce((s, x) => s + (x.item[key] ?? 0) * parts[x.sim].iterations, 0) / total;
+    same.reduce((s, x) => s + (x.item[key] ?? 0) * weightOf(parts[x.sim]), 0) / total;
   return {
     avg,
     stdev: Math.sqrt(average((r) => r.stdev ** 2)),
@@ -144,7 +146,7 @@ export async function simWithDebuffs(run: (request: unknown) => Promise<SimDps>,
   const jobs = debuffSets(opts.env, within).map(({ debuffs, raidBuffs = opts.env.raidBuffs, iterations: all }) => {
     const [first, iterations] = [done, Math.max(1, Math.round(all * share))];
     done += all;
-    return run(buildRequest({ ...request, env: { ...opts.env, debuffs, raidBuffs }, iterations, firstIteration: first })).then((result) => ({ result, iterations, first }));
+    return run(buildRequest({ ...request, env: { ...opts.env, debuffs, raidBuffs }, iterations, firstIteration: first })).then((result) => ({ result, iterations, weight: all, first }));
   });
   const parts = await Promise.all(jobs);
   return { ...mergeSims(parts), seeds: parts.map((p) => [p.first, p.iterations]) };

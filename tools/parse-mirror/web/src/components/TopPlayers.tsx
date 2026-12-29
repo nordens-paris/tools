@@ -1,5 +1,6 @@
 import type { AnalysisResult } from '../../../shared/types.ts';
 import { fmt, specLabel, wclUrl } from '../format.ts';
+import { Tip } from './Hint.tsx';
 
 export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
   const players = [analysis.you, ...analysis.top];
@@ -24,7 +25,9 @@ export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
               <th>Rank</th>
               <th>Player</th>
               <th className="num">DPS</th>
-              <th className="num" title="Hit chance from gear and talents, against the cap for a raid boss">Hit</th>
+              <th className="num">
+                <Tip text="Hit chance from gear and talents, against the cap for a raid boss">Hit</Tip>
+              </th>
               <th className="num">Kill time</th>
               <th className="num">{analysis.spec.activityLabel}</th>
               <th className="num">Item level</th>
@@ -35,7 +38,7 @@ export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
           </thead>
           <tbody>
             {players.map((p) => (
-              <tr key={`${p.report}-${p.source}`} className={p === analysis.you ? 'you' : ''}>
+              <tr key={`${p.report}-${p.fight}-${p.source}`} className={p === analysis.you ? 'you' : ''}>
                 <td>{p.rank ? <span className="rank">#{p.rank}</span> : <span className="you-tag">You</span>}</td>
                 <td className="strong">
                   {p.name}
@@ -43,9 +46,9 @@ export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
                 </td>
                 <td className="num">
                   {p.powerInfusion && (
-                    <span className="pill warn" title={`Got Power Infusion ${p.powerInfusion.uses}× from a priest, worth about ${fmt(p.powerInfusion.dps)} DPS. Without it: ${fmt(p.dps - p.powerInfusion.dps)}.`}>
+                    <Tip className="pill warn" text={`Got Power Infusion ${p.powerInfusion.uses}× from a priest, worth about ${fmt(p.powerInfusion.dps)} DPS. Without it: ${fmt(p.dps - p.powerInfusion.dps)}.`}>
                       PI +{fmt(p.powerInfusion.dps)}
-                    </span>
+                    </Tip>
                   )}{' '}
                   {fmt(p.dps)}
                 </td>

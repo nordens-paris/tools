@@ -71,7 +71,10 @@ export async function raidSummary(client: WclClient, report: string, source: num
     ),
     kills.length ? fetchRaidLog(client, report, fights) : [],
   ]);
-  const perBoss = perKill.map((b) => ({ ...b, ...killEvents(log, b.fight), specced: withKillSpecs(b.inFight, b.damage) }));
+  const perBoss = perKill.map((b) => {
+    const events = killEvents(log, b.fight);
+    return { ...b, ...events, specced: withKillSpecs(b.inFight, b.damage, events.infos) };
+  });
   // The long class buffs and flasks over the whole log (see longBuffs.ts).
   const longEvents = buffEventsIn(log);
 

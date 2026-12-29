@@ -1,6 +1,6 @@
 {
   "name": "parse-mirror",
-  "version": "0.9.33",
+  "version": "0.9.34",
   "private": true,
   "description": "Compares a player's Warcraft Logs kill with the top 10 of the same spec, with WoWSims what-if sims.",
   "type": "module",
@@ -11,7 +11,7 @@
     "build": "tsc --noEmit && vite build",
     "start": "tsx --env-file-if-exists=.env server/index.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --import ./tests/setup.ts --test tests/*.test.ts",
     "check-threat": "tsx scripts/check-threat.ts",
     "check-wowsims": "tsx scripts/check-wowsims.ts",
     "update-wowsims": "node scripts/update-wowsims.mjs",

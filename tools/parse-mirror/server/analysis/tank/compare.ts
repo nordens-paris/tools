@@ -5,7 +5,7 @@ import type { HealerRow, TankAnalysis, TankBossMelee, TankFinding, TankMetrics, 
 import { MIN_PEERS, advicePeers } from '../../../shared/tankPeers.ts';
 import { BadRequest } from '../../errors.ts';
 import { type TankSpec, tankSpecFor } from '../../specs/tanks.ts';
-import type { WclReader } from '../../wcl/reader.ts';
+import { unlessOutage, type WclReader } from '../../wcl/reader.ts';
 import type { WclActor, WclFightsResponse } from '../../wcl/types.ts';
 import { FightModel, type LogEvent } from '../healer/model.ts';
 import { forLength, median, shareAgainst } from '../stats.ts';
@@ -476,8 +476,8 @@ export function tankFindings(you: TankMetrics, peers: TankMetrics[], spec: TankS
   return out.sort((a, b) => order[a.severity] - order[b.severity]);
 }
 
-/** The other tanks of your spec in your own kill (~3 requests each; the raid-wide events are cached). */
-async function sameKillPeers(
+/** The other tanks of your spec in your own kill (~3 requests each; the raid-wide events are cached). Rate limited or offline, it says so. */
+export async function sameKillPeers(
   client: WclReader,
   report: string,
   fightId: number,
@@ -490,7 +490,7 @@ async function sameKillPeers(
   const raid = { tanks, healers: model.healers.size, deaths: model.deaths().length, durationSec: model.durationSec };
   const out: TankAnalysis['peers'] = [];
   for (const id of model.tanks.filter((t) => t !== source && tankSpecFor(model.icon(t))?.label === spec.label)) {
-    const d = await fetchTankFight(client, report, fightId, id, fights).catch(() => undefined);
+    const d = await fetchTankFight(client, report, fightId, id, fights).catch(unlessOutage(undefined));
     const ps = d && tankSpecIn(d);
     if (!d || ps?.label !== spec.label) continue;
     const m = tankMetrics(d, new FightModel(d.raid), ps);
@@ -550,7 +550,7 @@ export async function analyzeTank(client: WclReader, report: string, fightId: nu
   const tankCount = model.tanks.filter((t) => !!tankSpecFor(model.icon(t))).length || 1;
   const found = await findTankPeers(
     client,
-    { encounterId: model.data.fight.boss, spec, role: you.role === 'adds' ? 'off' : you.role, swingShare: you.swingShare, tanks: tankCount, durationSec: model.durationSec, report },
+    { encounterId: model.data.fight.boss, spec, role: you.role === 'adds' ? 'off' : you.role, swingShare: you.swingShare, tanks: tankCount, durationSec: model.durationSec, report, you: data.tank },
     log,
   );
   let group = found.group;

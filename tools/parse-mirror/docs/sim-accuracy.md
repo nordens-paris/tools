@@ -252,7 +252,7 @@ the warlock kill the top 10's Shadow Bolt per cast (luck subtracted) ranged from
 sims, and your 98.3 % was inside.
 
 Arcane Mages on Rage Winterchill (Levmetté's top 10) were at 104 % per Arcane Blast cast
-(103-108 %). Investigated with `scripts/dev/ab-probe.ts`, which for each hit compares the log's
+(103-108 %). Investigated with a script (`ab-probe.ts`, since removed), which for each hit compared the log's
 `unmitigatedAmount` (the damage after the player's own modifiers, before crit and the boss's debuffs) with
 WoWSims' `AfterAttackerMods` from the debug log, split by Arcane Power:
 
@@ -319,12 +319,11 @@ more, rogues the same.
 
 ## Patches in WoWSims (`wowsims-patches/`)
 
-Eight are built into the Forever sim by `scripts/build-wowsims.mjs`:
+Seven are built into the Forever sim by `scripts/build-wowsims.mjs`:
 
-- **`request-error-text.patch`:** `raidSimJson` returns the protobuf error instead of `null`.
 - **`logged-hits.patch`:** a player field, `logged_hits`, with rage at given times and a warrior's Enrage for as long as it was up in
-  the log (10 % physical damage at five points, 25 % when a crit started it). Nothing has to attack the player. An Enrage the sim starts itself,
-  from a sapper charge, still works. A sim without the field gives exactly what it gave before the patch.
+  the log (10 % physical damage at five points, 25 % when a crit started it). Nothing has to attack the player. Damage a warrior does to themselves, as with a
+  sapper charge, starts none (since WoWSims 1.0.164). A sim without the field gives exactly what it gave before the patch.
 - **`logged-fears.patch`:** a player field, `logged_fears`, with when a boss had the player feared in the log. They can't cast, swing or shoot for that long, by
   WoWSims' own fear code, so Death Wish, Recklessness and Berserker Rage still make a warrior immune. Used on Onyxia (`BOSS_FEARS` in `server/game.ts`). With
   `holds_all` it is a stun instead, on their pets too: the breaks of Sonya and Del'lynar (`BOSS_BREAKS`).
@@ -343,8 +342,8 @@ Eight are built into the Forever sim by `scripts/build-wowsims.mjs`:
 - **`damage-windows.patch`:** a target field, `damage_windows`, with when the boss takes more damage and how much, and how much faster the players are meanwhile (`raid_speed`). At 0 it can't be hit: it
   leaves the fight as a dead add does, its debuffs stay on without doing damage, and the raid turns back to it afterwards.
   See [forever.md](forever.md#boss-phases).
-- **`totals-json.patch`:** `raidSimTotalsJson` for the browser: `raidSimJson` with only what the page uses, every action added up over its
-  targets. The DPS is the same. The fixed cost per sim went from 344 to 53 ms with twenty targets, from 32 to 20 ms with two.
+- **`totals-json.patch`:** the browser's sim calls with JSON in and out, which WoWSims dropped in 1.0.164. A request the sim can't read gives an error that
+  says why. `raidSimJson` gives the whole result, `raidSimTotalsJson` only what the page uses, every action added up over its targets. The DPS is the same. The fixed cost per sim went from 344 to 53 ms with twenty targets, from 32 to 20 ms with two.
 
 These four were built in on tbc-new `91f869a2c` (26 October 2026). Forever rewrote that code from the game files, so
 they're gone (see [forever.md](forever.md#the-sim)):

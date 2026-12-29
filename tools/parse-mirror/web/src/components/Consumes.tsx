@@ -3,23 +3,23 @@ import { useState } from 'react';
 import { CONSUME_CATEGORIES, type AnalysisResult, type ConsumeCategory } from '../../../shared/types.ts';
 import { anyIcon } from '../format.ts';
 import { useGroup } from '../group.ts';
+import { Tip } from './Hint.tsx';
 
 function ConsumeIcon({ icon }: { icon?: string }) {
   if (!icon) return null;
   return <img className="consume-icon" src={anyIcon(icon)} alt="" onError={(e) => (e.currentTarget.style.display = 'none')} />;
 }
 
-type Status = 'missing' | 'elixirs' | 'different' | 'same' | 'extra' | 'none';
+type Status = 'missing' | 'different' | 'same' | 'extra' | 'none';
 
 const STATUS: Record<Status, { label: string; pill: string }> = {
   missing: { label: 'Missing', pill: 'bad' },
-  elixirs: { label: 'Elixirs instead', pill: 'warn' },
   different: { label: 'Different choice', pill: 'warn' },
   same: { label: 'Same as theirs', pill: 'ok' },
   extra: { label: 'They rarely use', pill: '' },
   none: { label: '—', pill: '' },
 };
-const ORDER: Status[] = ['missing', 'elixirs', 'different', 'same', 'extra', 'none'];
+const ORDER: Status[] = ['missing', 'different', 'same', 'extra', 'none'];
 // Every alcohol (Kreeg's Stout Beatdown...) shares one row.
 const otherKey = (name: string) => (name.startsWith('Alcohol') ? 'Alcohol' : name);
 
@@ -53,7 +53,8 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
     if (!mine.length && common && !petScroll) status = 'missing';
     else if (mine.length && shared) status = 'same';
     else if (mine.length && common) status = 'different';
-    else if (mine.length) status = 'extra';
+    // With nobody to compare with, nothing is rare.
+    else if (mine.length && n) status = 'extra';
     // Everyone compared counts as using it: how many were actually seen on this boss.
     const seen = petScroll ? users - top.flatMap((p) => p.consumes.filter(match)).filter((c) => c.assumed).length : undefined;
     return { cat: label, mine, users, sorted, status, seen };
@@ -71,10 +72,10 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
           <div>
             <h2>Consumables</h2>
             <p className="sub">
-              Your consumables next to what {G.noun} used, differences first. Items marked “not simmed” can't be modelled by WoWSims.
+              {n ? `Your consumables next to what ${G.noun} used, differences first.` : 'Your consumables. There’s nobody to compare them with on this kill.'} Items marked “not simmed” can't be modelled by WoWSims.
             </p>
           </div>
-          <span className={`pill ${issues ? 'warn' : 'ok'}`}>{issues ? `${issues} to look at` : `Matches ${G.noun}`}</span>
+          {n > 0 && <span className={`pill ${issues ? 'warn' : 'ok'}`}>{issues ? `${issues} to look at` : `Matches ${G.noun}`}</span>}
         </div>
         <div className="consume-list">
           <div className="consume-row consume-head">
@@ -114,19 +115,19 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
                   </span>
                 ))}
                 {r.sorted.length > 3 && <span className="muted small">+{r.sorted.length - 3} more</span>}
-                {!r.sorted.length && <span className="missing">None</span>}
+                {!r.sorted.length && <span className={n ? 'missing' : 'muted'}>{n ? 'None' : '–'}</span>}
               </div>
               <div className="adoption">
                 <div className="bar-track">
                   <div className="bar" style={{ width: `${(r.users / Math.max(n, 1)) * 100}%` }} />
                 </div>
                 <span className="mono small">
-                  {r.users}/{n}
+                  {n ? `${r.users}/${n}` : '–'}
                 </span>
-                {r.seen !== undefined && (
-                  <span className="adoption-note" title="Assumed for everyone compared: a scroll on a pet is often not in the log. This many were seen on this boss.">
+                {r.seen !== undefined && n > 0 && (
+                  <Tip className="adoption-note" text="Assumed for everyone compared: a scroll on a pet is often not in the log. This many were seen on this boss.">
                     {r.seen} seen
-                  </span>
+                  </Tip>
                 )}
               </div>
               <div>{r.status !== 'none' && <span className={`pill ${STATUS[r.status].pill}`}>{STATUS[r.status].label}</span>}</div>
@@ -157,7 +158,7 @@ function Matrix({ analysis, categories }: { analysis: AnalysisResult; categories
           <tr>
             <th className="cm-cat" />
             {players.map((p) => (
-              <th key={`${p.report}-${p.source}`} className={p === analysis.you ? 'you-col' : ''} title={p.name}>
+              <th key={`${p.report}-${p.fight}-${p.source}`} className={p === analysis.you ? 'you-col' : ''} title={p.name}>
                 <span className="cm-rank">{p.rank ? `#${p.rank}` : 'You'}</span>
                 <span className="cm-name">{p.name}</span>
               </th>
@@ -175,7 +176,7 @@ function Matrix({ analysis, categories }: { analysis: AnalysisResult; categories
                 {players.map((p) => {
                   const uses = usesOf(p);
                   return (
-                    <td key={`${p.report}-${p.source}`} className={p === analysis.you ? 'you-col' : ''} title={uses.map((u) => `${u.name}${u.assumed ? ' (assumed)' : ''}`).join(', ') || 'None'}>
+                    <td key={`${p.report}-${p.fight}-${p.source}`} className={p === analysis.you ? 'you-col' : ''} title={uses.map((u) => `${u.name}${u.assumed ? ' (assumed)' : ''}`).join(', ') || 'None'}>
                       <div className="cm-cell">
                         {uses.length === 0 && <span className="cm-none" />}
                         {uses.slice(0, 2).map((u) => (u.icon ? <ConsumeIcon key={u.name} icon={u.icon} /> : <span key={u.name} className="cm-dot" />))}
@@ -185,7 +186,7 @@ function Matrix({ analysis, categories }: { analysis: AnalysisResult; categories
                   );
                 })}
                 <td className="cm-count mono">
-                  {count}/{analysis.top.length}
+                  {analysis.top.length ? `${count}/${analysis.top.length}` : '–'}
                 </td>
               </tr>
             );

@@ -37,12 +37,13 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 /**
  * Answers only requests addressed to this pc by name. A local install is bound to 127.0.0.1, but a web page can still
  * point a name it controls at that address (DNS rebinding) and read the answers as its own; such requests carry that
- * name in Host and are refused.
+ * name in Host and are refused. `publicHosts`: names a proxy on this machine passes on (PUBLIC_HOST).
  */
-export function localHostsOnly(): express.RequestHandler {
+export function localHostsOnly(publicHosts: string[] = []): express.RequestHandler {
+  const allowed = new Set([...LOCAL_HOSTS, ...publicHosts.map((h) => h.trim().toLowerCase())]);
   return (req, res, next) => {
     const host = (req.get('host') ?? '').replace(/:\d+$/, '').toLowerCase();
-    if (LOCAL_HOSTS.has(host)) return next();
+    if (allowed.has(host)) return next();
     res.status(403).json({ error: 'This server only answers on localhost.' });
   };
 }

@@ -7,7 +7,7 @@ runs cost nothing from the Warcraft Logs budget.
 tests and build on every change (`.github/workflows/ci.yml`).
 
 One-off scripts live in `scripts/dev/` and run from there. That folder belongs to the private repo only
-and isn't copied to the guild's: `ab-probe.ts`, `buff-list.ts`, `cd-timing.ts`, `ci-stats.ts`, `dump-request.ts`, `healer-analyze.ts`, `parse-probe.ts`, `party-probe.ts`, `pet-probe.ts`, `rage-probe.ts`, `raw-hits.ts`, `resist-check.ts`, `role-sweep.ts`, `sb-auras.ts`, `sb-gap.ts`, `sb-hits.ts`, `seal-procs.ts`, `show-detected.ts`, `show-env.ts`, `sim-timing-page.ts`, `sim-timing.ts`, `sim-vs-log.ts`, `target-probe.ts`, `temp-enchants.ts`, `totem-probe.ts`, `try-analysis.ts`, `unknown-ids.ts`, `wasm-timing.mjs`, `white-hits.ts`.
+and isn't copied to the guild's: `buff-list.ts`, `cd-timing.ts`, `ci-stats.ts`, `dump-request.ts`, `healer-analyze.ts`, `parse-probe.ts`, `party-probe.ts`, `pet-probe.ts`, `rage-probe.ts`, `raw-hits.ts`, `resist-check.ts`, `role-sweep.ts`, `sb-auras.ts`, `sb-gap.ts`, `sb-hits.ts`, `seal-procs.ts`, `show-detected.ts`, `show-env.ts`, `sim-timing-page.ts`, `sim-timing.ts`, `sim-vs-log.ts`, `target-probe.ts`, `temp-enchants.ts`, `totem-probe.ts`, `try-analysis.ts`, `unknown-ids.ts`, `wasm-timing.mjs`, `white-hits.ts`.
 
 Scripts that work across many players (`sim-vs-log`, `crit-unbiased`, `audit-auras`,
 `cd-timing`, `show-env`) pick a spec with `SPEC=<key>` (e.g. `SPEC=warlock-destruction`,
@@ -87,7 +87,6 @@ Used to find specific bugs; kept as examples and to repeat the check.
 | Script | Investigated |
 |---|---|
 | `sb-gap.ts`, `sb-hits.ts`, `sb-auras.ts` | Shadow Bolt damage in the log vs the sim (Improved Shadow Bolt, spell power) |
-| `ab-probe.ts <report> <fight> <source> [runs]` | Arcane Blast per hit, log (`unmitigatedAmount`) vs the sim's debug log, with and without Arcane Power, for you and the top 10: crit multiplier, Arcane Madness and "clean" hits without procs. `SPELL=<id>` for another spell |
 | `rage-probe.ts` | Rage from damage taken (Death & Decay) |
 | `target-probe.ts` | Damage split across targets (adds) |
 | `pet-probe.ts` | Pets and localized pet names |

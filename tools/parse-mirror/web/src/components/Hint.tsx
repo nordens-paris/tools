@@ -6,3 +6,13 @@ export function Hint({ text }: { text: string }) {
     </span>
   );
 }
+
+/** Text or a pill with an explanation of its own: on hover, by keyboard, or on tap (focus) on phones. */
+export function Tip({ text, className = '', children }: { text?: string; className?: string; children: React.ReactNode }) {
+  if (!text) return <span className={className}>{children}</span>;
+  return (
+    <span className={`${className} tip`} tabIndex={0} data-tip={text} aria-description={text}>
+      {children}
+    </span>
+  );
+}

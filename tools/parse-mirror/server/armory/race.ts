@@ -52,11 +52,14 @@ async function lookUp(name: string, region: string): Promise<Cached> {
   }
   const url = `https://worldofwarcraft.blizzard.com/${LOCALES[region]}/forever/${region}/armory/character/${encodeURIComponent(slug)}`;
   const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; parse-mirror)' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  // The armory answers 500 for a character it doesn't have; other server errors aren't remembered.
-  if (res.status > 500) return {};
+  // The armory answers 500 for a character it doesn't have; being refused (403, 429) or down says nothing about them.
+  if (res.status > 500 || res.status === 403 || res.status === 429) return {};
   const found = res.ok ? (parseArmoryPage(await res.text()) ?? {}) : {};
-  await fs.mkdir(CACHE_DIR, { recursive: true });
-  await fs.writeFile(file, JSON.stringify(found));
+  // A full or read-only disk only means asking again next time.
+  await fs
+    .mkdir(CACHE_DIR, { recursive: true })
+    .then(() => fs.writeFile(file, JSON.stringify(found)))
+    .catch(() => {});
   return found;
 }
 
