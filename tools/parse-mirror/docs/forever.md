@@ -394,7 +394,7 @@ player rage and Enrage at the times in the log, `logged-fears.patch` takes them 
 - **Healer score:** on since v0.9.11, with its own pool of Forever raid kills (`shared/healerScoreRef.json`, marked
   `"game": "forever"`; one marked `"tbc"` turns the score, the healing split and the held-back check off, `scoreReady`).
   The healing split and the held-back check are off (`splitChecks: false`): too few kills per boss since the hotfix.
-  Discipline Priests aren't scored yet: too few in the pool. `healer-pool.ts` collects more kills and
+  All five healing specs are scored since v0.9.33. `healer-pool.ts` collects more kills and
   `healer-score-ref.ts` fits the pool (see [healer-score.md](healer-score.md#the-wow-forever-pool)).
 - **Every DPS spec** is ported. A new spec follows [new-spec.md](new-spec.md); a spec without a module answers "not
   ported yet".

@@ -51,6 +51,16 @@ test('elixirs do not stand in for a flask, nor a flask for elixirs', () => {
   assert.deepEqual([flask.flask, flask.noElixirs.length], [true, 3]);
 });
 
+test('every healer is asked for a weapon oil, melee are not', () => {
+  const weapon = (icon: string, temporaryEnchant?: number) => {
+    const gear = Array.from({ length: 17 }, (_, i) => (i === 15 ? { id: 1, temporaryEnchant } : { id: 0 }));
+    return consumesAt({ sourceID: 1, gear, auras: [] } as never, icon)!.weapon;
+  };
+  // 2625: Lesser Mana Oil.
+  for (const icon of ['Priest-Holy', 'Priest-Discipline', 'Paladin-Holy', 'Druid-Restoration', 'Shaman-Restoration']) assert.deepEqual([weapon(icon), weapon(icon, 2625)], [false, true], icon);
+  assert.equal(weapon('Shaman-Enhancement'), undefined);
+});
+
 test('potions by what they are for', () => {
   const kind = (guid: number) => potionsUsed([{ timestamp: 0, type: 'cast', sourceID: 1, ability: { guid, name: '' } }], 1)[0].kind;
   // Mighty Rage, Major Frenzy, Major Mana, Dark Rune, Major Healing, Greater Stoneshield.

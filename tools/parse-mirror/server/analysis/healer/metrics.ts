@@ -1,9 +1,11 @@
 // Healer metrics for one healer in one fight, and the raid's deaths. See model.ts for the log
 // facts these rely on. Thresholds were tuned on nine BT/Hyjal kills.
 import { type OwnDeath, ownDeathOf } from '../../../shared/death.ts';
-import type { HealerDeath, HealerFightSummary, HealerMetrics, HealerRole, HealerSpellRow, HealerUpkeep } from '../../../shared/types.ts';
+import healRanks from '../../../data/wowsims/heal-ranks.json' with { type: 'json' };
+import type { HealerDeath, HealerFightSummary, HealerMetrics, HealerRankRow, HealerRole, HealerSpellRow, HealerUpkeep } from '../../../shared/types.ts';
 import { BadRequest } from '../../errors.ts';
-import { AUTO_HEALS, DISPELS, HEALER_COOLDOWNS, HOTS, SHIELDS } from '../../specs/healers.ts';
+import { AUTO_HEALS, COOLDOWN_TALENTS, DISPELS, HEALER_COOLDOWNS, HOTS, IMPROVED_HEALING, PENANCE_MANA, PENANCE_MS, SHIELDS, talentRank } from '../../specs/healers.ts';
+import { FREE_MANA_BOSSES } from '../../wcl/forever.ts';
 import { median } from '../stats.ts';
 import { type FightModel, type LogEvent, manaOf } from './model.ts';
 
@@ -17,6 +19,17 @@ const SAVE_PCT = 25;
 const SAME_TICK_MS = 150;
 /** A heal later than this after a drop doesn't answer it. */
 const ANSWER_MS = 6000;
+
+/** A stretch this long in which no healer casts, and the others cast less than this share of their usual, is the fight's doing. */
+const BREAK_TICKS = 20;
+const BREAK_CASTS = 0.5;
+/** Cooldowns that can go to someone else. */
+const GIVEN = new Set(['Innervate', 'Power Infusion']);
+/** Innervate, when the log doesn't show it running out. */
+const INNERVATE_MS = 20_000;
+
+/** The rank of a healing spell by its ID. */
+const rankOf = (guid: number) => (healRanks as Record<string, number>)[guid];
 
 /** Heals over time put on someone the healer picked. */
 const AIMED_HOTS = new Set([...HOTS].filter((n) => n !== 'Wild Growth'));
@@ -139,6 +152,67 @@ function healsByTarget(m: FightModel) {
   return index;
 }
 
+/** A Penance's casts after the first: the log has one per bolt. */
+function laterBolts(casts: LogEvent[]) {
+  const later = new Set<LogEvent>();
+  let first = -Infinity;
+  for (const e of casts) {
+    if (e.type !== 'cast' || e.ability?.name !== 'Penance') continue;
+    if (e.timestamp - first < PENANCE_MS) later.add(e);
+    else first = e.timestamp;
+  }
+  return later;
+}
+
+/** When a player was casting, in 100 ms ticks: cast start to finish, one global cooldown for instants, bolt to bolt for Penance. */
+function castingTicks(m: FightModel, log: CastLog) {
+  const last = Math.floor(m.durationSec * 10);
+  const busy = new Uint8Array(last + 1);
+  const mark = (from: number, to: number) => busy.fill(1, Math.max(0, Math.floor((from - m.T0) / 100)), Math.min(last, Math.floor((to - m.T0) / 100)) + 1);
+  const bolts = laterBolts(log.casts);
+  for (const [i, e] of log.casts.entries()) {
+    if (e.type === 'begincast') mark(e.timestamp, log.finishOf(i).end);
+    else if (bolts.has(e)) mark(e.timestamp - 1000, e.timestamp);
+    else if (!log.hadStart(i)) mark(e.timestamp, e.timestamp + 1500);
+  }
+  return busy;
+}
+
+const breaks = new WeakMap<FightModel, Uint8Array>();
+/**
+ * The ticks in which the fight stopped the whole raid (Sonya's Deepening Shadows, Del'lynar's Time Stop, Gharalis under
+ * Kathris): two seconds or more without a cast from any healer, while the others cast less than half as often as usual. No
+ * healer casting alone isn't enough: with two of them, both can stand idle in the middle of a fight.
+ */
+function breakTicks(m: FightModel) {
+  let out = breaks.get(m);
+  if (out) return out;
+  const last = Math.floor(m.durationSec * 10);
+  out = new Uint8Array(last + 1);
+  const healers = [...m.healers.keys(), ...m.minorHealers.keys()];
+  const { casts } = healsByTarget(m);
+  const busy = new Uint8Array(last + 1);
+  for (const id of healers) castingTicks(m, casts.get(id) ?? new CastLog([])).forEach((b, k) => b && (busy[k] = 1));
+  const others = new Uint16Array(last + 1);
+  let total = 0;
+  for (const e of m.casts) {
+    const k = Math.floor((e.timestamp - m.T0) / 100);
+    if (e.type !== 'cast' || healers.includes(e.sourceID!) || k < 0 || k > last) continue;
+    others[k]++;
+    total++;
+  }
+  for (let from = 0; from < last; from++) {
+    if (busy[from]) continue;
+    let to = from;
+    let seen = 0;
+    while (to < last && !busy[to]) seen += others[to++];
+    if (to - from >= BREAK_TICKS && seen / (to - from) < (BREAK_CASTS * total) / last) out.fill(1, from, to);
+    from = to;
+  }
+  breaks.set(m, out);
+  return out;
+}
+
 export function healerMetrics(m: FightModel, id: number): HealerMetrics {
   const spec = m.healers.get(id) ?? m.minorHealers.get(id);
   if (!spec) throw new BadRequest(`${m.name(id)} isn't one of this fight's healers`);
@@ -147,6 +221,14 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
   const { answers, savers, casts } = healsByTarget(m);
   const log = casts.get(id) ?? new CastLog([]);
   const mc = log.casts;
+  const talents = m.data.combatants.find((c) => c.sourceID === id);
+  const bolts = laterBolts(mc);
+  const penanceCost = 1 - 0.05 * talentRank(talents?.talentsString ?? '', IMPROVED_HEALING);
+  const costOf = (e: LogEvent) => {
+    if (e.type !== 'cast' || e.resourceActor !== 1) return 0;
+    if (e.ability?.name === 'Penance') return bolts.has(e) ? 0 : Math.round((PENANCE_MANA[rankOf(e.ability.guid) - 1] ?? 0) * penanceCost);
+    return manaOf(e)?.cost ?? 0;
+  };
   const effective = mine.reduce((s, e) => s + (e.amount ?? 0), 0);
   const absorbed = mine.filter((e) => e.type === 'absorbed').reduce((s, e) => s + (e.amount ?? 0), 0);
   const overhealTotal = mine.filter((e) => e.type === 'heal').reduce((s, e) => s + (e.overheal ?? 0), 0);
@@ -184,15 +266,16 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     }
     return v ?? own[0]?.mana.current;
   };
+  const free = FREE_MANA_BOSSES.has(m.data.fight.boss);
   let mana: HealerMetrics['mana'];
   if (own.length) {
     const max = Math.max(...own.map((x) => x.mana.max));
-    const spent = mc.filter((e) => e.type === 'cast' && e.resourceActor === 1).reduce((s, e) => s + (manaOf(e)?.cost ?? 0), 0);
+    const spent = mc.reduce((s, e) => s + costOf(e), 0);
     // Mana on spells that never heal (dispels, totems, damage) isn't part of how well they healed for their mana.
     const heals = new Set([...HOTS, ...SHIELDS, ...AUTO_HEALS, ...mine.map((e) => e.ability?.name)]);
     const other = new Map<string, number>();
     for (const e of mc) {
-      const cost = e.type === 'cast' && e.resourceActor === 1 && e.ability && !heals.has(e.ability.name) ? (manaOf(e)?.cost ?? 0) : 0;
+      const cost = e.ability && !heals.has(e.ability.name) ? costOf(e) : 0;
       if (cost) other.set(e.ability!.name, (other.get(e.ability!.name) ?? 0) + cost);
     }
     const otherSpent = [...other.values()].reduce((s, v) => s + v, 0);
@@ -208,7 +291,7 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
       lowest: Math.min(...own.map((x) => x.mana.current)) / max,
       end: own[own.length - 1].mana.current / max,
       secBelow10: Math.round(below10 / 1000),
-      healPerMana: spent > otherSpent ? effective / (spent - otherSpent) : 0,
+      ...(free ? { free } : { healPerMana: spent > otherSpent ? effective / (spent - otherSpent) : 0 }),
       other: otherSpent,
       otherSpells: [...other].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount),
     };
@@ -221,45 +304,69 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     gained.set(e.ability.name, (gained.get(e.ability.name) ?? 0) + (e.resourceChange ?? 0) - (e.waste ?? 0));
     manaWasted += e.waste ?? 0;
   }
+  const innervated = free ? 0 : innervateMana(m, id, own.map((x) => ({ t: x.t, mana: x.mana.current })), mc.map((e) => ({ t: e.timestamp, cost: costOf(e) })));
+  if (innervated) gained.set('Innervate', innervated);
 
   // Cooldowns used, and the ones others put on the healer.
   const cooldowns: HealerMetrics['cooldowns'] = mc
     .filter((e) => e.type === 'cast' && e.ability && HEALER_COOLDOWNS[e.ability.name])
-    .map((e) => ({ name: HEALER_COOLDOWNS[e.ability!.name], icon: e.ability!.abilityIcon, atSec: Math.round((e.timestamp - T0) / 1000), manaPct: manaPctAt(e.timestamp - 1) }));
+    .map((e) => ({
+      name: HEALER_COOLDOWNS[e.ability!.name],
+      icon: e.ability!.abilityIcon,
+      atSec: Math.round((e.timestamp - T0) / 1000),
+      manaPct: manaPctAt(e.timestamp - 1),
+      ...(GIVEN.has(e.ability!.name) && e.targetID !== undefined && e.targetID !== id && m.players.has(e.targetID) ? { to: m.name(e.targetID) } : {}),
+    }));
   for (const e of m.buffs) {
     const n = e.ability?.name;
-    if (e.targetID === id && e.type === 'applybuff' && (n === 'Innervate' || n === 'Power Infusion') && e.sourceID !== id) {
+    if (e.targetID === id && e.type === 'applybuff' && n && GIVEN.has(n) && e.sourceID !== id) {
       cooldowns.push({ name: n, icon: e.ability!.abilityIcon, atSec: Math.round((e.timestamp - T0) / 1000), manaPct: manaPctAt(e.timestamp), from: m.name(e.sourceID) });
     }
   }
   cooldowns.sort((a, b) => a.atSec - b.atSec);
 
   // Spells, by name: PoM / Earth Shield / Lifebloom heal under other IDs than the cast.
-  const spells = new Map<string, HealerSpellRow & { rankSet: Set<number> }>();
+  const spells = new Map<string, HealerSpellRow & { byRank: Map<number, HealerRankRow> }>();
   const spell = (e: LogEvent) => {
     const n = e.ability!.name;
     let r = spells.get(n);
-    if (!r) spells.set(n, (r = { name: n, icon: e.ability!.abilityIcon, casts: 0, mana: 0, effective: 0, overheal: 0, hits: 0, rankSet: new Set() }));
+    if (!r) spells.set(n, (r = { name: n, icon: e.ability!.abilityIcon, casts: 0, mana: 0, effective: 0, overheal: 0, hits: 0, byRank: new Map() }));
     return r;
   };
+  const ofRank = (r: { byRank: Map<number, HealerRankRow> }, e: LogEvent) => {
+    const rank = rankOf(e.ability!.guid);
+    if (!rank) return undefined;
+    let row = r.byRank.get(rank);
+    if (!row) r.byRank.set(rank, (row = { rank, casts: 0, mana: 0, effective: 0, overheal: 0 }));
+    return row;
+  };
   for (const e of mc) {
-    if (e.type !== 'cast' || !e.ability) continue;
+    if (e.type !== 'cast' || !e.ability || bolts.has(e)) continue;
     const r = spell(e);
-    r.casts++;
-    r.rankSet.add(e.ability.guid);
-    if (e.resourceActor === 1) r.mana += manaOf(e)?.cost ?? 0;
+    for (const x of [r, ofRank(r, e)]) {
+      if (!x) continue;
+      x.casts++;
+      x.mana += costOf(e);
+    }
   }
   for (const e of mine) {
     if (!e.ability) continue;
     const r = spell(e);
-    r.effective += e.amount ?? 0;
-    r.overheal += e.overheal ?? 0;
+    for (const x of [r, ofRank(r, e)]) {
+      if (!x) continue;
+      x.effective += e.amount ?? 0;
+      x.overheal += e.overheal ?? 0;
+    }
     r.hits++;
   }
   const spellRows = [...spells.values()]
     .filter((r) => r.effective || r.casts)
     .sort((a, b) => b.effective - a.effective || b.casts - a.casts)
-    .map(({ rankSet, ...r }) => (rankSet.size > 1 ? { ...r, ranks: [...rankSet].sort((a, b) => a - b) } : r));
+    .map(({ byRank, ...r }) => {
+      // Cast ranks only: a rank that just healed was cast before the pull.
+      const ranks = [...byRank.values()].filter((x) => x.casts).sort((a, b) => b.rank - a.rank);
+      return ranks.length > 1 ? { ...r, ranks } : r;
+    });
 
   // Cancels and tank preheals, from the cast pairs (cast start -> finished cast).
   const begins = mc.filter((e) => e.type === 'begincast');
@@ -353,17 +460,11 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     if (h?.sourceID === id) saves++;
   }
 
-  // Activity in 100 ms ticks: cast start to finish, or one GCD for instants.
+  // Activity and idle time, without the breaks the fight gives the whole raid.
   const ticks = Math.floor(dur * 10);
-  const busy = new Uint8Array(ticks + 1);
-  const mark = (from: number, to: number) => {
-    for (let k = Math.max(0, Math.floor((from - T0) / 100)); k <= Math.min(ticks, Math.floor((to - T0) / 100)); k++) busy[k] = 1;
-  };
-  for (let i = 0; i < mc.length; i++) {
-    const e = mc[i];
-    if (e.type === 'begincast') mark(e.timestamp, log.finishOf(i).end);
-    else if (!log.hadStart(i)) mark(e.timestamp, e.timestamp + 1500);
-  }
+  const busy = castingTicks(m, log);
+  const stopped = breakTicks(m);
+  let breakTime = 0;
   let aliveTicks = 0;
   let busyTicks = 0;
   let need = 0;
@@ -372,6 +473,10 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
   for (let k = 0; k < ticks; k++) {
     const t = T0 + k * 100;
     if (!m.alive(id, t)) continue;
+    if (stopped[k]) {
+      breakTime++;
+      continue;
+    }
     aliveTicks++;
     if (busy[k]) busyTicks++;
     if (watch.some((p) => m.alive(p, t) && m.hpAt(p, t) < NEEDED_PCT)) {
@@ -381,6 +486,11 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
   }
 
   const dead = m.deadSec(id);
+  // Without the talents, or with some the table doesn't know, nothing is ruled out.
+  const untalented =
+    talents?.talentsString && !talents.unknownTalents?.length
+      ? Object.entries(COOLDOWN_TALENTS[spec.className] ?? {}).filter(([, at]) => !talentRank(talents.talentsString!, at!)).map(([name]) => name)
+      : [];
 
   // Upkeep of the spec's buffs/HoTs on others.
   const upkeep: HealerUpkeep[] = [];
@@ -396,6 +506,8 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
       if ((e.type === 'removebuff' || e.type === 'refreshbuff') && !seen.has(e.targetID)) open.set(e.targetID, T0);
       seen.add(e.targetID);
       if (e.type === 'applybuff') open.set(e.targetID, e.timestamp);
+      // Refreshed after the log lost sight of it: up again from here at the latest.
+      else if (e.type === 'refreshbuff') open.set(e.targetID, open.get(e.targetID) ?? e.timestamp);
       else if (e.type === 'removebuff' && open.has(e.targetID)) {
         up.set(e.targetID, (up.get(e.targetID) ?? 0) + e.timestamp - open.get(e.targetID)!);
         open.delete(e.targetID);
@@ -432,6 +544,7 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     manaGained: [...gained].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount),
     manaWasted,
     cooldowns,
+    ...(untalented.length ? { untalented } : {}),
     spells: spellRows,
     overheal: {
       ownChoice: ownChoice / ov,
@@ -461,10 +574,50 @@ export function healerMetrics(m: FightModel, id: number): HealerMetrics {
     saves,
     activity: aliveTicks ? busyTicks / aliveTicks : 0,
     idleWhileNeeded: { sec: idle / 10, ofSec: need / 10 },
+    ...(breakTime ? { breakSec: breakTime / 10 } : {}),
     upkeep,
     dispels: mc.filter((e) => e.type === 'cast' && DISPELS.has(e.ability?.name ?? '')).length,
     context: { raidHealers: m.healers.size, raidDtps: m.raidDtps, healPerRaidDamage: m.raidDtps * dur ? effective / (m.raidDtps * dur) : 0 },
   };
+}
+
+/**
+ * The mana Innervate gave a healer. The log shows the buff but no mana from it, so it's what the mana bar did while it was
+ * up (less what they spent and got from elsewhere) beyond what it does the rest of the kill.
+ */
+function innervateMana(m: FightModel, id: number, bar: { t: number; mana: number }[], casts: { t: number; cost: number }[]) {
+  const windows: [number, number][] = [];
+  let since: number | undefined;
+  for (const e of m.buffs) {
+    if (e.targetID !== id || e.ability?.name !== 'Innervate') continue;
+    if (e.type === 'removebuff') {
+      // Two at once (from two druids) end one after the other.
+      if (since === undefined && windows.length) windows[windows.length - 1][1] = e.timestamp;
+      else windows.push([since ?? m.T0, e.timestamp]);
+      since = undefined;
+    } else since ??= e.timestamp;
+  }
+  if (since !== undefined) windows.push([since, Math.min(m.T1, since + INNERVATE_MS)]);
+  if (!windows.length || bar.length < 2) return 0;
+  // A cast's logged mana is from before its cost.
+  const restored = (from: { t: number; mana: number }, to: { t: number; mana: number }) =>
+    to.mana -
+    from.mana +
+    casts.reduce((s, c) => s + (c.t >= from.t && c.t < to.t ? c.cost : 0), 0) -
+    m.resources.reduce((s, e) => s + (e.targetID === id && e.resourceChangeType === 0 && e.timestamp > from.t && e.timestamp <= to.t ? (e.resourceChange ?? 0) - (e.waste ?? 0) : 0), 0);
+  let during = 0;
+  let ms = 0;
+  for (const [a, b] of windows) {
+    const from = bar.findLast((x) => x.t <= a) ?? bar[0];
+    const to = bar.find((x) => x.t >= b) ?? bar[bar.length - 1];
+    if (to.t <= from.t) continue;
+    during += restored(from, to);
+    ms += to.t - from.t;
+  }
+  const [first, end] = [bar[0], bar[bar.length - 1]];
+  const rest = end.t - first.t - ms;
+  const usual = rest > 0 ? Math.max(0, (restored(first, end) - during) / rest) : 0;
+  return Math.max(0, Math.round(during - usual * ms));
 }
 
 /**
@@ -525,6 +678,10 @@ function carrionSwarmSec(m: FightModel, id: number) {
   if (since !== undefined) ms += Math.max(0, end - since);
   return ms / 1000;
 }
+
+/** Never under this, and a healer had mana to spare: no potion was missed. */
+const RAN_LOW = 0.4;
+export const ranLow = (h: Pick<HealerMetrics, 'mana'>) => !!h.mana && !h.mana.free && h.mana.lowest < RAN_LOW;
 
 // Overheal from the healer's own choices, as a share of all healing they put out (shared: the
 // healer score in the browser needs it too).
@@ -619,6 +776,7 @@ export function healerDeaths(m: FightModel): HealerDeath[] {
       hp: points.slice(-6).map(([pt, v]) => [Math.round((pt - t) / 100) / 10, v] as [number, number]),
       healers: [...m.healers.keys()].map((h) => ({
         name: m.name(h),
+        ...(h !== id && !m.alive(h, t) ? { dead: true } : {}),
         casts: m.casts
           .filter((e) => e.sourceID === h && e.type === 'cast' && e.timestamp >= from && e.timestamp <= t)
           .slice(-3)

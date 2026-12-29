@@ -15,6 +15,7 @@ const MATCH: Record<HealerAnalysis['group']['match'], { label: string; pill: str
   close: { label: 'Close match', pill: 'ok' },
   loose: { label: 'Looser match', pill: 'acc' },
   assignment: { label: 'Closest assignment', pill: 'warn' },
+  otherBoss: { label: 'Other bosses', pill: 'warn' },
   raid: { label: 'Your own kill', pill: 'warn' },
   none: { label: 'No peers found', pill: 'bad' },
 };
@@ -88,7 +89,7 @@ function HealerKpis({ analysis: a }: { analysis: HealerAnalysis }) {
     <section className="kpis">
       {kpi('hpm', 'Healing per mana')}
       {kpi('ownOverheal', 'Overheal by choice')}
-      {kpi('potions', 'Potions & runes', 'Mana potions and Dark/Demonic Runes used on this kill.')}
+      {kpi('potions', 'Potions & runes', `Mana potions and Dark/Demonic Runes used on this kill.${row('potions')?.higherIsBetter ? '' : ' Not judged when you never ran low on mana.'}`)}
       {kpi('idle', 'Idle while needed')}
       {hps && (
         <Kpi
@@ -164,7 +165,7 @@ function PeerMatch({ analysis: a, onTab }: { analysis: HealerAnalysis; onTab: (t
   );
 }
 
-const RESPONSE_KEYS = ['reaction', 'answered', 'first', 'saves', 'idle', 'cancelLost', 'preheal'];
+const RESPONSE_KEYS = ['reaction', 'answered', 'first', 'saves', 'activity', 'idle', 'cancelLost', 'preheal'];
 
 export function HealerPage({
   analysis: a,
@@ -226,7 +227,7 @@ export function HealerPage({
           <RowTable
             title="Reacting and saving"
             subtitle="How quickly you answer someone dropping, the saves you made, and time lost to idling or cancelled casts."
-            rows={a.judged.filter((r) => RESPONSE_KEYS.includes(r.key))}
+            rows={[...a.judged, ...a.context].filter((r) => RESPONSE_KEYS.includes(r.key))}
             peers={a.peers}
           />
           <section className="panel">

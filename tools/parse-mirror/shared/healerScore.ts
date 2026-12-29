@@ -21,8 +21,17 @@ const HABITS: ScoreMetric[] = ['hpm', 'ownOverheal', 'idle', 'reaction'];
 /**
  * How the inputs are measured: raised when a habit's definition changes, with the pool rebuilt on it. Kills a browser
  * kept from before are then fetched again. 2: heals over time count in overheal and reaction, mana on heals only.
+ * 3: idle without the breaks a boss gives the raid, Penance's mana, no healing per mana where casts are free.
  */
-export const INPUTS_VERSION = 2;
+export const INPUTS_VERSION = 3;
+
+/**
+ * How much of the score is HPS; the habits are the rest. Half, but with two healers what one heals the other can't: their HPS
+ * parts mirror each other (-0.45 on the pool's kills), and so did their scores (-0.24). At a quarter they don't (-0.02), and a
+ * healer's own kills are about as alike as before (0.39, was 0.43). With three it's as with four or five: their scores hardly
+ * mirror each other (-0.10), and less HPS only makes a healer's own kills less alike.
+ */
+export const hpsWeight = (healers: number) => (healers <= 2 ? 0.25 : 0.5);
 
 /** Fewer timed reactions than this say little: on one or two, the same healer's kills are no more alike than anyone's. */
 export const MIN_REACTIONS = 3;
@@ -84,12 +93,14 @@ export interface HealerScoreRef {
 }
 
 export interface HealerScore {
-  /** The average of the parts. It bunches up around 50 (nobody is best at everything), so it isn't shown as it is. */
+  /** The average of the habits and the HPS, by hpsWeight. It bunches up around 50 (nobody is best at everything), so it isn't shown as it is. */
   score: number;
   /** The share of the spec's kills in the pool with a lower score (0-100), read like a parse. This is what's shown. */
   percentile: number;
   /** Percentile per metric (higher is better), for the metrics the healer has. */
   parts: Partial<Record<ScoreMetric, number>>;
+  /** The share of the score that is HPS (hpsWeight). */
+  hpsWeight: number;
 }
 
 /** Overheal by the healer's own choice, as a share of all their healing. */
@@ -191,8 +202,9 @@ export function healerScore(s: HealerScoreInputs, ref: HealerScoreRef, encounter
   const habits = HABITS.map((k) => parts[k]).filter((v): v is number => v !== undefined);
   // Idle and reaction need someone to drop low: a calm kill for a tank healer may have neither.
   if (habits.length < 2 || parts.hps === undefined) return undefined;
-  const score = (habits.reduce((a, b) => a + b, 0) / habits.length + parts.hps) / 2;
-  return { score, percentile: spec.scores ? percentile(score, spec.scores) : score, parts };
+  const weight = hpsWeight(s.healers);
+  const score = (1 - weight) * (habits.reduce((a, b) => a + b, 0) / habits.length) + weight * parts.hps;
+  return { score, percentile: spec.scores ? percentile(score, spec.scores) : score, parts, hpsWeight: weight };
 }
 
 /**

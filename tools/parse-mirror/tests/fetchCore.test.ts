@@ -47,6 +47,12 @@ test('answers: JSON back, refusals and failures through the hooks', async () => 
   assert.equal(calls(), 1);
 });
 
+test('a blocked IP address fails at once, also where the browser hides the Retry-After', async () => {
+  const calls = answering(() => Response.json({ status: 429, error: 'Too many requests from this IP address.' }, { status: 429 }));
+  await assert.rejects(fetchJson('https://x', new Limiter(1), hooks), /failed 429 .*this IP address/);
+  assert.equal(calls(), 1);
+});
+
 test('a short Retry-After is waited out, then the request is sent again', async () => {
   const calls = answering(
     () => new Response('', { status: 429, headers: { 'Retry-After': '0.01' } }),

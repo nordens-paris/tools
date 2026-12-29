@@ -111,9 +111,10 @@ export function RowTable({ title, subtitle, rows, peers, byTone }: { title: stri
   );
 }
 
-/** Share of healing, healing per mana and overheal per spell, you vs the peer medians. */
+/** Casts a minute, share of healing, healing per mana and overheal per spell, you vs the peer medians; your ranks under the spells you cast more than one of. */
 export function SpellTable({ analysis: a }: { analysis: HealerAnalysis }) {
-  const ranks = a.you.spells.filter((s) => s.ranks);
+  const total = a.you.spells.reduce((s, x) => s + x.effective, 0);
+  const minutes = Math.max(1, a.you.durationSec - (a.you.deadSec ?? 0)) / 60;
   // With no peers there's nothing to put after the slash.
   const peers = a.peers.length > 0;
   return (
@@ -123,8 +124,8 @@ export function SpellTable({ analysis: a }: { analysis: HealerAnalysis }) {
           <h2>Spells</h2>
           <p className="sub">
             {peers
-              ? "What your healing came from, next to the peers (medians; healing per mana only over peers who cast the spell). Bigger gaps in healing per mana usually mean the spell landed on targets that didn't need all of it."
-              : 'What your healing came from.'}
+              ? "What your healing came from and how often you cast it, next to the peers (medians; healing per mana only over peers who cast the spell). Bigger gaps in healing per mana usually mean the spell landed on targets that didn't need all of it."
+              : 'What your healing came from and how often you cast it.'}
           </p>
         </div>
       </div>
@@ -133,7 +134,10 @@ export function SpellTable({ analysis: a }: { analysis: HealerAnalysis }) {
           <thead>
             <tr>
               <th>Spell</th>
-              <th className="num">Casts</th>
+              <th className="num">
+                Casts/min
+                <Hint text="Casts per minute alive. Heals that come by themselves (a proc, a totem's ticks) have none." />
+              </th>
               <th>Share of healing</th>
               <th className="num">Healing per mana</th>
               <th className="num">Overheal</th>
@@ -142,15 +146,20 @@ export function SpellTable({ analysis: a }: { analysis: HealerAnalysis }) {
           <tbody>
             {a.spells.map((s) => {
               const hpmTone = s.you.healPerMana !== null && s.peers.healPerMana !== null ? (s.you.healPerMana < s.peers.healPerMana * 0.85 ? 'bad' : s.you.healPerMana > s.peers.healPerMana * 1.15 ? 'good' : '') : '';
+              const ranks = a.you.spells.find((x) => x.name === s.name)?.ranks ?? [];
               return (
-                <tr key={s.name}>
+                <Fragment key={s.name}>
+                <tr>
                   <td>
                     <span className="spell-name">
                       {s.icon && <img src={abilityIcon(s.icon)} alt="" />}
                       {s.name}
                     </span>
                   </td>
-                  <td className="num mono">{s.you.casts || '–'}</td>
+                  <td className="num mono" title={`You cast it ${s.you.casts} times`}>
+                    {s.you.casts ? s.you.perMin.toFixed(1) : '–'}
+                    {peers && <span className="muted"> / {s.peers.perMin ? s.peers.perMin.toFixed(1) : '–'}</span>}
+                  </td>
                   <td>
                     <div className="share-bars" title={peers ? `You ${pct(s.you.share)} · peers ${pct(s.peers.share)} (${s.peers.users} of ${a.peers.length} cast it)` : undefined}>
                       <div className="share-bar you" style={{ width: `${s.you.share * 100}%` }} />
@@ -169,15 +178,24 @@ export function SpellTable({ analysis: a }: { analysis: HealerAnalysis }) {
                     {peers && <span className="muted"> / {s.peers.users ? pct(s.peers.overheal) : '–'}</span>}
                   </td>
                 </tr>
+                {ranks.map((r) => (
+                  <tr key={r.rank} className="muted small">
+                    <td style={{ paddingLeft: 34 }}>Rank {r.rank}</td>
+                    <td className="num mono" title={`You cast it ${r.casts} times`}>
+                      {(r.casts / minutes).toFixed(1)}
+                    </td>
+                    <td className="mono">{pct(total ? r.effective / total : 0)}</td>
+                    <td className="num mono">{r.mana && !a.you.mana?.free ? (r.effective / r.mana).toFixed(1) : '–'}</td>
+                    <td className="num mono">{r.effective + r.overheal ? pct(r.overheal / (r.effective + r.overheal)) : '–'}</td>
+                  </tr>
+                ))}
+                </Fragment>
               );
             })}
           </tbody>
         </table>
       </div>
-      <div className="muted small">
-        {peers && 'Each cell: you / peers.'}
-        {ranks.length > 0 && ` Ranks used: ${ranks.map((s) => `${s.name} (${s.ranks!.length})`).join(', ')}.`}
-      </div>
+      <div className="muted small">{peers && 'Each cell: you / peers. Ranks are yours only, highest first, where you cast more than one.'}</div>
     </section>
   );
 }
@@ -240,6 +258,7 @@ export function PeerTable({ analysis: a }: { analysis: HealerAnalysis }) {
                 </td>
                 <td>
                   <span className="muted small">
+                    {p.peer.boss && `${p.peer.boss} · `}
                     {p.peer.raidRanking ? `${p.peer.raidRanking.guild ?? 'Raid'} · ${p.peer.raidRanking.metric} #${p.peer.raidRanking.rank}` : 'This kill'} · {fmtTime(p.durationSec)}
                   </span>
                 </td>
@@ -322,7 +341,7 @@ export function DeathList({ analysis: a }: { analysis: HealerAnalysis }) {
             <ul className="death-healers">
               {d.healers.map((h) => (
                 <li key={h.name} className={h.name === a.you.name ? 'you' : ''}>
-                  <span className="strong">{h.name}</span> <span className="muted">{h.casts.length ? h.casts.join(' · ') : 'no casts'}</span>
+                  <span className="strong">{h.name}</span> <span className="muted">{[...h.casts, ...(h.dead ? ['dead'] : [])].join(' · ') || 'no casts'}</span>
                 </li>
               ))}
             </ul>

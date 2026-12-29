@@ -721,7 +721,7 @@ a.spell-name:hover { color: var(--accent); }
 .ov-others { background: var(--accent); }
 .ov-bounce { background: var(--warn); }
 .ov-hot { background: var(--range); }
-.ov-proc { background: var(--gold); }
+.ov-proc { background: var(--q4); }
 i.sw.ov-own, i.sw.ov-others, i.sw.ov-bounce, i.sw.ov-hot, i.sw.ov-proc { border-radius: 2px; }
 .deaths { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
 .death { border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: var(--raised); min-width: 0; }

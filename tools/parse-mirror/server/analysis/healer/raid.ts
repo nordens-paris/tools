@@ -7,7 +7,7 @@ import type { HealerMetrics, HealerRaidRow, HealerRaidSummary } from '../../../s
 import type { WclReader } from '../../wcl/reader.ts';
 import type { WclFightsResponse } from '../../wcl/types.ts';
 import { fetchHealerFight } from './data.ts';
-import { healerDeaths, healerMetrics, ownOverheal } from './metrics.ts';
+import { healerDeaths, healerMetrics, ownOverheal, ranLow } from './metrics.ts';
 import { FightModel } from './model.ts';
 
 const POTIONS = ['Mana potion', 'Dark Rune', 'Demonic Rune'];
@@ -30,7 +30,8 @@ export function raidRow(h: HealerMetrics, kill?: number, minor = false): HealerR
     healPerMana: h.mana?.healPerMana,
     overhealPct: h.overhealPct,
     ownOverheal: ownOverheal(h),
-    manaEnd: h.deadAtEnd ? undefined : h.mana?.end,
+    manaEnd: h.deadAtEnd || h.mana?.free ? undefined : h.mana?.end,
+    ranLow: ranLow(h),
     potions: own.filter((c) => POTIONS.includes(c.name)).length,
     cooldowns: own.filter((c) => !POTIONS.includes(c.name)).length,
     idleSec: h.idleWhileNeeded.sec,

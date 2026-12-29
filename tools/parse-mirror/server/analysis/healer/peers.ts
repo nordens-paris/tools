@@ -13,12 +13,16 @@ import { TANK_ICON, type HealerSpec, healerSpecFor } from '../../specs/healers.t
 import { unlessOutage, type WclReader } from '../../wcl/reader.ts';
 import type { WclRaidRanking } from '../../wcl/types.ts';
 import { isPending } from '../characters.ts';
-import { rankingZoneOf } from '../../wcl/forever.ts';
+import { RAID_ZONES } from '../../raids.ts';
+import { FREE_MANA_BOSSES, rankingZoneOf } from '../../wcl/forever.ts';
 import { median } from '../stats.ts';
 
 const PEERS = 5;
 /** Candidate raids looked at before settling for fewer peers. */
 const MAX_RAIDS = 40;
+/** With nobody on the boss: this many other bosses of the raid, and candidate raids on each. */
+const OTHER_BOSSES = 3;
+const OTHER_BOSS_RAIDS = 16;
 const MAX_DEATHS = 2;
 /**
  * Median healing parse percentile a peer needs over their kills this tier. Parses rank HPS, which
@@ -41,6 +45,7 @@ export interface HealerPeerQuery {
   dtpsPerHealer: number;
   /** Our own raid, never a peer. */
   report: string;
+  maxRaids?: number;
 }
 
 /** A healer found in a candidate raid. */
@@ -95,6 +100,49 @@ async function consistency(client: WclReader, name: string, server: string, regi
   return parses.length ? { pending: parses.length } : undefined;
 }
 
+const ROLE_TEXT: Record<HealerRole, string> = { tank: 'tank healers', mixed: 'healers splitting tanks and raid', raid: 'raid healers' };
+
+/** The peers of the last step: how many of them do have your assignment. */
+export function assignmentText(label: string, role: HealerRole, alike: number, of: number) {
+  const who = alike === of ? `they're ${ROLE_TEXT[role]} like you, but further from your share on tanks` : alike ? `${alike} of these ${of} are ${ROLE_TEXT[role]} like you, the others are the closest assignments` : 'these are the closest assignments';
+  return `Too few ${label}s with your exact assignment were found in clean raids like yours: ${who}.`;
+}
+
+/**
+ * Healers of the spec on other bosses of the raid, for when the boss itself gave none (Discipline Priests, mostly). The
+ * nearest encounters first, until there are enough.
+ */
+export async function findOtherBossPeers(client: WclReader, q: HealerPeerQuery, bossName: (id: number) => string, log: (msg: string) => void = () => {}): Promise<HealerPeerGroup | undefined> {
+  const raid = Object.values(RAID_ZONES).find((z) => q.encounterId >= z.encounters[0] && q.encounterId <= z.encounters[1]);
+  if (!raid) return undefined;
+  const [from, to] = raid.encounters;
+  const others = Array.from({ length: to - from + 1 }, (_, i) => from + i)
+    .filter((id) => id !== q.encounterId && !FREE_MANA_BOSSES.has(id))
+    .sort((a, b) => Math.abs(a - q.encounterId) - Math.abs(b - q.encounterId))
+    .slice(0, OTHER_BOSSES);
+  const peers: HealerPeer[] = [];
+  let raidsChecked = 0;
+  let you: HealerPeerGroup['you'] | undefined;
+  for (const encounterId of others) {
+    log(`Looking on ${bossName(encounterId)}`);
+    const g = await findHealerPeers(client, { ...q, encounterId, maxRaids: OTHER_BOSS_RAIDS }, log);
+    you = g.you;
+    raidsChecked += g.raidsChecked;
+    peers.push(...g.peers.filter((p) => !peers.some((x) => x.name === p.name && x.server === p.server)).map((p) => ({ ...p, boss: bossName(encounterId) })));
+    if (peers.length >= PEERS) break;
+  }
+  if (!you || !peers.length) return undefined;
+  const kept = peers.slice(0, PEERS);
+  const bosses = [...new Set(kept.map((p) => p.boss!))];
+  return {
+    match: 'otherBoss',
+    description: `No consistent ${q.spec.label}s were found in clean raids like yours on this boss, so these healed ${bosses.join(' and ')}. Only what doesn't depend on the boss is judged: potions, cooldowns, cancelled casts and upkeep.`,
+    you,
+    peers: kept,
+    raidsChecked,
+  };
+}
+
 export async function findHealerPeers(client: WclReader, q: HealerPeerQuery, log: (msg: string) => void = () => {}): Promise<HealerPeerGroup> {
   const role = roleOf(q.tankShareIcon);
   const you = { healers: q.healers, dtpsPerHealer: q.dtpsPerHealer, role, tankShareIcon: q.tankShareIcon };
@@ -126,6 +174,7 @@ export async function findHealerPeers(client: WclReader, q: HealerPeerQuery, log
     { match: 'assignment', raid: (r) => Math.abs(r.healers - q.healers) <= 1 && gap(r) <= 0.4, fits: () => true },
   ];
 
+  const maxRaids = q.maxRaids ?? MAX_RAIDS;
   const picked: (HealerPeer & { tier: HealerPeerGroup['match'] })[] = [];
   const rejected = new Set<string>();
   const found = new Map<string, Candidate[]>();
@@ -136,12 +185,12 @@ export async function findHealerPeers(client: WclReader, q: HealerPeerQuery, log
     const tierRaids = raids.filter(tier.raid);
     const poolOf = () => tierRaids.flatMap((r) => found.get(keyOf(r)) ?? []);
     // Check raids a batch at a time, until there are enough healers to choose from.
-    for (let i = 0; i < tierRaids.length && raidsChecked < MAX_RAIDS; i += SCAN_BATCH) {
+    for (let i = 0; i < tierRaids.length && raidsChecked < maxRaids; i += SCAN_BATCH) {
       if (new Set(poolOf().filter(fits).map((c) => c.name)).size >= CONSIDER) break;
       const batch = tierRaids
         .slice(i, i + SCAN_BATCH)
         .filter((r) => !found.has(keyOf(r)))
-        .slice(0, MAX_RAIDS - raidsChecked);
+        .slice(0, maxRaids - raidsChecked);
       raidsChecked += batch.length;
       await Promise.all(batch.map(async (r) => found.set(keyOf(r), await healersIn(client, r, q.spec).catch(unlessOutage([] as Candidate[])))));
     }
@@ -190,11 +239,14 @@ export async function findHealerPeers(client: WclReader, q: HealerPeerQuery, log
   }
 
   const match: HealerPeerGroup['match'] = !picked.length ? 'none' : picked.some((p) => p.tier === 'assignment') ? 'assignment' : picked.some((p) => p.tier === 'loose') ? 'loose' : 'close';
-  const roleText = role === 'tank' ? 'tank healers' : role === 'mixed' ? 'healers splitting tanks and raid' : 'raid healers';
+  const roleText = ROLE_TEXT[role];
+  const alike = picked.filter((p) => roleOf(p.tankShareIcon) === role).length;
   const description = {
     close: `${q.spec.label}s, ${roleText} like you, from clean, well-run raids with ${q.healers} healers and about your damage per healer, who parse well on most of their kills.`,
     loose: `${q.spec.label}s, ${roleText} like you, from clean raids with ${q.healers - 1}–${q.healers + 1} healers. No closer matches were found.`,
-    assignment: `No ${q.spec.label}s with your assignment were found in clean raids like yours, so these are the closest assignments.`,
+    assignment: assignmentText(q.spec.label, role, alike, picked.length),
+    otherBoss: '',
+    raid: '',
     none: `No consistent ${q.spec.label}s were found in clean raids like yours on this boss.`,
   }[match];
   const unchecked = picked.some((p) => !p.consistency)

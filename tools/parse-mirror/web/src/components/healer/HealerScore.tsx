@@ -29,14 +29,17 @@ function Big({ label, value, main, hint, children }: { label: string; value?: nu
   );
 }
 
-/** One part of the score: a bar to its percentile, with the four weeks' average as a mark. */
-function Part({ label, kill, weeks }: { label: string; kill?: number; weeks?: number }) {
+/** One part of the score: a bar to its percentile, with the four weeks' average as a mark. `other`: only the four weeks have it, not this kill. */
+function Part({ label, kill, weeks, other }: { label: string; kill?: number; weeks?: number; other?: boolean }) {
   const v = kill ?? weeks;
   if (v === undefined) return null;
   const mark = kill !== undefined && weeks !== undefined && Math.abs(kill - weeks) >= 1 ? weeks : undefined;
   return (
     <div className="hs-part">
-      <span>{label}</span>
+      <span>
+        {label}
+        {other && <div className="muted small">Not on this kill: your last 4 weeks</div>}
+      </span>
       <div className="hs-track">
         <div className={`hs-fill ${pctClass(shownScore(v))}`} style={{ width: `${Math.max(1, v)}%` }} />
         {mark !== undefined && <i style={{ left: `${mark}%` }} title={`Last 4 weeks: ${shownScore(mark)}`} />}
@@ -83,6 +86,8 @@ function ScoreWithPool({ analysis: a }: { analysis: HealerAnalysis }) {
   const mine = a.scores?.find((s) => s.name === a.you.name)?.inputs;
   const kill: HealerScore | undefined = a.kill && mine ? healerScore(mine, scoreRef, a.encounter.id) : undefined;
   const n = rolling.kills.length;
+  const fewHealers = (kill?.hpsWeight ?? 0.5) < 0.5;
+  const hpsShare = !kill ? 'part of the score' : fewHealers ? `${Math.round(kill.hpsWeight * 100)}% of the score` : 'the other half';
   const mean = (get: (s: HealerScore) => number | undefined) => {
     const xs = rolling.kills.map((k) => get(k.score)).filter((v): v is number => v !== undefined);
     return xs.length ? xs.reduce((s, v) => s + v, 0) / xs.length : undefined;
@@ -122,7 +127,7 @@ function ScoreWithPool({ analysis: a }: { analysis: HealerAnalysis }) {
     (n ? `${n} kill${n === 1 ? '' : 's'} · ${steadiness(n)}` : rolling.loading ? 'Finding your kills…' : 'No scored kills yet') +
     (left ? ` · ${left} left out` : '');
 
-  const part = ({ key, label }: (typeof SCORE_METRICS)[number]) => <Part key={key} label={label} kill={kill?.parts[key]} weeks={mean((s) => s.parts[key])} />;
+  const part = ({ key, label }: (typeof SCORE_METRICS)[number]) => <Part key={key} label={label} kill={kill?.parts[key]} weeks={mean((s) => s.parts[key])} other={!!kill && kill.parts[key] === undefined} />;
 
   return (
     <section className="panel">
@@ -173,15 +178,20 @@ function ScoreWithPool({ analysis: a }: { analysis: HealerAnalysis }) {
         {(kill || n > 0) && (
           <div className="hs-parts">
             <div className="hs-group">
-              How you heal <span className="muted">half the score</span>
+              How you heal <span className="muted">{!kill ? 'most of the score' : fewHealers ? `${Math.round((1 - kill.hpsWeight) * 100)}% of the score` : 'half the score'}</span>
             </div>
             {SCORE_METRICS.filter((m) => m.key !== 'hps').map(part)}
             <div className="hs-group">
-              How much you heal <span className="muted">the other half</span>
+              How much you heal <span className="muted">{hpsShare}</span>
             </div>
             {SCORE_METRICS.filter((m) => m.key === 'hps').map(part)}
+            {fewHealers && (
+              <div className="small muted">
+                {mine!.healers > 1 ? `With ${mine!.healers} healers, how much you heal depends on the other as much as on you` : 'As the only healer, you heal what there is to heal'}, so it counts for less than the usual half.
+              </div>
+            )}
             <div className="hs-legend small muted">
-              Each bar is a percentile: longer is better.{n > 1 && kill ? ' The upright mark is your last 4 weeks.' : ''}
+              Each bar is a percentile: longer is better.{n > 1 && kill ? ' The upright mark is your last 4 weeks.' : ''}{!kill ? ' From your last 4 weeks.' : ''}
             </div>
           </div>
         )}

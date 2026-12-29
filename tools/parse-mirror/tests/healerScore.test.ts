@@ -113,7 +113,7 @@ test('a pool from TBC kills keeps the score, the split and the held-back check o
   assert.equal(scoreReady(ref), true);
 });
 
-test('the shipped pool is from WoW Forever: every raid boss, and only specs with enough healers', () => {
+test('the shipped pool is from WoW Forever: every raid boss, and every healer spec with enough healers', () => {
   const pool = shipped as unknown as HealerScoreRef;
   assert.equal(pool.game, 'forever');
   assert.equal(scoreReady(pool), true);
@@ -121,13 +121,15 @@ test('the shipped pool is from WoW Forever: every raid boss, and only specs with
   const bosses = [...Array.from({ length: 13 }, (_, i) => 3337 + i), ...Array.from({ length: 9 }, (_, i) => 3483 + i), 251084];
   assert.deepEqual(bosses.filter((b) => !pool.bosses[b]), []);
   for (const [name, spec] of Object.entries(pool.specs)) {
-    assert.equal(Object.keys(spec.metrics).length, spec.healers >= 30 ? 5 : 0, name);
+    assert.ok(spec.healers >= 30, `${name}: ${spec.healers} healers`);
+    assert.equal(Object.keys(spec.metrics).length, 5, name);
     assert.ok(spec.share > 0.5 && spec.share < 2, name);
   }
   // A spec without percentiles isn't scored, but still counts in the healing split, once that is on.
   const kill = [healer('A', 300), healer('B', 300), healer('C', 300)].map((h) => ({ ...h, inputs: { ...h.inputs, spec: 'Discipline Priest' } }));
-  if (!Object.keys(pool.specs['Discipline Priest'].metrics).length) assert.equal(healerScore(kill[0].inputs, pool, 3337), undefined);
-  assert.equal(healingSplit(kill.map((h) => ({ name: h.name, spec: h.inputs.spec, hps: 300 })), { ...pool, splitChecks: true }, 3337)?.shares.length, 3);
+  const few = { ...pool, splitChecks: true, specs: { ...pool.specs, 'Discipline Priest': { ...pool.specs['Discipline Priest'], metrics: {} } } };
+  assert.equal(healerScore(kill[0].inputs, few, 3337), undefined);
+  assert.equal(healingSplit(kill.map((h) => ({ name: h.name, spec: h.inputs.spec, hps: 300 })), few, 3337)?.shares.length, 3);
 });
 
 test('splitChecks: false turns the split and the held-back check off and keeps the score', () => {

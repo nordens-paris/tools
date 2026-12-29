@@ -30,6 +30,11 @@ export class Limiter {
 
 /** Longest Retry-After worth waiting out inside a request; longer, and the request fails with the wait. */
 export const MAX_RETRY_WAIT_MS = 20_000;
+/**
+ * What Warcraft Logs answers (429) when it blocks an IP address, whatever the key: that lasts up to an hour. A browser can
+ * read this but not the Retry-After next to it, which Warcraft Logs doesn't expose to other sites.
+ */
+export const IP_BLOCKED = /too many requests from this IP/i;
 /** A request (body included) that takes longer than this is given up and tried again. Event pages can be a few MB. */
 export const REQUEST_TIMEOUT_MS = 60_000;
 
@@ -49,7 +54,7 @@ export interface FetchHooks {
 
 /**
  * GET a Warcraft Logs v1 URL as JSON: network errors, timeouts and 5xx are tried three times in all, 429 waits as asked
- * (or 15 s, 30 s, 60 s, 120 s) up to five times. The limiter's place is held only while a request is in flight.
+ * (or 15 s, 30 s, 60 s, 120 s) up to five times, but not for a blocked IP address. The limiter's place is held only while a request is in flight.
  */
 export async function fetchJson(url: string, limiter: Pick<Limiter, 'run'>, hooks: FetchHooks): Promise<unknown> {
   for (let attempt = 0; ; attempt++) {
@@ -81,6 +86,7 @@ export async function fetchJson(url: string, limiter: Pick<Limiter, 'run'>, hook
     if (res.status === 429 && attempt < 4) {
       const retryAfterMs = Number(res.headers.get('retry-after')) * 1000;
       if (retryAfterMs > MAX_RETRY_WAIT_MS) throw hooks.tooLong(retryAfterMs);
+      if (!retryAfterMs && IP_BLOCKED.test(body)) throw hooks.failed(res.status, body.slice(0, 200));
       await sleep(retryAfterMs > 0 ? retryAfterMs : 15_000 * 2 ** attempt);
       continue;
     }

@@ -10,31 +10,29 @@ judgment? Investigated in October 2026 with `scripts/healer-score.ts`, `scripts/
 
 ## The WoW Forever pool
 
-`shared/healerScoreRef.json`, built 27 December 2026 from 339 kills: 1,126 healer kills by 477 healers, after 4 kills
+`shared/healerScoreRef.json`, built 29 December 2026 from 547 kills: 1,803 healer kills by 768 healers, after 10 kills
 with an uneven split were left out. One log per guild, spread over the execution rankings from the first page to the
 last, only from after the hotfix of 16 December 2026 that made bosses easier.
 
 | Raid | Kills | Healer kills in the fit | Mean score |
 |---|---|---|---|
-| Hyjal Summit (13 bosses) | 173 | 698 | 50.3 |
-| Barrow Deeps (9 bosses) | 151 | 296 | 49.5 |
-| Onyxia's Lair | 15 | 94 | 48.1 |
-
-(The means are over the scored kills, so without Discipline Priests.)
+| Hyjal Summit (13 bosses) | 329 | 1,243 | 50.2 |
+| Barrow Deeps (9 bosses) | 187 | 384 | 49.3 |
+| Onyxia's Lair | 31 | 176 | 48.9 |
 
 | Spec | Healers | Healer kills |
 |---|---|---|
-| Holy Priest | 155 | 357 |
-| Restoration Druid | 136 | 328 |
-| Restoration Shaman | 103 | 225 |
-| Holy Paladin | 71 | 178 |
-| Discipline Priest | 18 | 38 (not scored) |
+| Holy Priest | 238 | 549 |
+| Restoration Druid | 228 | 537 |
+| Restoration Shaman | 152 | 339 |
+| Holy Paladin | 99 | 247 |
+| Discipline Priest | 57 | 131 |
 
 **Shown as a percentile.** The average of the parts bunches up around 50, because nobody is best at everything: in this pool the
-best kill of all gets 93, and the top 5 % start at about 78. Colored like a parse, almost nothing would be orange. So the page
+best kill of all gets 94, and the top 5 % start at about 78. Colored like a parse, almost nothing would be orange. So the page
 shows where the average sits among the pool's kills of the spec (`percentile` in `HealerScore`, from `scores` in the pool),
 rounded down, in Warcraft Logs' colors. For healers from guilds left out of the pool, 73 % of kills get 25 or more, 50 % get 50,
-26 % get 75 and 5 % get 95, as they should. The four weeks are the average of the kills' percentiles, like an average parse. The
+25 % get 75 and 5 % get 95, as they should. The four weeks are the average of the kills' percentiles, like an average parse. The
 numbers in this document are the average of the parts, unless they say percentile.
 
 **How the habits are measured since 27 December 2026.** The first Forever pool used TBC's definitions, which left heals over
@@ -54,6 +52,18 @@ The share of drops answered is on the page, but not in the score: from kill to k
 (0.34 from kill to kill, was 0.36): the change makes it fairer to druids and priests, not steadier. Kills a browser scored before are fetched again,
 as the two can't be compared (`INPUTS_VERSION` in `shared/healerScore.ts`).
 
+**Changed on 29 December 2026** (`INPUTS_VERSION` 3; the same kills measured again from the cache, and 208 more fetched):
+
+- **HPS counts for less with few healers** (`hpsWeight`). With two healers, what one heals the other can't: their HPS parts correlate −0.44, and so their
+  scores −0.28, on 340 healer kills. With HPS at a quarter instead of half that's −0.09, and a healer's own kills are about as alike (0.40, was 0.43). A
+  two-healer score moves 8 points in the median, and one in ten 20 or more. With three healers it stays half, as with four and five: at half their scores
+  correlate −0.09, −0.04 and −0.07, and less HPS makes a healer's own kills less alike (with three 0.31 at a third, 0.35 at half). The first pool had only 68
+  healer kills with three healers, too few to tell, so 40 raids with three healers in Hyjal and 4 on Onyxia were added (`healer-pool.ts --healers=3`).
+- **Idle leaves out the breaks a boss gives the raid** (`breakTicks` in `healer/metrics.ts`): 13 s per healer kill on Sonya and Del'lynar, 7 on
+  Gharalis, 3 on Kathris and Onyxia, about 1 or less elsewhere. Idle on Del'lynar goes from 29 % to 25 %, elsewhere under 2 points.
+- **Penance's mana counts** (the log says 0), which takes a Discipline Priest's healing per mana down by 9 % in the median.
+- **No healing per mana on Well of Sorrow**, where casts are free: the score there is the other three habits and HPS.
+
 **How big it has to be.** Tried on the TBC pool: scores from a pool of 240 random kills were 1.5 points off the full
 pool's in the median and 4.7 or more for one in ten, and from 80 kills 4.0 and 11.2. (The small pools were drawn from the
 full one, so the larger sizes look a little better than they are.)
@@ -61,27 +71,29 @@ full one, so the larger sizes look a little better than they are.)
 **What was checked** (`healer-score-ref.ts` prints most of it):
 
 - **It works for healers the pool hasn't seen.** Scored against a pool without their own guild, healers average 49.7, and
-  a score moves 1.2 points (one in ten over 3.4).
-- **It follows the healer, not the raid.** The score correlates −0.02 with damage taken per healer, 0.03 with the number of
-  healers, −0.03 with kill time and 0.00 with the raid's page in the execution ranking. Raw HPS: 0.76 with damage per
-  healer and −0.44 with the number of healers. Two healers of the same raid aren't alike (−0.09), the same healer on two
-  kills is (0.34).
-- **It's about as steady as in TBC.** From one raid night to another 0.32, with up to 3 kills a night, against 0.49 with 8
+  a score moves 1.0 points (one in ten over 2.7).
+- **It follows the healer, not the raid.** The score correlates −0.01 with damage taken per healer, 0.03 with the number of
+  healers, −0.04 with kill time and 0.05 with the raid's page in the execution ranking. Raw HPS: 0.73 with damage per
+  healer and −0.45 with the number of healers. Two healers of the same raid aren't alike (−0.04), the same healer on two
+  kills is (0.41).
+- **It's about as steady as in TBC.** From one raid night to another 0.39, with up to 3 kills a night, against 0.49 with 8
   kills in TBC. That's only 14 healers (the same kills gave 0.53 with the old definitions), too few to say much, so the page still uses TBC's figure for how far an average can be trusted.
-- **Reaction time adds little** from kill to kill (0.14), but the score is as steady with it as without (0.34
-  and 0.35), so it stays, as in TBC.
+- **Reaction time adds little** from kill to kill (0.15), but the score is as steady with it as without (0.40
+  and 0.41), so it stays, as in TBC.
 
 **Extreme values are pulled in before the fit.** One Holy Paladin healed 270 per point of mana where the rest do about 4, and
 that one kill made the fit expect 16 from a paladin with a normal kill. Values more than three quartile ranges outside the
 middle half now count as that far out (`reined` in `healer-score-ref.ts`). It only changes the fit; the healer's own score
 still uses the real value.
 
-**Discipline Priests aren't scored yet.** There are only 18 of them. Tried anyway, those from a guild left out of the pool
-average 51, but a score moves 2.5 points, about twice as much as the other specs. A spec needs 30 healers in the pool (`MIN_HEALERS`); below that it only keeps its usual
+**Discipline Priests are scored since 29 December 2026.** Only about one raid in five brings one, so the first pool had 18. `healer-pool.ts --spec` looks through more
+raids from the same ranking pages and takes the ones with a Discipline Priest. Those from a guild left out of the pool average 50, and a score moves 1.6 points, against
+0.8–1.2 for the other specs (2.5 with the first 18). Picking raids from the spec's own healing rankings instead doesn't work: those stop at 2,000, best parses first, and
+89 kills picked from the first 600 average 63 on the finished score. A spec needs 30 healers in the pool (`MIN_HEALERS`); below that it only keeps its usual
 share of the healing, for the healing split.
 
-**The boss correction** is largest for The Restoration of Ala'ro (76 on average before it) and Torment of the Sayaad (32).
-With 11–18 kills a boss it's pulled towards 0 more than in TBC, so a few bosses still sit 2–5 points off their healers'
+**The boss correction** is largest for The Restoration of Ala'ro (77 on average before it) and Kathris the Haunted (39).
+With 12–31 kills a boss it's pulled towards 0 more than in TBC, so a few bosses still sit about 2 points off their healers'
 own average.
 
 **Uneven splits and holding back are off for now** (`splitChecks: false` in the pool, `SPLIT_CHECKS` in

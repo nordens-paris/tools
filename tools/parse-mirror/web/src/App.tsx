@@ -37,6 +37,7 @@ import { TopPlayers } from './components/TopPlayers.tsx';
 import { GroupContext } from './group.ts';
 import { HEALER_TABS, tankTabs } from './roleTabs.ts';
 import { parseRoute, rememberLast, routeUrl, type Route } from './route.ts';
+import { healerEveningOf } from './healerEvening.ts';
 import { eveningOf } from './tankEvening.ts';
 
 // Pages most visits never open (a DPS fight is the usual one) load when first shown, to keep the first download small.
@@ -64,6 +65,12 @@ function keep<T>(cache: Map<string, T>, key: string, value: T) {
   cache.delete(key);
   cache.set(key, value);
   if (cache.size > KEPT_ANALYSES) cache.delete(cache.keys().next().value!);
+}
+
+/** What a tank's or healer's kills of a raid have in common, from those opened so far. */
+function raidEvening(raid: RaidSummary, opened: RoleAnalysis[]) {
+  const own = opened.filter((x) => x.report === raid.report && x.you.source === raid.player.source);
+  return raid.player.healer ? healerEveningOf(own.filter((x) => x.kind === 'healer')) : eveningOf(own.filter((x) => x.kind === 'tank'));
 }
 
 export function App() {
@@ -438,7 +445,7 @@ export function App() {
                 <RaidOverview
                   raid={raidShown}
                   loading={loading}
-                  evening={eveningOf([...roleCache.current.values()].filter((x): x is TankAnalysis => x.kind === 'tank' && x.report === raidShown.report && x.you.source === raidShown.player.source))}
+                  evening={raidEvening(raidShown, [...roleCache.current.values()])}
                   onOpen={(fight) => openFight(raidShown.report, fight, raidShown.player.source)}
                   onProgress={() => openProgress(raidShown.report, raidShown.player.source)}
                   onGuild={() => openGuild(raidShown.report)}

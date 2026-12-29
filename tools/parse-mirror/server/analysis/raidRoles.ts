@@ -31,6 +31,13 @@ export async function roleRowsOn(
   return { healing: model.healers.has(source) ? raidRow(healerMetrics(model, source), model.data.fight.boss) : undefined };
 }
 
+/** The page without healer and tank rows, when they couldn't be fetched: the DPS rows still stand, and each kill can still be opened. */
+export const withoutRoleRows = (summary: RaidSummary, why: string): RaidSummary => ({
+  ...summary,
+  rolesFailed: why,
+  player: { ...summary.player, supported: true, rolesPending: undefined },
+});
+
 /** Puts the rows on the bosses and decides whether the player was a tank or healer on most kills. */
 export function applyRoleRows(summary: RaidSummary, rows: Map<number, RoleRows>): RaidSummary {
   const bosses = summary.bosses.map((b) => ({ ...b, healing: rows.get(b.fight)?.healing ?? b.healing, tanking: rows.get(b.fight)?.tanking ?? b.tanking }));

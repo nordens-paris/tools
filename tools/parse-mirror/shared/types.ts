@@ -687,6 +687,8 @@ export interface RaidSummary {
   startTime?: number;
   /** Parses couldn't be fetched (a rate limit): why, for a note on the page. */
   parsesFailed?: string;
+  /** The browser couldn't fetch the healer and tank rows on the visitor's key: why. The kills then only have DPS. */
+  rolesFailed?: string;
   /** healer: they healed on most kills; the boss table then shows healing instead of DPS. */
   /** healer / tank: they healed or tanked on most kills. healerLocked: may be a healer or tank, but
    * those views need the visitor's own key on this site. */
@@ -724,8 +726,17 @@ export interface HealerSpellRow {
   effective: number;
   overheal: number;
   hits: number;
-  /** Spell IDs cast, when more than one rank was used. */
-  ranks?: number[];
+  /** By rank, highest first, when more than one was cast. */
+  ranks?: HealerRankRow[];
+}
+
+/** One rank of a healing spell. */
+export interface HealerRankRow {
+  rank: number;
+  casts: number;
+  mana: number;
+  effective: number;
+  overheal: number;
 }
 
 export interface HealerCooldownUse {
@@ -736,6 +747,8 @@ export interface HealerCooldownUse {
   manaPct?: number;
   /** Cast by someone else on the healer (Innervate, Power Infusion). */
   from?: string;
+  /** Cast by the healer on someone else (the same two): used, but not for their own mana or healing. */
+  to?: string;
 }
 
 export interface HealerUpkeep {
@@ -798,16 +811,21 @@ export interface HealerMetrics {
     lowest: number;
     end: number;
     secBelow10: number;
-    /** Effective healing per point of mana spent on heals. */
-    healPerMana: number;
+    /** Effective healing per point of mana spent on heals. Unset where the boss makes casts free. */
+    healPerMana?: number;
+    /** The boss makes casts free (Well of Sorrow): mana says nothing about how they healed. */
+    free?: boolean;
     /** Mana spent on spells that don't heal (dispels, totems, damage), in all and per spell. */
     other: number;
     otherSpells: { name: string; amount: number }[];
   };
+  /** From the log, and Innervate worked out from the mana bar (the log has no number for it). */
   manaGained: { name: string; amount: number }[];
   /** Mana gains lost to a full mana bar. */
   manaWasted: number;
   cooldowns: HealerCooldownUse[];
+  /** Cooldowns from a talent this healer doesn't have, by the names in `cooldowns`. */
+  untalented?: string[];
   spells: HealerSpellRow[];
   overheal: OverhealSplit;
   castsClean: number;
@@ -821,14 +839,16 @@ export interface HealerMetrics {
    */
   reaction: { drops: number; answered: number; timed: number; medianSec?: number; firstResponder?: number };
   saves: number;
-  /** Share of the time alive spent casting (0-1). */
+  /** Share of the time alive spent casting (0-1), without the breaks in `breakSec`. */
   activity: number;
   /** Seconds as Teron's ghost after Shadow of Death (0 elsewhere). */
   ghostSec?: number;
   /** Seconds with Carrion Swarm's healing cut (Anetheron only, 0 if never hit). */
   carrionSwarmSec?: number;
-  /** Seconds not casting while someone they heal was below 70%. */
+  /** Seconds not casting while someone they heal was below 70%, without the breaks in `breakSec`. */
   idleWhileNeeded: { sec: number; ofSec: number };
+  /** Seconds in which the fight stopped the whole raid: no healer cast and the others hardly did (0 or unset without any). */
+  breakSec?: number;
   upkeep: HealerUpkeep[];
   dispels: number;
   context: { raidHealers: number; raidDtps: number; healPerRaidDamage: number };
@@ -847,8 +867,8 @@ export interface HealerDeath {
   damage5s: { name: string; amount: number }[];
   /** HP % in the last seconds, [seconds before death, pct]. */
   hp: [number, number][];
-  /** What each healer cast in the window. */
-  healers: { name: string; casts: string[] }[];
+  /** What each healer cast in the window. `dead`: they were dead themselves. */
+  healers: { name: string; casts: string[]; dead?: boolean }[];
 }
 
 export interface HealerFightSummary {
@@ -863,6 +883,8 @@ export interface HealerFightSummary {
 
 export interface HealerPeer {
   name: string;
+  /** The boss they healed, when it isn't yours (match 'otherBoss'). */
+  boss?: string;
   server?: string;
   region?: string;
   report: string;
@@ -877,10 +899,10 @@ export interface HealerPeer {
 
 export interface HealerPeerGroup {
   /**
-   * How strictly the peers match: same healers and damage, looser, or only the closest assignment. `raid`: no
-   * ranked raids gave peers, so they're the other healers of your spec in your own kill.
+   * How strictly the peers match: same healers and damage, looser, or only the closest assignment. When no ranked raids
+   * on the boss gave peers: `otherBoss`, healers of your spec on other bosses of the raid, or `raid`, those in your own kill.
    */
-  match: 'close' | 'loose' | 'assignment' | 'raid' | 'none';
+  match: 'close' | 'loose' | 'assignment' | 'otherBoss' | 'raid' | 'none';
   description: string;
   you: { healers: number; dtpsPerHealer: number; role: HealerRole; tankShareIcon: number };
   peers: HealerPeer[];
@@ -894,6 +916,8 @@ export interface HealerFinding {
   tab: HealerTab;
   title: string;
   detail: string;
+  /** What it's called when it comes back on several kills of a raid (web/src/healerEvening.ts); unset for what isn't a habit. */
+  habit?: string;
 }
 
 /** One compared number. null = no data for that player. */
@@ -916,9 +940,10 @@ export interface HealerRow {
 export interface HealerSpellCompare {
   name: string;
   icon?: string;
-  you: { share: number; healPerMana: number | null; casts: number; overheal: number };
-  /** Peer medians; healPerMana only over peers who cast it. */
-  peers: { share: number; healPerMana: number | null; overheal: number; users: number };
+  /** `perMin`: casts per minute alive. */
+  you: { share: number; healPerMana: number | null; casts: number; perMin: number; overheal: number };
+  /** Peer medians; healPerMana and overheal only over peers who cast it. */
+  peers: { share: number; healPerMana: number | null; perMin: number; overheal: number; users: number };
 }
 
 export interface HealerAnalysis {
@@ -995,6 +1020,8 @@ export interface HealerRaidRow {
   manaEnd?: number;
   /** Mana potions and runes. */
   potions: number;
+  /** Mana was short at some point, so a potion would have helped. */
+  ranLow?: boolean;
   /** Other cooldowns used (Divine Favor, Nature's Swiftness...). */
   cooldowns: number;
   idleSec: number;

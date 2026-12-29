@@ -83,7 +83,17 @@ for (const s of db.spellIcons) spellNames[s.id] = s.name;
 // The database only has icons for spells the UI shows; procs the sim casts from the game files (Flame Wrath,
 // guardian attacks) are named in the generated spell data.
 const spellData = path.join(src, 'sim/core/spelldata/spells_auto_gen.go');
+// The rank of every healing spell by ID, for the healer page's spells by rank.
+const HEALS = [
+  'Lesser Heal', 'Heal', 'Greater Heal', 'Flash Heal', 'Renew', 'Prayer of Healing', 'Prayer of Mending', 'Holy Nova', 'Power Word: Shield', 'Penance',
+  'Holy Light', 'Flash of Light', 'Holy Shock', "Light's Vigil",
+  'Healing Wave', 'Lesser Healing Wave', 'Chain Heal', 'Riptide', 'Healing Stream Totem',
+  'Healing Touch', 'Regrowth', 'Rejuvenation', 'Wild Growth', 'Tranquility',
+];
+const healRanks = {};
 if (fs.existsSync(spellData)) {
+  const ranked = /^\t\{ID: (\d+), Name: "((?:[^"\\]|\\.)*)", Rank: "Rank (\d+)"/gm;
+  for (const [, id, name, rank] of fs.readFileSync(spellData, 'utf8').matchAll(ranked)) if (HEALS.includes(name)) healRanks[id] = Number(rank);
   const line = /^\t\{ID: (\d+), Name: "((?:[^"\\]|\\.)*)"/gm;
   for (const [, id, name] of fs.readFileSync(spellData, 'utf8').matchAll(line)) spellNames[id] ??= JSON.parse(`"${name}"`);
   // WoW Forever's foods cast "Nutritious Food", which hands its value to a Well Fed aura many foods share (1249520
@@ -145,6 +155,7 @@ write('spell-names.json', spellNames);
 write('procs.json', procs);
 write('npcs.json', { npcs, zones });
 write('tank-stats.json', tankStats);
+write('heal-ranks.json', healRanks);
 
 // The stances each warrior spell can be cast in, from the game data's stance mask (SpellShapeshift: forms 17-19 are
 // Battle, Defensive and Berserker Stance), which the sim enforces. Spells usable in any stance are left out. By id and,

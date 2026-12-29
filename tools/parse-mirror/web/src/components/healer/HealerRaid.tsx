@@ -10,7 +10,7 @@ import { raidHealers } from '../../roles.ts';
 import { fmt, fmtTime, medianOf as median, wclUrl } from '../../format.ts';
 import { Hint } from '../Hint.tsx';
 import { BossArrow, BossCell, BossRow } from '../RaidChecks.tsx';
-import { pctClass } from '../RaidOverview.tsx';
+import { ConsumesCell, pctClass } from '../RaidOverview.tsx';
 import { iconOf, pct } from './HealerTables.tsx';
 
 const ROLE = { tank: 'Tanks', mixed: 'Both', raid: 'Raid' } as const;
@@ -103,7 +103,7 @@ export function HealerBossTable({ raid, onOpen, loading }: { raid: RaidSummary; 
       <div className="panel-head">
         <div>
           <h2>Boss kills</h2>
-          <p className="sub">Your healing on each kill. Click a boss to compare with healers of your spec and assignment from well-run raids.</p>
+          <p className="sub">Your healing on each kill. Click a boss to compare with healers of your spec and assignment from well-run raids; after two or more, what they have in common shows above.</p>
         </div>
       </div>
       <div className="table-scroll">
@@ -131,6 +131,10 @@ export function HealerBossTable({ raid, onOpen, loading }: { raid: RaidSummary; 
                 Idle
                 <Hint text="Seconds not casting while someone you heal was under 70%." />
               </th>
+              <th>
+                Consumes
+                <Hint text="What you had at the pull: flask, food, weapon oil and elixirs. In the reference raids, healers without a flask score about 10 points lower than those with one on the same kill, and the same goes for food and for oil." />
+              </th>
               <th />
             </tr>
           </thead>
@@ -156,11 +160,14 @@ export function HealerBossTable({ raid, onOpen, loading }: { raid: RaidSummary; 
                         {pct(h.overhealPct)} <span className="muted">({pct(h.ownOverheal)})</span>
                       </td>
                       <td className="num mono">{h.manaEnd !== undefined ? pct(h.manaEnd) : '–'}</td>
-                      <td className={`num mono ${h.potions ? '' : 'tone-bad'}`}>{h.potions}</td>
+                      <td className={`num mono ${h.potions || h.ranLow === false ? '' : 'tone-bad'}`} title={!h.potions && h.ranLow === false ? 'You never ran low on mana' : undefined}>
+                        {h.potions}
+                      </td>
                       <td className="num mono">{h.idleSec.toFixed(0)} s</td>
+                      <ConsumesCell boss={b} potions={false} />
                     </>
                   ) : (
-                    <td colSpan={8} className="muted small">
+                    <td colSpan={9} className="muted small">
                       Not healing on this kill
                     </td>
                   )}
@@ -315,7 +322,7 @@ export function HealerRaidPanel({ report, onFight }: { report: string; onFight: 
                     const split = splits.get(b.fight);
                     const share = r && split?.shares.find((x) => x.name === r.name)?.share;
                     const hb = r && b.heldBack?.find((x) => x.name === r.name);
-                    const bad = !!hb || (view === 'potions' && r && !r.potions) || (view === 'split' && split?.uneven && share !== undefined && share < HELD_BACK);
+                    const bad = !!hb || (view === 'potions' && r && !r.potions && r.ranLow !== false) || (view === 'split' && split?.uneven && share !== undefined && share < HELD_BACK);
                     return (
                       <td key={b.fight} className={`num mono ${bad ? 'cell-bad' : ''} ${view === 'score' ? (r?.score !== undefined ? pctClass(shownScore(r.score)) : 'muted') : ''}`}>
                         {r ? (

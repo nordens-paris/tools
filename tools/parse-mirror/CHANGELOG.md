@@ -9,6 +9,33 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.33 (29 December 2026) · Windows package
+
+From a review of the healer pages: 43 kills, compared with healers from other raids, on 22 of the 23 raid bosses.
+
+- **Mana advice that fits the kill.** A missing potion only counts if you ran low on mana. Mana left over because Innervate came late says so, instead of telling
+  you that you saved too much. A first potion that came too late for a second is pointed out. Cooldowns you have no talent for are no longer missed.
+- **Casting less than the peers** is now advice, with the spells it's about, when it cost healing or left someone low. The Spells tab shows casts per minute
+  next to the peers, and each rank on its own if you cast more than one.
+- **Bosses that stop the whole raid don't count as idle time.** Sonya and Del'lynar take about 13 seconds a kill, Gharalis 7.
+- **Deaths there was time to prevent are one line for all the healers**, not only tank deaths and not one healer's fault. Healers who were dead at the time are marked.
+- **Fewer and fairer findings.** Spells with low healing per mana are one finding, with the overheal behind it. "Peers lean on X" only shows when you're
+  behind. Well of Sorrow, where casts are free, isn't judged on mana.
+- **Discipline Priests:** Penance's mana counts (the log says 0) and its bolts are one cast. With nobody to compare with on the boss, you get peers from the raid's
+  nearest bosses, judged only on what holds on any boss.
+- **Discipline Priests get a healer score**, from 131 kills by 57 of them. The reference is now 1,803 healer kills from 547 kills; it was 1,126 from 339.
+- **The healer score with two healers.** HPS counts for a quarter instead of half, because what one heals the other can't. Everyone's score moves a
+  little, as the reference kills were measured again and there are more of them, so your browser fetches the kills it had saved once more.
+- **The score's bars say when they aren't from this kill.** With too few drops to time, the reaction bar showed your last four weeks without saying so.
+- **Score N more kills** only shows once your kills are found. A click before that was lost.
+- **An Innervate given to someone else** now says who got it, and is no longer called too late for your own mana.
+- **What healers had at the pull** is on their raid page: flask, food, weapon oil and elixirs, with what was missing. Restoration Shamans are now asked for a
+  weapon oil too, also in the guild's recap: three out of four use one.
+- **What comes back all evening**, on a healer's raid page: after you open two or more kills, it shows what they have in common.
+- **Overheal by cause:** procs have their own color; they looked like Chain Heal bounces.
+- **Your own key, blocked:** when Warcraft Logs blocks your internet address, the page says so at once instead of hanging on "Fetching logs". A raid page still shows
+  the DPS rows when the healers and tanks can't be fetched with your key.
+
 ## v0.9.32 (29 December 2026) · Windows package
 
 From a review of the tank pages: 44 kills, each against 5 peers, on all 23 raid bosses.

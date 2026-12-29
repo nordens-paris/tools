@@ -35,7 +35,7 @@ export const NOT_DPS = new Set([
 
 // Weapon oils are only checked for casters and healers: a melee weapon's Windfury Totem enchant
 // comes and goes, so a missing stone at the pull can't be told apart from a totem in between pulses.
-const OIL_USERS = /^(Mage|Warlock|Priest|Paladin-Holy|Druid-(Balance|Restoration))/;
+const OIL_USERS = /^(Mage|Warlock|Priest|Paladin-Holy|Shaman-Restoration|Druid-(Balance|Restoration))/;
 
 type Consumes = NonNullable<GuildFight['consumes']>;
 // Consume categories shown per kill, grouped the way the raid pages show them.

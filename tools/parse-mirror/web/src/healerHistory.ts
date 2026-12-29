@@ -170,7 +170,8 @@ export function useRollingScore(a: HealerAnalysis): RollingScore {
   const self: HealerKillRef = { report: a.report, fight: a.fight, encounterId: a.encounter.id, name: a.encounter.name, startTime: a.startTime };
   const wanted = [...(history?.kills ?? [])];
   if (a.kill && !wanted.some((k) => sameKill(k, self))) wanted.push(self);
-  const missing = wanted.filter((w) => !stored.some((s) => sameKill(s, w)));
+  // None until the kills are found and the saved ones read: until then this kill itself looks missing.
+  const missing = loading ? [] : wanted.filter((w) => !stored.some((s) => sameKill(s, w)));
 
   const fetchMissing = () => {
     if (fetching) return;
