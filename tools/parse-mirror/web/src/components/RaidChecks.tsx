@@ -77,7 +77,10 @@ export function CasterRow({ row, bosses }: { row: RaidUptimeRow; bosses: GuildSu
   if (!row.onCaster) return null;
   return (
     <tr className="caster-row">
-      <td title="How well the shout was kept up, whoever it reached. With more than one warrior: the one who had it longest.">On the warrior</td>
+      <td>
+        On the warrior
+        <Hint text="How well the shout was kept up, whoever it reached. With more than one warrior: the one who had it longest." />
+      </td>
       {bosses.map((b) => {
         const u = row.onCaster![b.fight];
         return u === undefined ? (

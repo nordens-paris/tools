@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import type { HealerAnalysis, HealerDeath, HealerRow } from '../../../../shared/types.ts';
 import { specIcon } from '../../brand.ts';
 import { abilityIcon, fmt, fmtTime, wclUrl } from '../../format.ts';
-import { Hint } from '../Hint.tsx';
+import { Hint, Tip } from '../Hint.tsx';
 
 export const fmtRow = (format: HealerRow['format'], v: number | null) =>
   v === null
@@ -248,7 +248,7 @@ export function PeerTable({ analysis: a }: { analysis: HealerAnalysis }) {
               <td className="num mono">{fmt(you.hps)}</td>
             </tr>
             {a.peers.map((p) => (
-              <tr key={`${p.peer.report}:${p.name}`}>
+              <tr key={`${p.peer.report}:${p.peer.fight}:${p.name}`}>
                 <td>
                   <a className="spell-name" href={wclUrl(p.peer.report, p.peer.fight, p.source, 'healing')} target="_blank" rel="noreferrer">
                     <img src={iconOf(p.icon)} alt="" />
@@ -327,10 +327,10 @@ export function DeathList({ analysis: a }: { analysis: HealerAnalysis }) {
               <img src={iconOf(d.icon)} alt="" />
               <strong>{d.player}</strong>
               <span className="muted mono small">{fmtTime(d.atSec)}</span>
-              <span className={`pill ${KIND[d.kind].pill}`} title={KIND[d.kind].text}>
+              <Tip className={`pill ${KIND[d.kind].pill}`} text={KIND[d.kind].text}>
                 {KIND[d.kind].label}
                 {d.secBelow50 !== undefined && d.kind !== 'burst' ? ` · ${d.secBelow50.toFixed(1)} s under 50%` : ''}
-              </span>
+              </Tip>
               <HpSpark hp={d.hp} />
             </div>
             <div className="small">

@@ -77,6 +77,11 @@ async function save(k: HealerKillScores) {
 /** The same kill from another report (several people log a raid): same boss, pulled within 2 minutes. */
 const sameKill = (a: Pick<HealerKillRef, 'encounterId' | 'startTime'>, b: Pick<HealerKillRef, 'encounterId' | 'startTime'>) => a.encounterId === b.encounterId && Math.abs(a.startTime - b.startTime) < 120_000;
 
+/** Whether a stored kill is this one of a healer's: from the same log, or another's of the same pull with them in it (two raids can pull a boss within two minutes). */
+const isTheirKill = (s: HealerKillScores, w: HealerKillRef, name: string) => (s.report === w.report && s.fight === w.fight) || (sameKill(s, w) && s.healers.some((h) => h.name === name));
+/** The same for two stored kills: the same pull has the same healers. */
+const samePull = (a: Pick<HealerKillScores, 'encounterId' | 'startTime' | 'healers'>, b: Pick<HealerKillScores, 'encounterId' | 'startTime' | 'healers'>) => sameKill(a, b) && a.healers.some((h) => b.healers.some((x) => x.name === h.name));
+
 export interface ScoredKill extends HealerKillRef {
   score: HealerScore;
   split?: HealingSplit;
@@ -94,9 +99,9 @@ export const splitOf = (healers: HealerKillScores['healers'], encounterId: numbe
  */
 export function heldBackOn(fight: Pick<HealerKillScores, 'report' | 'encounterId' | 'startTime' | 'healers'>, stored: HealerKillScores[]): HeldBack[] {
   // Without this kill, and with each other kill once, however many people logged it.
-  const others = stored.filter((k) => !sameKill(k, fight));
+  const others = stored.filter((k) => !samePull(k, fight));
   const sameRaid = others.filter((k) => k.report === fight.report).map((k) => k.healers);
-  const all = others.filter((k, i) => others.findIndex((x) => sameKill(x, k)) === i).map((k) => k.healers);
+  const all = others.filter((k, i) => others.findIndex((x) => samePull(x, k)) === i).map((k) => k.healers);
   const usual = (name: string) => usualShare(sameRaid, name, scoreRef) ?? usualShare(all, name, scoreRef);
   const idle = (name: string) => usualIdle(sameRaid, name) ?? usualIdle(all, name);
   return heldBack({ encounterId: fight.encounterId, healers: fight.healers }, usual, scoreRef, idle);
@@ -121,7 +126,7 @@ export interface RollingScore {
 function scoredFor(name: string, wanted: HealerKillRef[], stored: HealerKillScores[]): ScoredKill[] {
   const out: ScoredKill[] = [];
   for (const w of wanted) {
-    const k = stored.find((s) => sameKill(s, w));
+    const k = stored.find((s) => isTheirKill(s, w, name));
     const inputs = k?.healers.find((h) => h.name === name)?.inputs;
     const score = inputs && healerScore(inputs, scoreRef, w.encounterId);
     if (k && score) out.push({ ...w, score, split: splitOf(k.healers, w.encounterId), heldBack: heldBackOn(k, stored) });
@@ -136,10 +141,10 @@ export function useRollingScore(a: HealerAnalysis): RollingScore {
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState<{ done: number; of: number }>();
   const [error, setError] = useState<string>();
-  const cancelled = useRef(false);
+  /** Counts up with each healer shown: fetching started for an earlier one stops. */
+  const shown = useRef(0);
 
   useEffect(() => {
-    cancelled.current = false;
     // This run's own flag: the ref is reset by the next run, while this one may still be waiting.
     let stale = false;
     setLoading(true);
@@ -162,7 +167,7 @@ export function useRollingScore(a: HealerAnalysis): RollingScore {
     })();
     return () => {
       stale = true;
-      cancelled.current = true;
+      ++shown.current;
     };
   }, [a.id]);
 
@@ -171,7 +176,7 @@ export function useRollingScore(a: HealerAnalysis): RollingScore {
   const wanted = [...(history?.kills ?? [])];
   if (a.kill && !wanted.some((k) => sameKill(k, self))) wanted.push(self);
   // None until the kills are found and the saved ones read: until then this kill itself looks missing.
-  const missing = loading ? [] : wanted.filter((w) => !stored.some((s) => sameKill(s, w)));
+  const missing = loading ? [] : wanted.filter((w) => !stored.some((s) => isTheirKill(s, w, a.you.name)));
 
   const fetchMissing = () => {
     if (fetching) return;
@@ -180,24 +185,26 @@ export function useRollingScore(a: HealerAnalysis): RollingScore {
     const key = getApiKey();
     const wcl = key ? browserClient(key) : undefined;
     let done = 0;
+    const mine = shown.current;
+    const cancelled = () => mine !== shown.current;
     setError(undefined);
     setFetching({ done, of });
     const worker = async () => {
-      for (let k = queue.shift(); k && !cancelled.current; k = queue.shift()) {
+      for (let k = queue.shift(); k && !cancelled(); k = queue.shift()) {
         try {
           const scores = wcl ? await (await healerAnalysis()).healerKillScores(wcl, k.report, k.fight) : await getHealerKill(k.report, k.fight);
           await save(scores);
-          if (!cancelled.current) setStored((s) => [...s.filter((x) => !(x.report === scores.report && x.fight === scores.fight)), scores]);
+          if (!cancelled()) setStored((s) => [...s.filter((x) => !(x.report === scores.report && x.fight === scores.fight)), scores]);
         } catch (err) {
-          if (!cancelled.current) setError((err as Error).message);
+          if (!cancelled()) setError((err as Error).message);
           // Rate limited: the rest would fail the same way.
           if (/rate limit/i.test((err as Error).message)) queue.length = 0;
         }
-        if (!cancelled.current) setFetching({ done: ++done, of });
+        if (!cancelled()) setFetching({ done: ++done, of });
       }
     };
     Promise.all(Array.from({ length: PARALLEL }, worker)).then(() => {
-      if (!cancelled.current) setFetching(undefined);
+      if (!cancelled()) setFetching(undefined);
     });
   };
 

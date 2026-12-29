@@ -28,6 +28,12 @@ export class Limiter {
   }
 }
 
+/**
+ * Warcraft Logs can't be asked for now, whatever the question: rate limited, this address blocked, or no answer at all.
+ * A search over many logs must stop then, instead of taking each failure for a log that can't be read (reader.ts).
+ */
+export class WclOutage extends Error {}
+
 /** Longest Retry-After worth waiting out inside a request; longer, and the request fails with the wait. */
 export const MAX_RETRY_WAIT_MS = 20_000;
 /**
@@ -45,6 +51,8 @@ export interface FetchHooks {
   seen?: (res: Response) => void;
   /** The error for a Retry-After longer than MAX_RETRY_WAIT_MS (the caller may remember the block). */
   tooLong: (retryAfterMs: number) => Error;
+  /** The error when Warcraft Logs has blocked this IP address; the wait is only known where the header can be read. */
+  ipBlocked: (retryAfterMs: number | undefined) => Error;
   /** The error for 401/403, with what Warcraft Logs said, if anything. */
   refused: (said: string | undefined) => Error;
   /** The error for any other failed status; `body` is the start of the answer. */
@@ -79,14 +87,14 @@ export async function fetchJson(url: string, limiter: Pick<Limiter, 'run'>, hook
         continue;
       }
       const why = outcome.error.name === 'TimeoutError' ? 'no answer in time' : outcome.error.message;
-      throw new Error(`Couldn't reach Warcraft Logs (${why}).`);
+      throw new WclOutage(`Couldn't reach Warcraft Logs (${why}).`);
     }
     const { res, body = '' } = outcome;
+    const retryAfterMs = Number(res.headers.get('retry-after')) * 1000;
+    if (res.status === 429 && IP_BLOCKED.test(body)) throw hooks.ipBlocked(retryAfterMs || undefined);
     // Rate limited: wait as long as the server asks, else back off 15s, 30s, 60s, 120s.
     if (res.status === 429 && attempt < 4) {
-      const retryAfterMs = Number(res.headers.get('retry-after')) * 1000;
       if (retryAfterMs > MAX_RETRY_WAIT_MS) throw hooks.tooLong(retryAfterMs);
-      if (!retryAfterMs && IP_BLOCKED.test(body)) throw hooks.failed(res.status, body.slice(0, 200));
       await sleep(retryAfterMs > 0 ? retryAfterMs : 15_000 * 2 ** attempt);
       continue;
     }

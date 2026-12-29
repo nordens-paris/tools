@@ -23,7 +23,7 @@ export function SimPanel({ sim, loading, progress, error, onRetry }: Props) {
       <section className="loading">
         <div className="spinner" />
         <div>
-          <strong>Running WoWSims scenarios…</strong>
+          <strong role="status">Running WoWSims scenarios…</strong>
           <div className="muted small">
             {progress?.total
               ? `In your browser: ${progress.done} of ${progress.total} sims so far (more follow as these finish). Usually 10–40 seconds.`
@@ -38,7 +38,7 @@ export function SimPanel({ sim, loading, progress, error, onRetry }: Props) {
   if (error) {
     return (
       <section className="panel">
-        <div className="banner error">{error}</div>
+        <div className="banner error" role="alert">{error}</div>
         <div>
           <button onClick={onRetry}>Try again</button>
         </div>

@@ -80,14 +80,15 @@ when it's still there, and then builds WebAssembly (`-tags with_db`) and the com
 consumables with their buff IDs, each food's Well Fed aura and value, talent trees, the APLs, spell names from
 `sim/core/spelldata`, warrior stance requirements), generates TypeScript types from the sim's protos, runs
 `tests/simSmoke.test.ts` and typecheck and shows what changed. A renamed field in the request
-therefore fails in typecheck or the smoke test, not for a visitor. The version is shown at the bottom of
+therefore fails in typecheck or the smoke test, not for a visitor. From 1.0.156 to 1.0.164 (29 December 2026) nothing in the extracted data changed, and the same
+requests with the same random seed gave the same DPS to one decimal on 56 of 60 kills (three per DPS spec) and the same threat on 15 tank kills. The rest: Shadow
+within 0.05% (Shadowform isn't cast twice), one Affliction kill 0.75% lower (Amplify Curse's cooldown starts when it's used up) and one Arms kill 0.3% (within noise). The version is shown at the bottom of
 the page.
 
-The patch `request-error-text.patch` makes `raidSimJson` return the protobuf error instead of `null`, so
-an unknown field can be seen. `timed-adds.patch` adds a target AI (preset 99990, "Timed Add") that spawns and dies at
+The patch `timed-adds.patch` adds a target AI (preset 99990, "Timed Add") that spawns and dies at
 the times in its target inputs, so a sim can fight a log's adds; see [Adds](#adds) under The raids. `logged-hits.patch` gives a
 player rage and Enrage at the times in the log, `logged-fears.patch` takes them out while a boss has them feared, `logged-sunders.patch` has other warriors' Sunder Armor land when it did,
-`damage-windows.patch` gives a boss its phases, `consecration-bonus.patch` puts Consecration's bonus on 16 enemies instead of 4, and `totals-json.patch` makes the browser's answers small; see [sim-accuracy.md](sim-accuracy.md#patches-in-wowsims-wowsims-patches).
+`damage-windows.patch` gives a boss its phases, `consecration-bonus.patch` puts Consecration's bonus on 16 enemies instead of 4, and `totals-json.patch` gives the browser its sim calls with JSON in and out, small answers and a readable error for an unknown field; see [sim-accuracy.md](sim-accuracy.md#patches-in-wowsims-wowsims-patches).
 
 ## Consumables and boss mechanics
 

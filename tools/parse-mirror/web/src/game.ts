@@ -15,11 +15,19 @@ export const game = {
   rankingsViaServer: false,
 };
 
+/** Waits between the tries: without the settings, rankings stay off for the whole visit. */
+const RETRY_MS = [500, 2_000];
+
 export async function loadGame() {
-  try {
-    const res = await fetch('/api/config');
-    if (res.ok) Object.assign(game, await res.json());
-  } catch {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch('/api/config');
+      if (res.ok) return void Object.assign(game, await res.json());
+    } catch {
+      // Tried again below.
+    }
     // Keep the defaults; links still work for WoW Forever.
+    if (attempt >= RETRY_MS.length) return;
+    await new Promise((r) => setTimeout(r, RETRY_MS[attempt]));
   }
 }

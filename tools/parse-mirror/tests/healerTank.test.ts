@@ -3,18 +3,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { shareAgainst } from '../server/analysis/stats.ts';
-import { reactionSec } from '../server/analysis/healer/compare.ts';
+import { compareHealer, reactionSec } from '../server/analysis/healer/compare.ts';
+import { isYou } from '../server/analysis/healer/peers.ts';
 import type { HealerFightData } from '../server/analysis/healer/data.ts';
 import { healerMetrics } from '../server/analysis/healer/metrics.ts';
-import { FightModel } from '../server/analysis/healer/model.ts';
+import { FightModel, manaOf } from '../server/analysis/healer/model.ts';
 import { advicePeers } from '../shared/tankPeers.ts';
-import { castGaps, formFinding, mitigationFindings, sameTarget, sunderFinding, tankFindings } from '../server/analysis/tank/compare.ts';
+import { castGaps, formFinding, mitigationFindings, sameKillPeers, sameTarget, sunderFinding, tankFindings } from '../server/analysis/tank/compare.ts';
 import type { TankFightData } from '../server/analysis/tank/data.ts';
 import { bossMeleeOf, mitigationReady, rageOf, spareSunders, tankMetrics } from '../server/analysis/tank/metrics.ts';
 import { SUNDER_ARMOR } from '../server/analysis/debuffCasts.ts';
 import { swingSpread } from '../server/sim/tank.ts';
 import { tankSpecFor } from '../server/specs/tanks.ts';
-import { debuffsOnFilter } from '../server/wcl/fetchCore.ts';
+import { WclOutage, debuffsOnFilter } from '../server/wcl/fetchCore.ts';
 import { deadSpans } from '../shared/death.ts';
 import { INPUTS_VERSION, scoreInputs } from '../shared/healerScore.ts';
 import type { TankMetrics } from '../shared/types.ts';
@@ -52,6 +53,15 @@ const hit = (t: number, left: number, amount = 100) => ({ timestamp: t, type: 'd
 const heal = (t: number, name: string, amount: number, extra: object = {}) => ({ timestamp: t, type: 'heal', sourceID: HEALER, targetID: TANK, amount, ability: spell(name), ...extra });
 const cast = (t: number, name: string, extra: object = {}) => ({ timestamp: t, type: 'cast', sourceID: HEALER, targetID: TANK, ability: spell(name), ...extra });
 const metrics = (part: Record<string, unknown[]>, icon?: string) => healerMetrics(new FightModel(fight(part, icon)), HEALER);
+
+test("a druid's rage in bear form isn't read as mana", () => {
+  // The two layouts of mana, then rage and energy as such logs have them.
+  const of = (r: object) => manaOf({ classResources: [r] } as never);
+  assert.deepEqual(of({ type: 0, amount: 1800, max: 9000, cost: 100 }), { current: 1800, max: 9000, cost: 100 });
+  assert.deepEqual(of({ amount: 9000, max: 100, type: 1800 }), { current: 1800, max: 9000, cost: 100 });
+  assert.equal(of({ amount: 230, max: 1000, type: 1 }), undefined);
+  assert.equal(of({ amount: 100, max: 100, type: 3 }), undefined);
+});
 
 test('dead from a death to the first own cast after it', () => {
   assert.deepEqual(deadSpans([10_000], [5_000, 10_500, 30_000]), [{ from: 10_000, to: 30_000 }], 'a cast within a second of the death was already on its way');
@@ -322,4 +332,23 @@ test('advice needs three peers on the same enemy, unless the whole group is smal
 test('a reaction time needs three reactions', () => {
   const at = (timed: number) => reactionSec({ reaction: { drops: 5, answered: 5, timed, medianSec: 2 } });
   assert.deepEqual([at(1), at(2), at(3)], [null, null, 2]);
+});
+
+test("peers: your own kills elsewhere aren't, and an outage isn't 'nobody found'", async () => {
+  const you = { name: 'Hylda Holy', server: 'PvP' };
+  assert.deepEqual([isYou(you, 'Hylda Holy', 'pvp'), isYou(you, 'Hylda Holy', undefined), isYou(you, 'Hylda Holy', 'Normal'), isYou(you, 'Someone Else', 'PvP'), isYou(undefined, 'Hylda Holy', 'PvP')], [true, true, false, false, false]);
+
+  const model = new FightModel(fight({ healing: [heal(1_000, 'Rejuvenation', 1000)], casts: [cast(500, 'Rejuvenation', mana(100))] }));
+  const group = { match: 'close', description: '', raidsChecked: 1, you: {}, peers: [{ name: 'Peer', report: 'y', fight: 1, raid: {} }] } as never;
+  const compare = (err: Error) => compareHealer({ fights: () => Promise.reject(err) } as never, model, HEALER, group, { start: 0 } as never);
+  await assert.rejects(compare(new WclOutage('Warcraft Logs is rate limiting your key')), /rate limiting your key/);
+  assert.match((await compare(new Error('This report is private.'))).warnings.join(), /Skipped Peer: This report is private/);
+
+  // The other tanks in your own kill, the last resort: one that can't be read is skipped, an outage isn't.
+  const raid = { tanks: [1, 2], healers: new Map(), deaths: () => [], durationSec: 60, icon: () => 'Warrior-Protection', players: new Map() } as never;
+  const report = { fights: [{ id: 1, boss: 1, name: 'Boss', start_time: 0, end_time: 60_000 }], friendlies: [{ id: 2, name: 'Other', type: 'Warrior', icon: 'Warrior-Protection', fights: [{ id: 1 }] }], enemies: [] } as never;
+  const refuse = (err: Error) => () => Promise.reject(err);
+  const others = (err: Error) => sameKillPeers({ events: refuse(err), table: refuse(err), buffs: refuse(err), debuffsOn: refuse(err), bossDebuffs: refuse(err) } as never, 'x', 1, report, raid, 1, tankSpecFor('Warrior-Protection')!, 2);
+  await assert.rejects(others(new WclOutage('Warcraft Logs is rate limiting your key')), /rate limiting your key/);
+  assert.deepEqual(await others(new Error('This report is private.')), []);
 });

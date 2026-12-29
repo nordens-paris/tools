@@ -5,11 +5,11 @@
 // when the race has them.
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { talentRank } from '../data/talents.ts';
+import { CASTER_TRINKETS } from './trinkets.ts';
 import type { SpecConfig } from './types.ts';
 
 /** Offensive racials a priest can have: Troll, Gnome (Eureka!) and Night Elf (Elune's Light). */
 const RACIALS = ['Berserking', 'Eureka!', "Elune's Light"];
-const TRINKETS = ['Eye of the Beast', 'Analyzing Weaknesses', 'Ephemeral Power', 'Mind Quickening', 'Unstable Power', 'Essence of Sapphiron', 'Chromatic Infusion'];
 
 export const priestShadow: SpecConfig = {
   key: 'priest-shadow',
@@ -45,7 +45,7 @@ export const priestShadow: SpecConfig = {
   // One cast event at the start of each channel.
   channels: { 'Mind Flay': 3, Starshards: 6 },
   gcdSec: 1.5,
-  cooldowns: ['Inner Focus', 'Dark Sacrifice', ...RACIALS, 'Restore Mana', ...TRINKETS],
+  cooldowns: ['Inner Focus', 'Dark Sacrifice', ...RACIALS, 'Restore Mana', ...CASTER_TRINKETS],
   castLabels: { 'Restore Mana': 'Mana Potion' },
   uptimes: [],
   debuffUptimes: ['Shadow Word: Pain', 'Devouring Plague', 'Shadow Weaving'],

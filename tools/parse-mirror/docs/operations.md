@@ -112,17 +112,18 @@ The scripts are saved as UTF-8 with BOM; otherwise Windows PowerShell shows non-
 | `WCL_API_KEY` | The server's Warcraft Logs v1 key (from the profile on forever.warcraftlogs.com, "V1 Client Key"). Optional: without it visitors must enter their own |
 | `WCL_API_KEY_2` | Optional: a second v1 key, used only while the first is rate limited (`server/wcl/serverKeys.ts`). It can be of the v2 client's account: the two share 3,600 points an hour, so it stops while fewer than 800 are left, which stay for rankings |
 | `WCL_CLIENT_ID` / `WCL_CLIENT_SECRET` | Warcraft Logs v2 client (forever.warcraftlogs.com/api/clients) for rankings, parses and raid rankings. Server only: set in `.env` and in the Render dashboard, never logged or shown. Without them rankings are empty, and the server writes one warning |
-| `WCL_V2_HOST` | Where the v2 API and tokens are fetched (default `classic.warcraftlogs.com`; `forever.warcraftlogs.com` has no v2 API) |
+| `WCL_V2_HOST` | Where the v2 API and tokens are fetched (default `classic.warcraftlogs.com`, which has Forever's data too; `forever.warcraftlogs.com` answers only clients opted into Warcraft Logs' new rate limits) |
 | `WCL_CONCURRENCY` | Calls to Warcraft Logs at once per key (default 8; all keys together three times that). Each takes about 0.4 s, so this sets the speed; the per-minute limit still applies |
 | `ROLES_NEED_OWN_KEY` | `true`: healer and tank analyses and their panels only run with the visitor's own key, so they don't spend the server's hourly budget. Set in `render.yaml`; off locally. The old name `HEALERS_NEED_OWN_KEY` also works |
 | `SIM_MODE` | `browser` (default) or `cli` (WoWSims on the server; needs `WOWSIMS_CLI`) |
 | `WCL_HOST` | The site v1 report data is fetched from (default `classic.warcraftlogs.com`, which also reads WoW Forever logs) |
 | `SIM_ITERATIONS` | Iterations per sim on kills up to 5 minutes, half for the compared players (default 1000 with `SIM_MODE=browser`, 500 on Render, which sets `RENDER`, and 2500 with `cli`); longer kills get fewer in proportion, for the same noise (`iterationsFor` in `server/sim/scenarios.ts`) |
 | `SIM_PARALLEL` | Sims side by side with `cli` (default: cores minus one, at most 8) |
-| `VISITOR_LOOKUPS_PER_HOUR` | Lookups per hour per visitor on the server's key (default 60, 0 = no limit). With their own key there's no limit |
+| `VISITOR_LOOKUPS_PER_HOUR` | Lookups per hour per visitor on the server's key (default 60, 0 = no limit). One lookup covers 15 calls to Warcraft Logs; what's in the cache costs none. With their own key there's no limit |
 | `MAX_ANALYSES` | Analyses kept in memory (default 50) |
 | `MAX_UPLOADS_MB` | Memory for tank analyses that browsers send for sims, all together (default 64) |
 | `API_PORT` / `PORT` | The server's port. Locally `API_PORT` (5174, from `.env`); hosts like Render set `PORT`, which is used when `API_PORT` isn't set |
+| `PUBLIC_HOST` | The name visitors use when a proxy on the same machine passes them on to a server that only listens on `127.0.0.1`. Without it such a server answers only to `localhost` |
 | `HOST` | Where the server listens. Default: `127.0.0.1` with `API_PORT` (a local install has no login), otherwise every network interface, which hosts need |
 | `WCL_CACHE_MB` | Largest size of `.cache/wcl` and `.cache/armory` together in MB (default 2048). The oldest responses are deleted at startup and every hour |
 | `WCL_MEMORY_CACHE_MB` | Recent Warcraft Logs answers kept parsed in memory, in MB of JSON (default 32; they take about twice that) |
@@ -223,7 +224,8 @@ sudo systemctl enable --now parse-mirror
 
 Put [Caddy](https://caddyserver.com) in front for HTTPS (`reverse_proxy 127.0.0.1:5174` in
 `Caddyfile`) and open only ports 80/443 to the outside. With `API_PORT` in `.env` the server only listens on
-the machine itself, so it can't be reached around Caddy.
+the machine itself, so it can't be reached around Caddy. It then also refuses every name but `localhost`, so add the
+name visitors use to `.env`: `PUBLIC_HOST=parses.example.com` (several with commas).
 
 ## Running it
 
@@ -232,7 +234,10 @@ the machine itself, so it can't be reached around Caddy.
   with the same spec on the same boss (a second Affliction warlock on that boss costs about 7). A healer or tank
   analysis costs up to 140 (peers are shared the same way), and a tank analysis's Sim tab about 10 more per tank; repeat views come from
   the cache. The per-visitor limit
-  (`VISITOR_LOOKUPS_PER_HOUR`) protects the budget: a whole raid page counts as 5 lookups, an analysis as 3.
+  (`VISITOR_LOOKUPS_PER_HOUR`) protects the budget: a whole raid page counts as 5 lookups and an analysis as 3 from the start, and each
+  15 calls beyond those as one more, so an analysis nobody has opened before costs about 6 and a visitor gets about ten of them an hour.
+  When Warcraft Logs blocks the server's address (after some 1,500 calls in an hour, whatever the key), every request
+  fails at once with the wait until the block is over.
   Uploads of tank analyses for sims are limited to 30 an hour per visitor. Don't click "Use New Limits" on Warcraft Logs;
   it lowers the budget to 1,000.
 - **Visitors' own keys** are only stored in their browser, only sent with their own requests,

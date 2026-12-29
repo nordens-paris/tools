@@ -1,5 +1,5 @@
 // Gathers everything we need about one player in one fight from Warcraft Logs.
-import { type OwnDeath, deadSec, ownDeathOf } from '../../shared/death.ts';
+import { type OwnDeath, deadSec, deadTimes, ownDeathOf } from '../../shared/death.ts';
 import { BadRequest } from '../errors.ts';
 import { addsOf, type AbilityOnAdds, type SimAdd } from './adds.ts';
 import { bossTurns, debuffsPerBoss, mainBossArmor, mainBossDebuffs, secondBosses } from './severalBosses.ts';
@@ -256,38 +256,6 @@ export function outcomeOn(o: AbilityOutcome, events: WclEvent[], targets: Set<nu
     critAvg: avg(hits.filter((e) => CRIT_HIT.has(hitTypeOf(e)))),
     ...(o.resists ? { resists: potential ? { resisted, potential } : undefined } : {}),
   });
-}
-
-/**
- * Share of the player's direct shadow hits that landed with Improved Shadow Bolt up (0..100). The
- * debuff's time uptime understates it: warlocks cast into it, and it refreshes on their crits.
- * Each hit's target-side multiplier is amount / unmitigatedAmount; ISB makes it 20% higher, so hits
- * split into two groups. Partially resisted hits are left out (the resist changes the ratio).
- */
-function isbShareOfHits(events: WclEvent[], source: number): number | undefined {
-  const SHADOW = 32;
-  const ratios = new Map<number, number[]>();
-  for (const e of events) {
-    if (e.type !== 'damage' || e.sourceID !== source || e.tick || e.resisted || e.ability?.type !== SHADOW) continue;
-    if (typeof e.amount !== 'number' || typeof e.unmitigatedAmount !== 'number' || e.unmitigatedAmount <= 0) continue;
-    // Crits and normal hits have different ratios; compare each with its own kind.
-    const kind = typeof e.hitType === 'number' ? e.hitType : 1;
-    const seen = ratios.get(kind) ?? [];
-    seen.push(e.amount / e.unmitigatedAmount);
-    ratios.set(kind, seen);
-  }
-  let withIsb = 0;
-  let total = 0;
-  for (const rs of ratios.values()) {
-    const lo = Math.min(...rs);
-    const hi = Math.max(...rs);
-    // One group only (all with ISB or all without, often the few crits of a short kill): this kind
-    // can't tell, so it's left out and the other kind decides.
-    if (hi / lo < 1.12) continue;
-    withIsb += rs.filter((r) => r > lo * 1.1).length;
-    total += rs.length;
-  }
-  return total >= 10 ? (withIsb / total) * 100 : undefined;
 }
 
 /** WoWSims stat index of expertise rating; 10 rating takes 1% off the boss's dodge (base_stats_auto_gen.go). */
@@ -693,11 +661,17 @@ export function castCounts(
   minutes: number,
 ): { casts: AbilityCasts[]; castsByName: Map<string, AbilityCasts> } {
   const castsByName = new Map<string, AbilityCasts>();
+  const byRank = new Map<number, number>();
   for (const e of castEvents) {
     if (e.type !== 'cast' || e.sourceID !== source || !e.ability) continue;
+    byRank.set(e.ability.guid, (byRank.get(e.ability.guid) ?? 0) + 1);
     const existing = castsByName.get(e.ability.name);
     if (existing) existing.casts++;
     else castsByName.set(e.ability.name, { id: e.ability.guid, name: e.ability.name, icon: e.ability.abilityIcon, casts: 1, perMinute: 0 });
+  }
+  for (const e of castEvents) {
+    const cast = e.type === 'cast' && e.sourceID === source && e.ability ? castsByName.get(e.ability.name) : undefined;
+    if (cast && byRank.get(e.ability!.guid)! > byRank.get(cast.mainRank ?? cast.id)!) cast.mainRank = e.ability!.guid;
   }
   const watched = new Set([...spec.trackedCasts.map((t) => t.name), ...spec.gcdAbilities]);
   for (const e of damageEntries) {
@@ -715,27 +689,28 @@ const PLAYER_CLASSES = new Set(['Druid', 'Hunter', 'Mage', 'Paladin', 'Priest', 
 /**
  * How much of the fight the player was acting, and the gaps when they weren't. Cast-time spells are busy from
  * begincast to cast; instants on the GCD take one GCD. Execute is missing from cast events on fresh, so its damage
- * events (`executeHits`) stand in for casts. Times in seconds from the pull. The time the player was dead (`death`) is
+ * events (`executeHits`) stand in for casts. Auto attacks with a cast time count for nothing. Times in seconds from the pull. The time the player was dead (`death`) is
  * neither busy nor idle, and the share is of the time they were alive.
  */
 export function activeTime(
   castEvents: WclEvent[],
   executeHits: WclEvent[],
-  spec: Pick<SpecConfig, 'gcdAbilities' | 'gcdSec' | 'channels' | 'gapThresholdSec'>,
+  spec: Pick<SpecConfig, 'gcdAbilities' | 'gcdSec' | 'channels' | 'gapThresholdSec' | 'autoAttacks'>,
   source: number,
   start: number,
   durationSec: number,
   death?: OwnDeath,
 ): { activePct: number; gaps: { start: number; duration: number }[]; idleSec: number } {
   const gcdSet = new Set(spec.gcdAbilities);
+  const own = castEvents.filter((e) => e.sourceID === source && e.ability && !spec.autoAttacks?.includes(e.ability.name));
   const busy: [number, number][] = [];
   const pending = new Map<number, number>();
   // Channels (Mind Flay, Arcane Missiles) have one cast event at the start: busy until the channel's
   // full length or the player's next action, whichever comes first.
-  const actionTimes = castEvents.filter((e) => e.sourceID === source && (e.type === 'cast' || e.type === 'begincast')).map((e) => (e.timestamp - start) / 1000);
+  const actionTimes = own.filter((e) => e.type === 'cast' || e.type === 'begincast').map((e) => (e.timestamp - start) / 1000);
   let castExecute = false;
-  for (const e of castEvents) {
-    if (e.sourceID !== source || !e.ability) continue;
+  for (const e of own) {
+    if (!e.ability) continue;
     const t = (e.timestamp - start) / 1000;
     if (e.type === 'cast' && e.ability.name === 'Execute') castExecute = true;
     const channelSec = e.type === 'cast' ? spec.channels?.[e.ability.name] : undefined;
@@ -763,13 +738,13 @@ export function activeTime(
     if (last && a <= last[1]) last[1] = Math.max(last[1], Math.min(b, durationSec));
     else merged.push([Math.max(0, a), Math.min(b, durationSec)]);
   }
-  const dead: [number, number] | undefined = death && [death.atSec, death.backAtSec ?? durationSec];
-  const whileDead = ([a, b]: [number, number]) => (dead ? Math.max(0, Math.min(b, dead[1]) - Math.max(a, dead[0])) : 0);
+  const dead = deadTimes(death, durationSec);
+  const whileDead = ([a, b]: [number, number]) => dead.reduce((s, [from, to]) => s + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
   const busySec = merged.reduce((s, [a, b]) => s + Math.max(0, b - a) - whileDead([a, b]), 0);
   const alive = durationSec - (death ? deadSec(death, durationSec) : 0);
   const gaps: { start: number; duration: number }[] = [];
   let prevEnd = 0;
-  const taken = dead ? [...merged, dead].sort((a, b) => a[0] - b[0]) : merged;
+  const taken = [...merged, ...dead].sort((a, b) => a[0] - b[0]);
   for (const [a, b] of [...taken, [durationSec, durationSec] as [number, number]]) {
     // A short gap at the very start is just the pull (pre-cast landing, running in), not idle time.
     const pullGap = prevEnd === 0 && a < 2.5;
@@ -920,20 +895,19 @@ async function collectFight(
   const selfDebuffsTable = reads.selfDebuffs ? named(auraTable(debuffEvents.filter((e) => e.targetID === source), start, end)) : undefined;
   // The combined request also has melee swings, which the casts view leaves out.
   const castEvents = castEventsOf(logEvents, source, start);
-  // When the player died, if they did (the first death), and when they acted again if a resurrection brought them back.
+  // When the player died, if they did, and when they acted again if a resurrection brought them back.
   const death = ownDeathOf(
-    logEvents.filter((e) => e.type === 'death' && e.targetID === source).map((e) => e.timestamp),
+    logEvents.filter((e) => e.type === 'death' && !e.feign && e.targetID === source).map((e) => e.timestamp),
     castEvents.map((e) => e.timestamp),
     start,
     end,
-    { feignDeath: spec.className === 'Hunter', spiritOfRedemption: spec.className === 'Priest' },
+    { spiritOfRedemption: spec.className === 'Priest' },
   );
   // Casts per minute, cast efficiency and active time go by the time the player was alive.
   const alive = durationSec - (death ? deadSec(death, durationSec) : 0);
   const executeHits = spec.executeSpellId ? damageEvents.filter((e) => e.ability?.guid === spec.executeSpellId) : [];
   const combatant = infos.find((i) => i.sourceID === source);
   // Casters: partial resists and which hits had Improved Shadow Bolt are only in the events.
-  const casterHits = spec.caster ? damageEvents : [];
   const resistedBySpell = new Map<number, number>();
   for (const e of damageEvents) {
     if (e.sourceID !== source || !e.ability || e.tick || typeof e.amount !== 'number') continue;
@@ -945,7 +919,6 @@ async function collectFight(
     const resisted = resistedBySpell.get(e.guid) ?? 0;
     return direct ? { resisted, potential: direct + resisted } : undefined;
   };
-  const isbHitPct = isbShareOfHits(casterHits, source);
   // Temporary summons (Infernal, Doomguard) don't count: a warlock can sacrifice their pet and
   // still drop an Infernal.
   // Pet names are localized (a Korean log's Infernal is "지옥불정령"), so go by the summon icon.
@@ -956,7 +929,7 @@ async function collectFight(
   for (const a of selfDebuffsTable?.auras ?? []) if (spec.selfDebuffs?.includes(a.name) && !buffsTable.auras.some((b) => b.name === a.name)) buffsTable.auras.push(a);
   // Only the real cast of abilities that log more (Stormstrike's two weapon hits, Seal of Command's procs).
   if (spec.castIds) {
-    const real = castEvents.filter((e) => !e.ability || spec.castIds![e.ability.name] === undefined || spec.castIds![e.ability.name] === e.ability.guid);
+    const real = castEvents.filter((e) => !e.ability || (spec.castIds![e.ability.name]?.includes(e.ability.guid) ?? true));
     castEvents.splice(0, castEvents.length, ...real);
   }
   if (spec.tickedChannels) foldTickedChannels(castEvents, spec.tickedChannels);
@@ -1194,7 +1167,7 @@ async function collectFight(
       race: raceProto.replace(/^Race/, '').replace(/([a-z])([A-Z])/g, '$1 $2') + (racial || armory ? '' : ' (guess)'),
       durationSec,
       kill: fight.kill ?? false,
-      ...(death ? { diedAtSec: death.atSec, ...(death.backAtSec !== undefined ? { backAtSec: death.backAtSec } : {}) } : {}),
+      ...(death ? { diedAtSec: death.atSec, ...(death.backAtSec !== undefined ? { backAtSec: death.backAtSec } : {}), ...(death.again ? { diedAgain: death.again } : {}) } : {}),
       totalDamage,
       dps: durationSec ? totalDamage / durationSec : 0,
       // All damage, adds included, as Warcraft Logs ranks it, less what the sim can't model (e.g. an Infernal, or the Chili of before its hotfix).
@@ -1216,7 +1189,6 @@ async function collectFight(
       activePct,
       gaps: gaps.slice(0, 25),
       idleSec,
-      ...(isbHitPct !== undefined ? { isbHitPct } : {}),
       ...(hit ? { hit } : {}),
       ...(expertise ? { expertise } : {}),
       ...(pets.pets.length ? { pets: pets.pets.map(({ actor: _actor, ...p }) => p) } : {}),

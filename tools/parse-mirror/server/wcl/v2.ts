@@ -11,12 +11,15 @@
 import type { CharacterRef, GuildRef } from '../../shared/types.ts';
 import { game } from '../game.ts';
 import { RANKINGS_TTL_MS, cachePath, readCache, writeCache } from './client.ts';
-import { Limiter, MAX_RETRY_WAIT_MS, sleep } from './fetchCore.ts';
+import { Limiter, MAX_RETRY_WAIT_MS, WclOutage, sleep } from './fetchCore.ts';
+import { countPoints } from './meter.ts';
 import type { WclParse, WclRaidRanking, WclRaidRankingsResponse, WclRanking, WclRankingsResponse } from './types.ts';
 
 /** Empty answers ("rankings not open yet", nobody ranked) are asked again this soon. */
 export const EMPTY_TTL_MS = 15 * 60 * 1000;
 const POINTS_TTL_MS = 60 * 1000;
+/** Roughly what requests cost of the account's 3,600 points an hour: a character's parses take about 13 over three of them. */
+const POINTS = { usual: 2, bossParses: 9, reportPercentiles: 25 };
 const GUILD_REPORTS_TTL_MS = 60 * 60 * 1000;
 /** Every guild on a server: some 25 requests for a big one, and new guilds are rarely what's searched for. */
 const SERVER_GUILDS_TTL_MS = 24 * 60 * 60 * 1000;
@@ -208,6 +211,9 @@ const rankOf = (percent: number, outOf: number) => Math.min(outOf, Math.max(1, M
 
 const noRankings = <T,>(): { count: number; hasMorePages: boolean; rankings: T[] } => ({ count: 0, hasMorePages: false, rankings: [] });
 
+/** A character Warcraft Logs doesn't have (or not through the log asked). Thrown, so `cached` doesn't keep it as their parses. */
+class NotFound extends Error {}
+
 export interface WclV2Options {
   host?: string;
   clientId?: string;
@@ -253,6 +259,7 @@ export class WclV2 {
   /** Asks for a token. Too many logins (429) and a server that is briefly down are waited out like any other request. */
   private async login(): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
+      let failure: Error | undefined;
       const res = await fetch(`https://${this.host}/oauth/token`, {
         method: 'POST',
         headers: {
@@ -261,12 +268,17 @@ export class WclV2 {
         },
         body: 'grant_type=client_credentials',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
+      }).catch((err: Error) => void (failure = err));
+      if (!res) {
+        if (attempt >= 2) throw new WclOutage(`Couldn't reach Warcraft Logs (${failure?.name === 'TimeoutError' ? 'no answer in time' : failure?.message}).`);
+        await sleep(this.loginRetryMs * 2 ** attempt);
+        continue;
+      }
       if (res.status !== 429 && res.status < 500) return res;
       const retryAfterMs = Number(res.headers.get('retry-after')) * 1000;
       if (res.status === 429 && (retryAfterMs > MAX_RETRY_WAIT_MS || attempt >= 2)) {
         const wait = retryAfterMs > 0 ? ` for another ${Math.ceil(retryAfterMs / 60_000)} min` : '';
-        throw new Error(`Warcraft Logs is rate limiting logins${wait} (too many requests, not wrong credentials).`);
+        throw new WclOutage(`Warcraft Logs is rate limiting logins${wait} (too many requests, not wrong credentials).`);
       }
       if (attempt >= 2) return res;
       await sleep(retryAfterMs > 0 && retryAfterMs <= MAX_RETRY_WAIT_MS ? retryAfterMs : this.loginRetryMs * 2 ** attempt);
@@ -297,7 +309,8 @@ export class WclV2 {
    * One GraphQL request: a fresh token on 401, retries on timeouts, 429 and 5xx as in the v1 client. A place in the
    * limiter is held only while a request is in flight, not during the waits between tries.
    */
-  async query<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  async query<T>(query: string, variables: Record<string, unknown> = {}, points = POINTS.usual): Promise<T> {
+    countPoints(points);
     let refreshed = false;
     for (let attempt = 0; ; attempt++) {
       const token = await this.accessToken();
@@ -320,7 +333,7 @@ export class WclV2 {
           continue;
         }
         const why = outcome.error.name === 'TimeoutError' ? 'no answer in time' : outcome.error.message;
-        throw new Error(`Couldn't reach Warcraft Logs (${why}).`);
+        throw new WclOutage(`Couldn't reach Warcraft Logs (${why}).`);
       }
       const { res, text } = outcome;
       if (res.status === 401 && !refreshed) {
@@ -333,7 +346,7 @@ export class WclV2 {
         const retryAfter = Number(res.headers.get('retry-after'));
         if (retryAfter * 1000 > MAX_RETRY_WAIT_MS) {
           console.warn(`Warcraft Logs v2 rate limited for ${Math.round(retryAfter)} s`);
-          throw new Error(`Warcraft Logs is rate limiting rankings requests for another ${Math.ceil(retryAfter / 60)} min.`);
+          throw new WclOutage(`Warcraft Logs is rate limiting rankings requests for another ${Math.ceil(retryAfter / 60)} min.`);
         }
         await sleep(retryAfter > 0 ? retryAfter * 1000 : 15_000 * 2 ** attempt);
         continue;
@@ -343,7 +356,7 @@ export class WclV2 {
         continue;
       }
       if (res.status === 401 || res.status === 403) throw new Error(`Warcraft Logs refused the v2 request (${res.status}). Check WCL_CLIENT_ID and WCL_CLIENT_SECRET.`);
-      if (!res.ok) throw new Error(`Warcraft Logs v2 failed (${res.status}): ${text.slice(0, 200)}`);
+      if (!res.ok) throw new (res.status === 429 ? WclOutage : Error)(`Warcraft Logs v2 failed (${res.status}): ${text.slice(0, 200)}`);
       const body = JSON.parse(text) as { data?: T; errors?: { message: string }[] };
       if (body.errors?.length) throw new Error(`Warcraft Logs v2: ${body.errors[0].message}`);
       return body.data as T;
@@ -529,10 +542,11 @@ export class WclV2 {
 
   /**
    * The characters Warcraft Logs ranked in a report, as [id, name (lower case), server slug, region (upper case)]. Cached: once the
-   * report's kills are ranked the list doesn't change.
+   * report's kills are ranked the list doesn't change. Read during the raid it can lack people, so while the one `wanted`
+   * isn't on it, it's asked for again soon.
    */
-  private rankedCharacters(code: string) {
-    return this.cached<[number, string, string, string][]>(`ranked-characters/${code}`, (l) => (l.length ? RANKINGS_TTL_MS : EMPTY_TTL_MS), async () => {
+  private rankedCharacters(code: string, wanted: (c: [number, string, string, string]) => boolean) {
+    return this.cached<[number, string, string, string][]>(`ranked-characters/${code}`, (l) => (l.some(wanted) ? RANKINGS_TTL_MS : EMPTY_TTL_MS), async () => {
       const data = await this.query<{ reportData: { report: { rankedCharacters: { id: number; name: string; server: { slug: string; region: { slug: string } | null } | null }[] | null } | null } }>(
         'query ($code: String!) { reportData { report(code: $code) { rankedCharacters { id name server { slug region { slug } } } } } }',
         { code },
@@ -550,8 +564,9 @@ export class WclV2 {
     if (report) {
       const lower = name.toLowerCase();
       const wanted = region.toUpperCase();
-      const ranked = await this.rankedCharacters(report).catch(() => undefined);
-      const hit = ranked?.find(([, n, s, r]) => n === lower && s === serverSlug && r === wanted);
+      const isThem = ([, n, s, r]: [number, string, string, string]) => n === lower && s === serverSlug && r === wanted;
+      const ranked = await this.rankedCharacters(report, isThem).catch(() => undefined);
+      const hit = ranked?.find(isThem);
       if (hit) return hit[0];
       // A report is from one region: asking for the character by name in another one is a wasted request.
       const elsewhere = ranked?.length ? ranked.every(([, , , r]) => r && r !== wanted) : ranked && ((await this.reportRegion(report))?.toUpperCase() ?? wanted) !== wanted;
@@ -572,12 +587,14 @@ export class WclV2 {
   async parses(name: string, server: string, region: string, zone?: number, metric: 'dps' | 'hps' = 'dps', report?: string): Promise<WclParse[]> {
     if (!this.configured()) return this.missing([] as WclParse[]);
     const serverSlug = await this.serverSlug(server, region);
+    const who = `${region}/${serverSlug}/${name.toLowerCase()}`;
     return this.cached(
-      `parses/${region}/${serverSlug}/${name.toLowerCase()}/${zone ?? 0}/${metric}`,
+      `parses/${who}/${zone ?? 0}/${metric}`,
       (p) => (p.length ? RANKINGS_TTL_MS : EMPTY_TTL_MS),
       async () => {
-        const id = await this.characterId(name, serverSlug, region, report);
-        if (id === undefined) return [];
+        // Not found is remembered with the log it was looked up through: another log may have them.
+        const id = await this.cached(`character-id/${who}/${report ?? ''}`, (x) => (x === null ? EMPTY_TTL_MS : RANKINGS_TTL_MS), async () => (await this.characterId(name, serverSlug, region, report)) ?? null);
+        if (id === null) throw new NotFound();
         // The zone's bosses and how often the character killed each; then every kill of those.
         const first = await this.query<{ characterData: { character: { zoneRankings: ZoneRankingsJson } | null } }>(
           `query ($id: Int!, $metric: CharacterPageRankingMetricType, $zone: Int) {
@@ -593,6 +610,7 @@ export class WclV2 {
             characterData { character(id: $id) { ${fields} } }
           }`,
           { id, metric },
+          POINTS.bossParses,
         );
         const character = second.characterData.character ?? {};
         return bosses.flatMap((boss, i) =>
@@ -622,7 +640,10 @@ export class WclV2 {
           }),
         );
       },
-    );
+    ).catch((err: unknown) => {
+      if (err instanceof NotFound) return [];
+      throw err;
+    });
   }
 
   /**
@@ -639,7 +660,7 @@ export class WclV2 {
       type Row = { name: string; server?: { name: string } | null; rankPercent?: number | string | null; totalParses?: number };
       const data = await this.query<{
         reportData: { report: { rankings: { data?: { fightID: number; roles?: Record<string, { characters?: Row[] }> }[] } | null } | null };
-      }>('query ($code: String!) { reportData { report(code: $code) { rankings(playerMetric: dps, compare: Parses, timeframe: Historical) } } }', { code });
+      }>('query ($code: String!) { reportData { report(code: $code) { rankings(playerMetric: dps, compare: Parses, timeframe: Historical) } } }', { code }, POINTS.reportPercentiles);
       return (data.reportData.report?.rankings?.data ?? []).flatMap((f) =>
         Object.values(f.roles ?? {})
           .flatMap((role) => role.characters ?? [])

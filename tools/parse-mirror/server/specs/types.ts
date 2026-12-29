@@ -53,6 +53,8 @@ export interface SpecConfig {
   }[];
   /** Instant abilities that trigger the global cooldown (cast-time spells count from begincast). */
   gcdAbilities: string[];
+  /** Attacks that fire by themselves but log a cast time as a spell does (Auto Shot): no part of the time spent acting. */
+  autoAttacks?: string[];
   /** Channelled spells and their unhasted length in seconds (one cast event, at the start). */
   channels?: Record<string, number>;
   /**
@@ -71,7 +73,7 @@ export interface SpecConfig {
    * Abilities whose name covers more than the cast (by cast name -> the spell ID that is the cast):
    * Stormstrike logs a cast for each weapon's hit, Seal of Command one for each proc.
    */
-  castIds?: Record<string, number>;
+  castIds?: Record<string, number[]>;
   /**
    * Log damage names to read as the sim's for the luck analysis, when the game has two versions of
    * one spell and WoWSims only one (Seal of the Martyr is the Alliance's Seal of Blood).
@@ -258,6 +260,8 @@ export interface PlayerUse {
   used: string[];
   /** Casts per minute alive of each cast in `used`, for castOften. */
   perMinute?: Record<string, number>;
+  /** The spell ID of the rank they cast most, of each cast in `used`. */
+  ranks?: Record<string, number>;
   ownAuras: string[];
   buffs?: string[];
   /** Ticks per second of each of their DoTs on adds, while adds were up. */

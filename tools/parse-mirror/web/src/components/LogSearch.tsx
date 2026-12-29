@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { GuildRef } from '../../../shared/types.ts';
 import { getReport, parseLogUrl, type ReportInfo } from '../api.ts';
@@ -36,14 +36,20 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
   const [guild, setGuild] = useState<GuildRef>();
   const [picked, setPicked] = useState(false);
 
+  // A lookup that's still running when the page or the text changes mustn't open anything.
+  const asked = useRef(0);
+  useEffect(() => () => void ++asked.current, []);
+
   const name = isLink(url) ? '' : url.trim();
   const searching = name.length >= MIN_NAME && !picked;
   const openCharacter = (id: number) => {
+    ++asked.current;
     setPicked(true);
     setError(undefined);
     onCharacter(id);
   };
   const type = (value: string) => {
+    ++asked.current;
     // Warcraft Logs' own search links to characters by name: look that name up.
     setUrl(nameInLink(value) ?? value);
     setPicked(false);
@@ -53,6 +59,8 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
 
   const submit = async (e?: React.FormEvent, value = url) => {
     e?.preventDefault();
+    const mine = ++asked.current;
+    const gone = () => mine !== asked.current;
     setError(undefined);
     const parsed = parseLogUrl(value);
     if (!parsed.report) {
@@ -64,6 +72,7 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
         // Enter opens the character when there's no doubt which; otherwise the list below is there to pick from.
         setPicked(false);
         const found = matchNames(await guildCharacters(guild?.id).catch(() => []), value);
+        if (gone()) return;
         const exact = found.filter((c) => c.name.toLowerCase() === value.trim().toLowerCase());
         if (exact.length === 1 || found.length === 1) openCharacter((exact[0] ?? found[0]).id);
       }
@@ -73,9 +82,10 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
       try {
         parsed.fight = (await getReport(parsed.report)).fights.at(-1)?.id;
       } catch (err) {
-        setError((err as Error).message);
+        if (!gone()) setError((err as Error).message);
         return;
       }
+      if (gone()) return;
     }
     if (parsed.source) {
       setReport(undefined);
@@ -85,11 +95,12 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
     }
     try {
       const info = await getReport(parsed.report);
+      if (gone()) return;
       setReport({ ...info, code: parsed.report });
       // A fight that isn't a boss fight (trash, a dungeon run without a boss pull) isn't in the list: the whole raid.
       setFight(parsed.fight !== undefined && info.fights.some((f) => f.id === parsed.fight) ? parsed.fight : WHOLE_RAID);
     } catch (err) {
-      setError((err as Error).message);
+      if (!gone()) setError((err as Error).message);
     }
   };
 
@@ -167,7 +178,7 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
             Analyze
           </button>
         </form>
-        {error && <div className="banner error popover">{error}</div>}
+        {error && <div className="banner error popover" role="alert">{error}</div>}
         {picker}
         {names}
       </div>
@@ -189,7 +200,7 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
           {loading ? 'Analyzing…' : 'Analyze'}
         </button>
       </form>
-      {error && <div className="banner error">{error}</div>}
+      {error && <div className="banner error" role="alert">{error}</div>}
       {picker}
       {names}
     </>

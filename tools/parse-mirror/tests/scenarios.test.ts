@@ -166,11 +166,16 @@ test('a player who died is held against the sim of the time they were alive, by 
   assert.ok(Math.abs(died.executionPct - (100 * you.fight.simComparableDps) / ((1000 * 1000) / 2800)) < 1e-6);
   const of = (name: string) => died.abilities!.find((a) => a.name === name)!;
   assert.ok(Math.abs(of('Execute').simDps) < 1e-9 && Math.abs(of('Execute').simCasts) < 1e-9);
-  assert.ok(Math.abs(of('Bloodthirst').simCasts - 10) < 1e-9);
   // The abilities add up to the sim of the time alive, all of it Bloodthirst here.
   assert.ok(Math.abs(of('Bloodthirst').simDps - 1_000_000 / 2800) < 1e-6);
+  // Casts go with the damage: each Bloodthirst is worth what it is in the sim (600 DPS from 20 casts).
+  assert.ok(Math.abs(of('Bloodthirst').simDps / of('Bloodthirst').simCasts - 600 / 20) < 1e-9);
   // Brought back at 70%: a fifth of the Bloodthirst, no Execute.
   assert.ok(Math.abs((await mineOf({ diedAtSec: sec * 0.5, backAtSec: sec * 0.7 })).deadSimDps! - 400_000 / 2800) < 1e-6);
+  // And dead again from 90%.
+  const twice = await mineOf({ diedAtSec: sec * 0.5, backAtSec: sec * 0.7, diedAgain: [{ atSec: sec * 0.9 }] });
+  assert.ok(twice.deadSimDps! > 400_000 / 2800 + 100, String(twice.deadSimDps));
+  assert.ok(Math.abs(twice.deadSec! - sec * 0.3) < 1e-6);
   // Nobody to go by: the share of the time.
   assert.ok(Math.abs((await mineOf({ diedAtSec: sec / 2 }, false)).deadSimDps! - 500) < 1e-6);
 });
@@ -202,6 +207,34 @@ test('your own sim failing fails the run', async () => {
   await assert.rejects(runScenarios(stored(), fakeRun((r) => Math.round(r.encounter.duration) !== PEER_SEC), 20), /WoWSims failed: test/);
 });
 
+test('a run ended partway fails once, with no rejection left over to stop the server', async () => {
+  const stray: unknown[] = [];
+  const onStray = (err: unknown) => stray.push(err);
+  process.on('unhandledRejection', onStray);
+  try {
+    for (const after of [0, 1, 3, 6, 10]) {
+      const answer = fakeRun(() => false);
+      const waiting = new Set<(err: Error) => void>();
+      let sims = 0;
+      let ended = false;
+      const running = runScenarios(stored(), (request) => {
+        if (ended) return Promise.reject(new Error('ended'));
+        return sims++ < after ? answer(request) : new Promise((_, reject) => waiting.add(reject));
+      }, 20, () => {}, 24);
+      const outcome = running.then(() => 'result', (err: Error) => err.message);
+      await new Promise((r) => setTimeout(r, 20));
+      ended = true;
+      for (const reject of waiting) reject(new Error('ended'));
+      assert.ok(waiting.size > 0, `${after}: sims were waiting`);
+      assert.ok(['ended', 'result'].includes(await outcome));
+    }
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(stray, []);
+  } finally {
+    process.off('unhandledRejection', onStray);
+  }
+});
+
 test('a mana potion is not traded for a damage potion, any other potion is', async () => {
   const drank = (raw: PlayerFightRaw, name: string, simId: number): PlayerFightRaw => ({
     ...raw,
@@ -219,4 +252,16 @@ test('a mana potion is not traded for a damage potion, any other potion is', asy
   assert.ok(!kept.changes?.some((c) => c.startsWith('Potion:')), kept.changes?.join());
   assert.match(kept.description, /So is your Major Mana Potion/);
   assert.ok((await consumesOf(demon, rage)).changes?.includes('Potion: Potion of Demon Slaying → Mighty Rage Potion'));
+});
+
+test('once a run has failed, the sims still waiting are not started', async () => {
+  let started = 0;
+  const run = async (): Promise<SimDps> => {
+    started++;
+    throw new Error('The sim refused it');
+  };
+  await assert.rejects(runScenarios(stored(), run, 20, () => {}, 1), /refused/);
+  const before = started;
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(started <= before + 1 && started < 5, String(started));
 });

@@ -3,7 +3,8 @@
 // (ui/specs/druid/feralcat/apls/adaptive.apl.siml, compiled to druid-feral.apl.json) adapts to the talents itself.
 // Warcraft Logs gives bears the same "Druid-Feral" icon: one in bear form most of the fight gets the tank page
 // (server/index.ts roleOf, tanks.ts).
-import { MELEE_RACIALS, MELEE_TRINKETS } from './melee.ts';
+import { MELEE_RACIALS } from './melee.ts';
+import { MELEE_TRINKETS } from './trinkets.ts';
 import type { SpecConfig } from './types.ts';
 
 const FAERIE_FIRE = 9907;
@@ -42,6 +43,8 @@ export const druidFeral: SpecConfig = {
     'Cat Form',
     'Innervate',
     'Cower',
+    'Barkskin',
+    'Hurricane',
   ],
   gcdSec: 1,
   cooldowns: ['Innervate', ...MELEE_RACIALS, 'Restore Energy', 'Restore Mana', ...MELEE_TRINKETS],

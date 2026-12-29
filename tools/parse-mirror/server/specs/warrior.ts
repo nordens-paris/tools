@@ -3,7 +3,8 @@
 // Execute: the sim casts 20662, the log's damage is 20647.
 import { itemInfo } from '../data/db.ts';
 import type { PlayerFightRaw } from '../analysis/collect.ts';
-import { MELEE_RACIALS, MELEE_TRINKETS } from './melee.ts';
+import { MELEE_RACIALS } from './melee.ts';
+import { MELEE_TRINKETS } from './trinkets.ts';
 import type { SpecConfig } from './types.ts';
 
 export const RECKLESSNESS = 1719;
@@ -37,7 +38,11 @@ export const WARRIOR_GCD_ABILITIES = [
   'Demoralizing Shout',
   'Intercept',
   'Thunder Clap',
-  'Sweeping Strikes',
+  'Death Wish',
+  'Berserker Rage',
+  'Recklessness',
+  'Retaliation',
+  'Pummel',
 ];
 
 /** Cooldowns every warrior can press: rage tools, racials, potions and on-use trinkets. */
@@ -52,7 +57,7 @@ export const warriorBase = {
   gcdSec: 1.5,
   castLabels: { 'Mighty Rage': 'Mighty Rage Potion' },
   // One cast per hit for these, but the sim and the log both count Execute's cast (20662) apart from its damage (20647).
-  castIds: { Execute: 20662 },
+  castIds: { Execute: [20662] },
   // Forever logs Death Wish as a debuff on the warrior.
   selfDebuffs: ['Death Wish'],
   expectedAbilities: ['Execute'],

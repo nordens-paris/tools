@@ -19,6 +19,7 @@ import { debuffsFor, diedAt, placeAmongDps, playerRaidBuffs, potionsUsed, raidDe
 import type { WclActor, WclParse } from '../server/wcl/types.ts';
 import { isPlayer, type WclCombatantInfo, type WclFight, type WclFightsResponse } from '../server/wcl/types.ts';
 import type { WclReader } from '../server/wcl/reader.ts';
+import { WclOutage } from '../server/wcl/fetchCore.ts';
 import { bossMeleeShare, bossMeleeShares, bossMeleeSwingShare, heldAuraBands, TANKED_SHARE, withHeldAuras } from '../server/analysis/tank/data.ts';
 import { flatThreat, mitigationOf, ruleMult, talentDefense, talentThreatMult } from '../server/analysis/tank/metrics.ts';
 import { mitigationFindings } from '../server/analysis/tank/compare.ts';
@@ -757,7 +758,7 @@ test('a rate limit leaves parses out of the raid pages instead of failing them',
   const client = {
     parses: async () => {
       calls++;
-      throw new Error('Warcraft Logs is rate limiting rankings requests for another 43 min.');
+      throw new WclOutage('Warcraft Logs is rate limiting rankings requests for another 43 min.');
     },
   } as unknown as WclReader;
   const lookups = optionalParses();
@@ -792,6 +793,19 @@ test('the place among the DPS leaves out healers and tanks who changed spec duri
   const bigger = [...there, { id: 5, icon: 'Warrior-Fury' }, { id: 6, icon: 'Hunter-Marksmanship' }] as WclActor[];
   assert.deepEqual(placeAmongDps(bigger, more, 3), { rank: 3, of: 4, among: { role: 'melee', rank: 2, of: 2 } });
   assert.deepEqual(placeAmongDps(bigger, more, 6), { rank: 4, of: 4, among: { role: 'ranged', rank: 2, of: 2 } });
+});
+
+test('a healer who changed spec and did no damage on a kill is no DPS there', () => {
+  // Only the class in the log's player list, and no row in the damage table to read the spec from.
+  const damage = { entries: [{ id: 1, icon: 'Mage-Fire', total: 900 }] } as Parameters<typeof placeAmongDps>[1];
+  const raid = [{ id: 1, icon: 'Mage-Fire' }, { id: 2, icon: 'Priest' }, { id: 3, icon: 'Warlock' }] as WclActor[];
+  assert.deepEqual(placeAmongDps(withKillSpecs(raid, damage), damage, 1), { rank: 1, of: 1 });
+  assert.deepEqual(raidDps([withKillSpecs(raid, damage)]).map((p) => p.id), [1]);
+  // Their talents at the pull tell: the priest healed, the warlock is a DPS who hit nothing.
+  const infos = [{ sourceID: 2, talents: [{ id: 14 }, { id: 37 }, { id: 0 }] }, { sourceID: 3, talents: [{ id: 0 }, { id: 21 }, { id: 30 }] }] as Parameters<typeof withKillSpecs>[2];
+  const there = withKillSpecs(raid, damage, infos);
+  assert.deepEqual(there.map((p) => p.icon), ['Mage-Fire', 'Priest-Holy', 'Warlock-Destruction']);
+  assert.deepEqual(placeAmongDps(there, damage, 1), { rank: 1, of: 2, among: { role: 'ranged', rank: 1, of: 2 } });
 });
 
 test('a player is compared with who played DPS in the raid, by the spec on each kill', () => {
@@ -1389,15 +1403,15 @@ test('whole-raid percentiles: one request, and a lookup only for players still w
   // An outage: the page says why, and nobody is looked up.
   looked.length = 0;
   const down = async () => {
-    throw new Error('Warcraft Logs is rate limiting rankings requests for another 9 min.');
+    throw new WclOutage('Warcraft Logs is rate limiting rankings requests for another 9 min.');
   };
   const out = await raidPercentiles({ reportPercentiles: down, parses } as never, 'r', fights, kills, async () => [done]);
   assert.match(out.failed ?? '', /rate limiting/);
   assert.deepEqual([looked.length, out.of(done, kills[0])], [0, undefined]);
 });
 
-test("the player's own death: when, whether a resurrection brought them back, and a hunter's Feign Death left out", async () => {
-  const { ownDeathOf, deadSec } = await import('../shared/death.ts');
+test("the player's own deaths: when, and whether a resurrection brought them back", async () => {
+  const { aliveSec, deadForGoodAt, deadSec, missedExecute, ownDeathOf } = await import('../shared/death.ts');
   // Kimjong Jonas on Khalith: died 110.1 s into a 196 s kill, no casts after.
   const died = ownDeathOf([937_136], [900_000, 937_000], 827_026, 1_023_166);
   assert.deepEqual(died, { atSec: 110.1 });
@@ -1406,8 +1420,13 @@ test("the player's own death: when, whether a resurrection brought them back, an
   const back = ownDeathOf([110_000], [100_000, 110_500, 150_000, 151_000], 0, 200_000);
   assert.deepEqual(back, { atSec: 110, backAtSec: 150 });
   assert.equal(deadSec(back!, 200), 40);
-  // A hunter shooting again 2 s after a logged "death" had feigned it; the real death later counts.
-  assert.deepEqual(ownDeathOf([50_000, 120_000], [52_000, 60_000], 0, 200_000, { feignDeath: true }), { atSec: 120 });
+  // Brought back and dead again, for good this time.
+  const twice = ownDeathOf([60_000, 150_000], [10_000, 80_000, 140_000], 0, 300_000);
+  assert.deepEqual(twice, { atSec: 60, backAtSec: 80, again: [{ atSec: 150 }] });
+  assert.equal(deadSec(twice!, 300), 20 + 150);
+  const fight = { durationSec: 300, diedAtSec: 60, backAtSec: 80, diedAgain: [{ atSec: 150 }] };
+  assert.deepEqual([aliveSec(fight), deadForGoodAt(fight), missedExecute(fight)], [130, 150, true]);
+  assert.deepEqual([deadForGoodAt({ diedAtSec: 60, backAtSec: 80 }), deadForGoodAt({})], [undefined, undefined]);
   // A Holy priest healing on as a spirit: dead at the second death, 15 s later, not back after the first.
   const spirit = { spiritOfRedemption: true };
   assert.deepEqual(ownDeathOf([740_000, 755_000], [741_500, 750_000], 0, 800_000, spirit), { atSec: 755 });
@@ -1593,4 +1612,23 @@ test('warlocks Hellfire the adds when they did in the log, and Affliction keeps 
   assert.equal(hellfires(rotation('warlock-destro.apl.json', ['Hellfire'])), 1);
   const destro = shown(rotation('warlock-destro.apl.json', []));
   assert.equal(destro.filter((i) => i.action.castSpell?.spellId.spellId === 11684 || 'move' in i.action).length, 0);
+});
+
+test('a blessing no paladin was left to give is not a gap, and a refresh proves a long buff was on', async () => {
+  const { blessingToSpare, longBuffUptimes } = await import('../server/analysis/longBuffs.ts');
+  const { raidBuffCoverage } = await import('../server/analysis/raidAudit.ts');
+  assert.deepEqual([1, 2].map((n) => blessingToSpare('Blessing of Might', Array(n).fill('Paladin-Holy'), 'Warrior-Fury', true)), [true, false]);
+  assert.equal(blessingToSpare('Fortitude', [], 'Warrior-Fury', true), false);
+  const actor = (id: number, icon: string) => ({ id, name: `P${id}`, icon, fights: [{ id: 1 }] });
+  const kill = { id: 1, start_time: 100_000, end_time: 200_000 } as never;
+  const covered = (...paladins: string[]) => raidBuffCoverage([], kill, [actor(1, 'Warrior-Fury'), ...paladins.map((p, i) => actor(i + 2, p))] as never);
+  assert.deepEqual([covered('Paladin-Holy')['Blessing of Might'], covered('Paladin-Holy', 'Paladin-Holy')['Blessing of Might']], [undefined, 100]);
+  // Taken off before the pull, then refreshed in it: it was put back on without the log saying so.
+  const at = (timestamp: number, type: string) => ({ timestamp, type, targetID: 1, ability: { guid: 21564, name: 'Prayer of Fortitude' } });
+  assert.equal(longBuffUptimes([at(50_000, 'removebuff'), at(180_000, 'refreshbuff')] as never, 1, 100_000, 200_000)[0].uptimePct, 100);
+});
+
+test('a warlock whose demon fought with them is not simmed with the demon sacrificed, unless they have Demonic Pact', () => {
+  const raw = (state: string, damage: number) => ({ fight: { casts: [], buffs: [], talents: '', pets: [{ kind: 'pet', summon: 'Summon Imp', damage }], demonicSacrifice: { demon: 'Imp', state } } }) as never;
+  assert.deepEqual([demonsOf(raw('assumed', 900)).sacrificedDemon, demonsOf(raw('assumed', 0)).sacrificedDemon, demonsOf(raw('log', 900)).sacrificedDemon], ['NoSummon', 'Imp', 'Imp']);
 });

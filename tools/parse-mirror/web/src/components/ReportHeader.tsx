@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 
 import type { AnalysisResult } from '../../../shared/types.ts';
+import { deathOf } from '../../../shared/death.ts';
 import { specIcon } from '../brand.ts';
 import { DeathPill } from './DeathBanner.tsx';
 import { fmtDate, fmtTime, specLabel, wclUrl } from '../format.ts';
+import { Tip } from './Hint.tsx';
 
 export function ReportHeader({ analysis: a, picker, onRaid }: { analysis: AnalysisResult; picker?: ReactNode; onRaid?: () => void }) {
   const you = a.you;
@@ -28,22 +30,22 @@ export function ReportHeader({ analysis: a, picker, onRaid }: { analysis: Analys
             Talents {you.talentSplit.join('/')}
             {you.talentSource === 'log' ? '' : ' · standard build'}
           </span>
-          <span className="pill wide-only">ilvl {you.avgItemLevel.toFixed(1)}</span>
-          <DeathPill death={you.diedAtSec !== undefined ? { atSec: you.diedAtSec, backAtSec: you.backAtSec } : undefined} />
+          {you.gear.length > 0 && <span className="pill wide-only">ilvl {you.avgItemLevel.toFixed(1)}</span>}
+          <DeathPill death={deathOf(you)} />
           {(you.pets ?? [])
             .filter((p) => p.kind === 'pet' && p.sharePct >= 1)
             .map((p) => (
-              <span
+              <Tip
                 key={p.name}
                 className="pill"
-                title={`Pet abilities: ${p.abilities.join(', ')}. Its damage counts as yours, in the log and in the sim.${
+                text={`Pet abilities: ${p.abilities.join(', ')}. Its damage counts as yours, in the log and in the sim.${
                   p.uptimePct !== undefined ? ` Attacking ${Math.round(p.uptimePct)}% of the fight (the sim uses the same).` : ''
                 }`}
               >
                 Pet {p.name}
                 {p.family && p.family !== p.name ? ` (${p.family.replace(/([a-z])([A-Z])/g, '$1 $2')})` : ''} · {Math.round(p.sharePct)}% of damage
                 {p.uptimePct !== undefined ? ` · up ${Math.round(p.uptimePct)}%` : ''}
-              </span>
+              </Tip>
             ))}
         </div>
       </div>

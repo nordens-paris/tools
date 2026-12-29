@@ -1,9 +1,11 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 
 import type { AnalysisResult, CharacterRaids, GuildSummary, HealerAnalysis, HealerTab, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankTab } from '../../shared/types.ts';
+import { deathOf } from '../../shared/death.ts';
 import { ApiError, analyze, getCharacterRaids, getGuild, getProgress, runSim } from './api.ts';
 import { raidSummary, roleAnalysisHere } from './roles.ts';
-import { KEY_CHANGED, openKeyForm } from './apiKey.ts';
+import { stopTankSimsExcept } from './tankSims.ts';
+import { KEY_CHANGED, getApiKey, openKeyForm } from './apiKey.ts';
 import { preloadSim, runBrowserSims } from './browserSims.ts';
 import { rememberCharacter } from './characters.ts';
 import { game } from './game.ts';
@@ -48,7 +50,7 @@ const HealerPage = lazy(() => import('./components/healer/HealerPage.tsx').then(
 const TankPage = lazy(() => import('./components/tank/TankPage.tsx').then((m) => ({ default: m.TankPage })));
 /** While one of those pages loads: a moment on a normal connection. */
 const pageLoading = (
-  <div className="loading">
+  <div className="loading" role="status" aria-label="Loading">
     <div className="spinner" />
   </div>
 );
@@ -61,6 +63,8 @@ type RoleAnalysis = HealerAnalysis | TankAnalysis;
 const roleTabs = (x: RoleAnalysis): string[] => (x.kind === 'healer' ? HEALER_TABS : tankTabs(x));
 /** Analyses kept for back and forward; each can be megabytes. */
 const KEPT_ANALYSES = 20;
+/** An analysis the server forgot is run again by itself at most this often; after that the visitor is asked. */
+const RUN_AGAIN_AFTER_MS = 10 * 60_000;
 function keep<T>(cache: Map<string, T>, key: string, value: T) {
   cache.delete(key);
   cache.set(key, value);
@@ -116,15 +120,16 @@ export function App() {
 
   useEffect(() => {
     const title =
-      route.view === 'analysis' && analysis
+      // Only what this route asked for: the page before it may still be in one of these.
+      matches(analysis, route)
         ? `${analysis.you.name} · ${analysis.encounter.name}`
-        : route.view === 'analysis' && role
+        : matchesRole(role, route)
           ? `${role.you.name} · ${role.encounter.name}`
-          : route.view === 'raid' && raid
+          : route.view === 'raid' && raid?.report === route.report && raid.player.source === route.source
           ? `${raid.player.name} · ${raid.title}`
-          : route.view === 'progress' && progress
+          : route.view === 'progress' && progress?.report === route.report && progress.player.source === route.source
             ? `${progress.player.name} · progress`
-            : route.view === 'guild' && guild
+            : route.view === 'guild' && guild?.report === route.report
               ? guild.title
               : route.view === 'character' && character?.id === route.id
                 ? `${character.name} · recent raids`
@@ -136,6 +141,8 @@ export function App() {
   // The browser sims being waited for, so they can be given up when another page opens: they'd only keep this
   // computer's cores busy. A run for the same analysis is joined rather than started twice (browserSims.ts).
   const simRun = useRef<{ id: string; controller: AbortController } | undefined>(undefined);
+  /** When each analysis was last run again by itself because the server had forgotten it. */
+  const ranAgain = useRef(new Map<string, number>());
   /** Gives up the sims being waited for, unless they're for analysis `id`. */
   const stopSimsExcept = (id?: string) => {
     if (simRun.current && simRun.current.id !== id) {
@@ -144,7 +151,8 @@ export function App() {
     }
   };
 
-  const startSim = async (id: string, token = latest.current) => {
+  /** `asked`: the visitor pressed "Try again", so a forgotten analysis is run again however recently it was. */
+  const startSim = async (id: string, token = latest.current, asked = false) => {
     stopSimsExcept(id);
     const controller = simRun.current?.controller ?? new AbortController();
     simRun.current = { id, controller };
@@ -163,7 +171,11 @@ export function App() {
       if ((err as Error).name === 'AbortError') return;
       const message = (err as Error).message;
       // The server forgot the analysis (restarted): drop it here too and run it again.
-      if (message.startsWith('Analysis not found') && token === latest.current) {
+      // Only once in a while by itself: a server that keeps forgetting it would have the page do it without end.
+      const shown = parseRoute(window.location.search);
+      const again = shown.view === 'analysis' ? fightKey(shown) : '';
+      if (message.startsWith('Analysis not found') && token === latest.current && (asked || Date.now() - (ranAgain.current.get(again) ?? 0) > RUN_AGAIN_AFTER_MS)) {
+        ranAgain.current.set(again, Date.now());
         for (const [k, entry] of fightCache.current) if (entry.analysis.id === id) fightCache.current.delete(k);
         setAnalysis(undefined);
         void loadRef.current(parseRoute(window.location.search), true);
@@ -189,16 +201,20 @@ export function App() {
     };
     // Sims only run for the analysis on screen; a run for it is kept (back and forward, a tab switch).
     stopSimsExcept(r.view === 'analysis' ? fightCache.current.get(fightKey(r))?.analysis.id : undefined);
+    stopTankSimsExcept(r.view === 'analysis' ? roleCache.current.get(roleKey(r))?.id : undefined);
     if (r.view === 'home') return leave();
+    // A raid page made without a key has its healer columns locked: made again once there is one.
+    const locked = r.view === 'raid' && !!raid?.player.healerLocked;
     const loaded =
       (r.view === 'character' && character?.id === r.id) ||
       (r.view === 'guild' && guild?.report === r.report) ||
-      (r.view === 'raid' && raid?.report === r.report && raid.player.source === r.source) ||
+      (r.view === 'raid' && raid?.report === r.report && raid.player.source === r.source && !(locked && getApiKey())) ||
       (r.view === 'progress' && progress?.report === r.report && progress.player.source === r.source) ||
       matches(analysis, r) ||
       matchesRole(role, r);
     if (loaded && !force) {
       leave();
+      keyRetry.current = locked;
       // Back on a fight whose sims were given up when another page opened: show what it has, or sim it again.
       if (r.view === 'analysis' && matches(analysis, r)) {
         const result = fightCache.current.get(fightKey(r))?.sim;
@@ -400,7 +416,7 @@ export function App() {
 
       <main className="wrap">
         {error && (
-          <div className="banner error">
+          <div className="banner error" role="alert">
             {error}
             {needsKey && (
               <>
@@ -419,7 +435,7 @@ export function App() {
           <div className="loading">
             <div className="spinner" />
             <div>
-              <strong>Fetching logs…</strong>
+              <strong role="status">Fetching logs…</strong>
               <div className="muted small">
                 {route.view === 'analysis' ? 'Pulling the fight and the players to compare with from Warcraft Logs.' : route.view === 'character' ? 'Looking up the character’s latest raids on Warcraft Logs.' : 'Pulling the boss kills and parses from Warcraft Logs.'}
               </div>
@@ -508,7 +524,7 @@ export function App() {
                 </div>
               )}
               <DeathBanner
-                death={a.you.diedAtSec !== undefined ? { atSec: a.you.diedAtSec, backAtSec: a.you.backAtSec } : undefined}
+                death={deathOf(a.you)}
                 durationSec={a.you.durationSec}
                 counts="DPS counts the whole kill, and Time dead in the DPS gap shows what that cost. Execution, idle time, casts and uptimes only count the time you were alive."
               />
@@ -550,7 +566,7 @@ export function App() {
                   <Gear analysis={a} />
                 </>
               )}
-              {tab === 'Sim' && <SimPanel sim={sim} loading={simLoading} progress={simProgress} error={simError} onRetry={() => startSim(a.id)} />}
+              {tab === 'Sim' && <SimPanel sim={sim} loading={simLoading} progress={simProgress} error={simError} onRetry={() => startSim(a.id, latest.current, true)} />}
               {tab === 'Players' && <TopPlayers analysis={a} />}
             </GroupContext.Provider>
           )}

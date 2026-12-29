@@ -118,7 +118,7 @@ export function Landing({ onAnalyze, onRaid, onGuild, onCharacter, onOpen, loadi
         <div className="loading">
           <div className="spinner" />
           <div style={{ textAlign: 'left' }}>
-            <strong>Fetching logs…</strong>
+            <strong role="status">Fetching logs…</strong>
             <div className="muted small">Pulling the fight and the players to compare with. The first run takes 10–30 s, then it's cached.</div>
           </div>
         </div>

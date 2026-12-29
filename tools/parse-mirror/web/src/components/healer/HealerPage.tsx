@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { median } from '../../../../server/analysis/stats.ts';
 import type { HealerAnalysis, HealerTab } from '../../../../shared/types.ts';
 import { fmt, fmtDate, fmtTime, wclUrl } from '../../format.ts';
+import { Tip } from '../Hint.tsx';
 import { DeathBanner, DeathPill } from '../DeathBanner.tsx';
 import { FixAndFindings } from '../FixFirst.tsx';
 import { Kpi } from '../SummaryCards.tsx';
@@ -36,9 +37,9 @@ function HealerHeader({ analysis: a, picker, onRaid }: { analysis: HealerAnalysi
             {a.kill ? 'Kill' : 'Wipe'} · {fmtTime(a.durationSec)}
           </span>
           {a.startTime ? <span className="pill">{fmtDate(a.startTime)}</span> : null}
-          <span className="pill acc" title="Share of your effective healing that went to the players tanking the boss.">
+          <Tip className="pill acc" text="Share of your effective healing that went to the players tanking the boss.">
             {ROLE[you.role]} · {pct(you.tankShare)} on tanks
-          </span>
+          </Tip>
           {top && (
             <span className="pill">
               Most on {top.name} ({pct(top.share)})

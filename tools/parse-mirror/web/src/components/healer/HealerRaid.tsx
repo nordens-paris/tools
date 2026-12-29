@@ -262,7 +262,7 @@ export function HealerRaidPanel({ report, onFight }: { report: string; onFight: 
           <span className="muted small"> Fetches each boss's healing from Warcraft Logs, so it takes a little while the first time.</span>
         </div>
       )}
-      {error && <div className="banner error">{error}</div>}
+      {error && <div className="banner error" role="alert">{error}</div>}
       {held.length > 0 && (
         <div className="banner warn">
           Looks like holding back:{' '}

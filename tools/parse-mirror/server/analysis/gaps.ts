@@ -1,6 +1,6 @@
 // Which idle gaps the comparison group had too (boss mechanics, movement) and which only you had.
 // Pure: no Warcraft Logs calls, so it's tested on synthetic players.
-import { aliveSec } from '../../shared/death.ts';
+import { type FightDeaths, aliveSec } from '../../shared/death.ts';
 import type { GapAlignment, IdleGap, IdleShare } from '../../shared/types.ts';
 
 /** The boss's health from a player's own hits: one point per second, `pct` 0..100. */
@@ -101,7 +101,7 @@ function sameGapsOrLast(p: GapPlayer, gap: { start: number; duration: number }, 
   if (!closes(p, gap)) return same;
   return others.map((o, i) => {
     const last = o.gaps.findIndex((g) => closes(o, g));
-    return last < 0 || same[i].includes(last) ? same[i] : [last];
+    return last < 0 || same[i].includes(last) ? same[i] : [...same[i], last];
   });
 }
 
@@ -209,7 +209,7 @@ export function bossHpTimeline(
 
 /** What `markSharedGaps` needs of a collected player (PlayerFightRaw has it). */
 export interface CollectedGaps {
-  fight: { durationSec: number; diedAtSec?: number; backAtSec?: number; dps: number; idleSec: number; gaps: IdleGap[]; idleShare?: IdleShare };
+  fight: FightDeaths & { dps: number; idleSec: number; gaps: IdleGap[]; idleShare?: IdleShare };
   allGaps: { start: number; duration: number }[];
   bossHp?: BossHpPoint[];
 }

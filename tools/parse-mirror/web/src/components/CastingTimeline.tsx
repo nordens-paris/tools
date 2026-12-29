@@ -1,9 +1,9 @@
-import { aliveSec } from '../../../shared/death.ts';
+import { aliveSec, deadTimes, deathOf } from '../../../shared/death.ts';
 import type { AnalysisResult, IdleGap, PlayerFight } from '../../../shared/types.ts';
 import { Fragment } from 'react';
 import { fmt, fmtTime } from '../format.ts';
 import { tickEvery, useWidth } from '../useWidth.ts';
-import { Hint } from './Hint.tsx';
+import { Hint, Tip } from './Hint.tsx';
 
 /** The seconds of a gap that most of the players compared with weren't idle there too (server/analysis/gaps.ts). */
 const ownSec = (g: IdleGap) => Math.max(0, g.duration - (g.sharedSec ?? 0));
@@ -81,17 +81,17 @@ export function CastingTimeline({ analysis: a, compact = false }: { analysis: An
           </div>
         )}
         {players.map((p) => (
-          <TimelineRow key={`${p.report}-${p.source}`} player={p} isYou={p === a.you} showName={!compact} maxDur={maxDur} />
+          <TimelineRow key={`${p.report}-${p.fight}-${p.source}`} player={p} isYou={p === a.you} showName={!compact} maxDur={maxDur} />
         ))}
       </div>
       {a.you.gaps.length > 0 && (
         <div className="gap-list">
           <span className="muted small">Your longest gaps:</span>
           {a.you.gaps.slice(0, compact ? 4 : 8).map((g) => (
-            <span key={g.start} className={`pill ${g.sharedSec && ownSec(g) < 1 ? '' : 'bad'}`} title={gapTip(g, share?.compared)}>
+            <Tip key={g.start} className={`pill ${g.sharedSec && ownSec(g) < 1 ? '' : 'bad'}`} text={gapTip(g, share?.compared)}>
               {fmt(g.duration, 1)}s at {fmtTime(g.start)}
               {share && g.sharedBy !== undefined && (g.sharedSec ? (ownSec(g) < 1 ? ` · shared ${g.sharedBy}/${share.compared}` : ` · ${fmt(ownSec(g), 1)}s yours`) : g.sharedBy === 0 ? ' · only you' : '')}
-            </span>
+            </Tip>
           ))}
         </div>
       )}
@@ -102,7 +102,7 @@ export function CastingTimeline({ analysis: a, compact = false }: { analysis: An
 function TimelineRow({ player, isYou, showName, maxDur }: { player: PlayerFight; isYou: boolean; showName: boolean; maxDur: number }) {
   const compared = player.idleShare?.compared;
   const at = (start: number, sec: number) => ({ left: `${(start / player.durationSec) * 100}%`, width: `${(sec / player.durationSec) * 100}%` });
-  const dead = player.durationSec - aliveSec(player);
+  const dead = deadTimes(deathOf(player), player.durationSec);
   const timeline = (
     <div>
       <div className={`timeline ${showName ? 'slim' : ''}`} style={{ width: `${(player.durationSec / maxDur) * 100}%` }} title={`${fmt(player.activePct)}% active`}>
@@ -112,7 +112,9 @@ function TimelineRow({ player, isYou, showName, maxDur }: { player: PlayerFight;
             {ownSec(g) >= 0.05 && <div className="gap" style={at(g.start + (g.sharedSec ?? 0), ownSec(g))} title={gapTip(g, compared)} />}
           </Fragment>
         ))}
-        {dead > 0 && <div className="dead" style={at(player.diedAtSec!, dead)} title={`Dead for ${fmtTime(dead)} from ${fmtTime(player.diedAtSec!)}`} />}
+        {dead.map(([from, to]) => (
+          <div key={from} className="dead" style={at(from, to - from)} title={`Dead for ${fmtTime(to - from)} from ${fmtTime(from)}`} />
+        ))}
       </div>
       {!showName && (
         <div className="timeline-axis">

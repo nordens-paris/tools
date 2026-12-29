@@ -6,6 +6,11 @@ export class BadRequest extends Error {
   override name = 'BadRequest';
 }
 
+/** The visitor has used up their hourly lookups: every other lookup would be refused too, so the answer says `outage`. */
+export class TooManyLookups extends BadRequest {
+  override name = 'TooManyLookups';
+}
+
 /** A healer or tank view on the server's key while ROLES_NEED_OWN_KEY is on; the page offers the key form. */
 export class KeyRequired extends BadRequest {
   override name = 'KeyRequired';

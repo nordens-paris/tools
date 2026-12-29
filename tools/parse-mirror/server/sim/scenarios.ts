@@ -2,7 +2,7 @@
 import os from 'node:os';
 
 import { groupRows, simIsScaled } from '../../shared/dpsGap.ts';
-import { aliveSec } from '../../shared/death.ts';
+import { deadTimes, deathOf } from '../../shared/death.ts';
 import type { AbilityPlay, ConsumeUse, LuckSummary, SimPlayerResult, SimResult, SimScenarioResult } from '../../shared/types.ts';
 import type { StoredAnalysis } from '../analysis/analyze.ts';
 import { paceShare, type DamagePace } from '../analysis/pace.ts';
@@ -125,7 +125,9 @@ export async function runScenarios(
   // Every sim shares one limit, and all of them are queued as soon as they can run: the scenarios
   // and each player's own sim right away, luck and kill-time sims once that player's sim is back.
   // Results don't depend on the order (every sim has a fixed seed).
-  const runLimited = limited(run, parallel);
+  // Once the run has failed, the sims still waiting aren't started: nobody would see them.
+  let failed: Error | undefined;
+  const runLimited = limited((request: Parameters<SimRun>[0]) => (failed ? Promise.reject(failed) : run(request)), parallel);
   // A player's own kill is their length and their execute phase; "your kill time" is both of yours.
   // Every iteration's DPS comes back too, for the noise of differences between sims (noise.ts); it
   // isn't kept in the result.
@@ -136,6 +138,8 @@ export async function runScenarios(
     const key = JSON.stringify([player, env, duration, fight, count, within]);
     const known = asked.get(key) ?? simWithDebuffs(runLimited, { spec, player, env, durationSec: duration, encounter: fight, iterations: count, within, allValues: true });
     asked.set(key, known);
+    // Whoever awaits it handles a failure; this only stops one nobody has got to yet from counting as unhandled.
+    known.catch(() => {});
     return known;
   };
 
@@ -351,7 +355,10 @@ export async function runScenarios(
       };
     }).map((p, i) => (players[i] === you ? p : p.catch(leftOut(`${players[i].fight.name}'s sim`)))),
   );
-  const [scenarioSims, executionRows] = await Promise.all([scenarioPromise, executionPromise]);
+  const [scenarioSims, executionRows] = await Promise.all([scenarioPromise, executionPromise]).catch((err: Error) => {
+    failed = err;
+    throw err;
+  });
   const execution = executionRows.filter((e): e is SimPlayerResult => !!e);
   const baselineSim = scenarioSims[0]!;
   // The sims' noise in the tiles' group averages goes on your row (the tiles are against you).
@@ -465,10 +472,11 @@ function simAsPlayer(you: SimPlayerResult, abilities: AbilityPlay[]): SimPlayerR
  * the sim doesn't use every ability as much as the players do.
  */
 export function whileDead(raw: PlayerFightRaw, own: Pick<SimDps, 'avg'>, paces: DamagePace[]) {
-  const { diedAtSec, backAtSec, durationSec } = raw.fight;
-  const sec = durationSec - aliveSec(raw.fight);
-  if (diedAtSec === undefined || sec <= 0) return { sec: 0, simDps: 0, alive: (rows: AbilityPlay[]) => rows };
-  const share = (ability?: string) => paceShare(paces, diedAtSec / durationSec, (backAtSec ?? durationSec) / durationSec, ability);
+  const { durationSec } = raw.fight;
+  const dead = deadTimes(deathOf(raw.fight), durationSec);
+  const sec = dead.reduce((s, [from, to]) => s + to - from, 0);
+  if (sec <= 0) return { sec: 0, simDps: 0, alive: (rows: AbilityPlay[]) => rows };
+  const share = (ability?: string) => dead.reduce((s, [from, to]) => s + paceShare(paces, from / durationSec, to / durationSec, ability), 0);
   return {
     sec,
     simDps: own.avg * share(),
@@ -476,7 +484,7 @@ export function whileDead(raw: PlayerFightRaw, own: Pick<SimDps, 'avg'>, paces: 
       const cut = rows.map((a) => ({ a, left: 1 - share(a.name) }));
       const byAbility = cut.reduce((s, { a, left }) => s + a.simDps * left, 0);
       const scale = byAbility > 0 ? (rows.reduce((s, a) => s + a.simDps, 0) * (1 - share())) / byAbility : 1;
-      return cut.map(({ a, left }) => ({ ...a, simDps: a.simDps * left * scale, simCasts: a.simCasts * left }));
+      return cut.map(({ a, left }) => ({ ...a, simDps: a.simDps * left * scale, simCasts: a.simCasts * left * scale }));
     },
   };
 }

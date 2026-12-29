@@ -3,12 +3,12 @@
 // Forever's one rotation is in the spec's defaults (ui/specs/druid/balance/defaults.siml, a whole saved player),
 // compiled by the built wowsimcli and extracted from player.rotation; it opens with Read Leyline when the race has it.
 import type { PlayerFightRaw } from '../analysis/collect.ts';
+import { CASTER_TRINKETS } from './trinkets.ts';
 import type { SpecConfig } from './types.ts';
 
 const INNERVATE = 29166;
 /** Offensive and mana racials a druid can have: Night Elf (Elune's Light) and High Order Skyborne (Read Leyline). */
 const RACIALS = ["Elune's Light", 'Read Leyline'];
-const TRINKETS = ['Eye of the Beast', 'Analyzing Weaknesses', 'Ephemeral Power', 'Mind Quickening', 'Unstable Power', 'Essence of Sapphiron', 'Chromatic Infusion'];
 
 /**
  * Where the player's Innervate went: themselves, another player (a healer; with Dreamstate a share comes back to the
@@ -52,7 +52,7 @@ export const druidBalance: SpecConfig = {
   // One cast event at the start of the channel.
   channels: { Hurricane: 10 },
   gcdSec: 1.5,
-  cooldowns: ['Innervate', ...RACIALS, 'Restore Mana', ...TRINKETS],
+  cooldowns: ['Innervate', ...RACIALS, 'Restore Mana', ...CASTER_TRINKETS],
   castLabels: { 'Restore Mana': 'Mana Potion' },
   // Not Moonkin Form: a form taken before the pull is in neither the buff table nor combatant info in WoW Forever logs.
   uptimes: ['Eclipse', "Nature's Grace"],

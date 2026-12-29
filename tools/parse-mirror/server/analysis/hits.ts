@@ -45,15 +45,16 @@ export function rageFromHits(hits: WclEvent[]): { total: number; main?: string }
 
 /**
  * The hits as the sim replays them, in order of time. Damage the player did to themselves is left out: the sim's own
- * sapper charge gives its rage there. `enrage`: when Enrage was up, from the log's buffs.
+ * sapper charge gives its rage there, and such damage starts no Enrage. `enrage`: when Enrage was up, from the log's buffs.
  */
 export function loggedHits(hits: WclEvent[], enrage: { startTime: number; endTime: number }[], opts: { source: number; start: number }): LoggedHit[] {
   const sec = (ms: number) => Math.max(0, ms - opts.start) / 1000;
-  const rage = hits.filter((e) => e.sourceID !== opts.source).map((e) => ({ atSec: sec(e.timestamp), rage: Math.round(rageFromHit(e) * 100) / 100 }));
+  const fromOthers = hits.filter((e) => e.sourceID !== opts.source);
+  const rage = fromOthers.map((e) => ({ atSec: sec(e.timestamp), rage: Math.round(rageFromHit(e) * 100) / 100 }));
   const enrages = enrage.map((b) => ({
     atSec: sec(b.startTime),
     enrageSec: (b.endTime - Math.max(b.startTime, opts.start)) / 1000,
-    ...(hits.some((e) => e.hitType === CRIT && e.timestamp - b.startTime >= ENRAGE_HIT_MS[0] && e.timestamp - b.startTime <= ENRAGE_HIT_MS[1]) ? { enrageCrit: true } : {}),
+    ...(fromOthers.some((e) => e.hitType === CRIT && e.timestamp - b.startTime >= ENRAGE_HIT_MS[0] && e.timestamp - b.startTime <= ENRAGE_HIT_MS[1]) ? { enrageCrit: true } : {}),
   }));
   return [...rage.filter((h) => h.rage > 0), ...enrages.filter((h) => h.enrageSec > 0)].sort((a, b) => a.atSec - b.atSec);
 }

@@ -5,12 +5,12 @@
 // Strength of Earth, Windfury, Mana Spring and Searing totems, and Mana Tide below half mana with the talent.
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import type { ShamanImbue } from '../data/consumes.ts';
+import { CASTER_TRINKETS } from './trinkets.ts';
 import type { SpecConfig } from './types.ts';
 
 const LIGHTNING_MASTERY = 16166;
 /** Offensive and mana racials a shaman can have: Orc, Troll and High Order Skyborne (Read Leyline). */
 const RACIALS = ['Blood Fury', 'Berserking', 'Read Leyline'];
-const TRINKETS = ['Eye of the Beast', 'Analyzing Weaknesses', 'Ephemeral Power', 'Mind Quickening', 'Unstable Power', 'Essence of Sapphiron', 'Chromatic Infusion'];
 
 /** A weapon imbue whose procs show in the log's damage; none (a caster's oil) when nothing does. */
 export function elementalImbue(raw: Pick<PlayerFightRaw, 'outcomes'>): ShamanImbue | undefined {
@@ -63,7 +63,7 @@ export const shamanElemental: SpecConfig = {
     'Chain Lightning',
   ],
   gcdSec: 1.5,
-  cooldowns: ['Lightning Mastery', ...RACIALS, 'Mana Tide Totem', 'Restore Mana', ...TRINKETS],
+  cooldowns: ['Lightning Mastery', ...RACIALS, 'Mana Tide Totem', 'Restore Mana', ...CASTER_TRINKETS],
   castLabels: { 'Restore Mana': 'Mana Potion' },
   uptimes: ['Clearcasting', 'Water Shield'],
   debuffUptimes: ['Flame Shock'],

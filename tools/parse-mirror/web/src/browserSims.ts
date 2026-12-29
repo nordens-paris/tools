@@ -12,6 +12,8 @@ interface JobResult {
   id: string;
   player?: unknown;
   error?: string;
+  /** The worker died on it, which says little about the sim itself: it's worth another try on a new worker. */
+  crashed?: boolean;
 }
 
 /** A hash of the sim's files (vite.config.ts). */
@@ -75,13 +77,16 @@ async function simJob(workers: Pool, job: Job, runner: string, signal: AbortSign
   if (kept) return { id: job.id, player: kept };
   // Given up while looking: the pool has already dropped this run's queue.
   if (signal.aborted) return { id: job.id, error: 'cancelled' };
-  const result = await workers.run(job, runner);
+  const { crashed: _, ...result } = await workers.run(job, runner);
   if (key && result.player && !result.error) void Promise.resolve(simCache.write(key, result.player)).catch(() => {});
   return result;
 }
 
-/** Longest a sim may take: a worker that never answers would otherwise hang the run for good. A setting for tests. */
-export const simLimits = { jobTimeoutMs: 10 * 60_000 };
+/**
+ * Longest a sim may take (a worker that never answers would otherwise hang the run for good), and how long after the
+ * last sim the workers are closed, to give their memory back. Settings for tests.
+ */
+export const simLimits = { jobTimeoutMs: 10 * 60_000, idleCloseMs: 60_000 };
 
 /**
  * One Web Worker with WoWSims. A sim runs synchronously inside it, so a stuck one can't be interrupted: the worker is
@@ -100,12 +105,16 @@ class SimWorker {
         const msg = e.data;
         if (msg.type === 'ready') resolve();
         else if (msg.type === 'failed') reject(new Error(msg.error));
-        else if (msg.type === 'result') this.finish(msg);
+        else if (msg.type === 'result') {
+          // Broken before the job is answered, so the pool replaces the worker instead of using it again.
+          if (msg.crashed) this.break(msg.error, true);
+          else this.finish(msg);
+        }
       };
       this.worker.onerror = (e) => {
         const error = e.message || 'Sim worker crashed';
         reject(new Error(error));
-        this.break(error);
+        this.break(error, true);
       };
     });
     this.worker.postMessage({ type: 'init', module });
@@ -116,11 +125,11 @@ class SimWorker {
     this.pending.delete(result.id);
   }
 
-  /** Stops the worker; whatever it was running fails with `error`. */
-  break(error: string) {
+  /** Stops the worker; whatever it was running fails with `error`. `crashed`: it died by itself. */
+  break(error: string, crashed = false) {
     this.broken = true;
     this.worker.terminate();
-    for (const id of [...this.pending.keys()]) this.finish({ id, error });
+    for (const id of [...this.pending.keys()]) this.finish({ id, error, ...(crashed ? { crashed } : {}) });
   }
 
   run(job: Job): Promise<JobResult> {
@@ -147,19 +156,24 @@ function workerCount() {
   return Math.max(1, Math.min(cap, (navigator.hardwareConcurrency || 4) - 1));
 }
 
+const NO_WORKER = 'No sim worker could start';
+
 interface Queued {
   job: Job;
   run: string;
   resolve: (r: JobResult) => void;
+  /** It has crashed a worker once. */
+  retried?: boolean;
 }
 
 /**
  * The workers and one queue of jobs for every run on the page, so two runs (two analyses, or one opened twice)
- * never hand one worker two sims at once. A worker that broke is replaced.
+ * never hand one worker two sims at once. A worker that broke is replaced, and a job it crashed on runs once more.
  */
 class Pool {
   private idle: SimWorker[] = [];
   private queue: Queued[] = [];
+  private closed = false;
 
   constructor(
     private module: WebAssembly.Module,
@@ -169,6 +183,7 @@ class Pool {
   }
 
   run(job: Job, run: string): Promise<JobResult> {
+    if (this.closed) return Promise.resolve({ id: job.id, error: NO_WORKER });
     return new Promise((resolve) => {
       this.queue.push({ job, run, resolve });
       this.pump();
@@ -183,6 +198,7 @@ class Pool {
   }
 
   close() {
+    this.closed = true;
     for (const w of this.workers) w.break('Sim worker closed');
     for (const q of this.queue.splice(0)) q.resolve({ id: q.job.id, error: 'Sim worker closed' });
   }
@@ -192,9 +208,12 @@ class Pool {
       const next = this.queue.shift()!;
       const worker = this.idle.pop()!;
       void worker.run(next.job).then((result) => {
+        // Closed meanwhile: there is no pool to go back to.
+        if (this.closed) return next.resolve(result);
         if (worker.broken) this.replace(worker);
         else this.idle.push(worker);
-        next.resolve(result);
+        if (result.crashed && !next.retried) this.queue.unshift({ ...next, retried: true });
+        else next.resolve(result);
         this.pump();
       });
     }
@@ -212,14 +231,16 @@ class Pool {
       // A new worker that can't even start: carry on with the others (and fail the jobs if none are left).
       () => {
         this.workers = this.workers.filter((w) => w !== fresh);
-        if (!this.workers.length) for (const q of this.queue.splice(0)) q.resolve({ id: q.job.id, error: 'No sim worker could start' });
+        if (this.workers.length) return;
+        // The next run starts a pool of its own.
+        this.closed = true;
+        poolPromise = undefined;
+        for (const q of this.queue.splice(0)) q.resolve({ id: q.job.id, error: NO_WORKER });
       },
     );
   }
 }
 
-// Workers are closed a while after the last sim, to give their memory back.
-const IDLE_CLOSE_MS = 60_000;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 let poolPromise: Promise<Pool> | undefined;
 function pool() {
@@ -227,13 +248,12 @@ function pool() {
   poolPromise ??= (async () => {
     const module = await wasmModule();
     const workers = Array.from({ length: workerCount() }, () => new SimWorker(module));
-    try {
-      await Promise.all(workers.map((w) => w.ready));
-    } catch (err) {
-      for (const w of workers) w.break('Sim worker closed');
-      throw err;
-    }
-    return new Pool(module, workers);
+    // One that can't start (short of memory) leaves the sims to the others.
+    const started = await Promise.allSettled(workers.map((w) => w.ready));
+    const failed = started.filter((s) => s.status === 'rejected');
+    if (failed.length === workers.length) throw failed[0].reason;
+    workers.forEach((w, i) => started[i].status === 'rejected' && w.break('Sim worker closed'));
+    return new Pool(module, workers.filter((w) => !w.broken));
   })();
   poolPromise.catch(() => (poolPromise = undefined));
   return poolPromise;
@@ -244,7 +264,7 @@ function closeWhenIdle() {
     const closing = poolPromise;
     poolPromise = undefined;
     void closing?.then((p) => p.close(), () => {});
-  }, IDLE_CLOSE_MS);
+  }, simLimits.idleCloseMs);
   unref(idleTimer);
 }
 
@@ -303,7 +323,8 @@ export function runBrowserSims<T = SimResult>(analysisId: string, onProgress: (d
       created.last = [done, total];
       for (const l of listeners) l(done, total);
     }, controller.signal).finally(() => {
-      runs.delete(analysisId);
+      // Given up and opened again meanwhile: that's another run.
+      if (runs.get(analysisId) === created) runs.delete(analysisId);
       if (!runs.size) closeWhenIdle();
     });
     runs.set(analysisId, created);
@@ -319,7 +340,10 @@ export function runBrowserSims<T = SimResult>(analysisId: string, onProgress: (d
       if (left) return;
       left = true;
       mine.listeners.delete(onProgress);
-      if (--mine.users === 0 && runs.get(analysisId) === mine) mine.controller.abort();
+      if (--mine.users > 0 || runs.get(analysisId) !== mine) return;
+      // Forgotten at once: opening the analysis again mustn't join a run that is ending (the sim may still be downloading).
+      runs.delete(analysisId);
+      mine.controller.abort();
     };
     signal?.addEventListener(
       'abort',

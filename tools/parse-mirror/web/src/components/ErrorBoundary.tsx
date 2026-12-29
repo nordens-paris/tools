@@ -18,7 +18,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; resetKey: st
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className="banner error">
+      <div className="banner error" role="alert">
         This page couldn't be shown ({this.state.failed.message}).{' '}
         <button className="btn small" onClick={() => window.location.reload()}>
           Reload

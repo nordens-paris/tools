@@ -6,13 +6,13 @@
 // rotation's "Use ..." toggles come from what the player cast, as the sim's own simple rotation sets them.
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import type { SimPlayerSetup } from '../sim/request.ts';
+import { HUNTER_TRINKETS } from './trinkets.ts';
 import { castOften, type SpecConfig } from './types.ts';
 
 const RAPID_FIRE = 3045;
 const BESTIAL_WRATH = 19574;
 /** Offensive and mana racials a hunter can have: Orc, Troll, Night Elf (Elune's Light) and High Order Skyborne. */
 const RACIALS = ['Blood Fury', 'Berserking', "Elune's Light", 'Read Leyline'];
-const TRINKETS = ["Blackhand's Breadth", 'Kiss of the Spider', 'Jom Gabbar', 'Earthstrike', 'Badge of the Swarmguard', 'Devilsaur Eye', 'Zandalarian Hero Medallion', "Slayer's Crest"];
 /** Melee attacks only a hunter in melee range uses (Wing Clip is also a kiting tool, so it doesn't count). */
 const MELEE_ATTACKS = ['Raptor Strike', 'Mongoose Bite', 'Strider Kick'];
 
@@ -147,11 +147,14 @@ const hunterBase = {
     'Aspect of the Hawk',
     'Aspect of the Beast',
     'Aspect of the Monkey',
+    'Intimidation',
   ],
+  // Its wind-up takes no global cooldown: instants go off during it. A third of a turret's kill is Auto Shots winding up.
+  autoAttacks: ['Auto Shot'],
   // Volley logs one cast for the whole channel.
   channels: { Volley: 6 },
   gcdSec: 1.5,
-  cooldowns: ['Rapid Fire', 'Bestial Wrath', ...RACIALS, 'Frenzy Potion', 'Restore Mana', ...TRINKETS],
+  cooldowns: ['Rapid Fire', 'Bestial Wrath', ...RACIALS, 'Frenzy Potion', 'Restore Mana', ...HUNTER_TRINKETS],
   castLabels: { 'Restore Mana': 'Mana Potion' },
   // Trueshot Aura gives only ranged attack power, so it's compared here rather than on the raid page.
   uptimes: ['Rapid Fire', 'Quick Shots', 'Quick Strikes', 'Strider Kick', 'Rapid Killing', 'Trueshot Aura'],

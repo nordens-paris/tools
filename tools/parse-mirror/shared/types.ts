@@ -1,5 +1,5 @@
 // Types shared between the server and the web UI.
-import type { OwnDeath } from './death.ts';
+import type { DeathTimes, OwnDeath } from './death.ts';
 import type { HealerScoreInputs, HeldBack } from './healerScore.ts';
 
 export interface FightRef {
@@ -57,6 +57,8 @@ export interface DamageWindow {
 
 export interface AbilityCasts {
   id: number;
+  /** The rank cast most, when that isn't `id` (the first one cast). */
+  mainRank?: number;
   name: string;
   icon?: string;
   casts: number;
@@ -213,6 +215,8 @@ export interface PlayerFight {
   diedAtSec?: number;
   /** Seconds into the fight a resurrection brought them back (their first cast after the death), if one did. */
   backAtSec?: number;
+  /** Deaths after that resurrection. */
+  diedAgain?: DeathTimes[];
   totalDamage: number;
   dps: number;
   /** DPS, adds included as Warcraft Logs ranks it, without damage the sim can't model (e.g. a summoned Infernal). */
@@ -244,8 +248,6 @@ export interface PlayerFight {
   idleSec: number;
   /** Which idle time the comparison group had too, and how much was yours alone (since v0.4.0). */
   idleShare?: IdleShare;
-  /** Share of direct shadow hits that had Improved Shadow Bolt (0..100), when it can be told. */
-  isbHitPct?: number;
   /** Rage classes: rage per minute from damage taken, and what gave most of it. */
   rageFromDamageTaken?: { perMinute: number; mainSource?: string };
   /** Hit chance from rating and talents, against the cap for a raid boss. */

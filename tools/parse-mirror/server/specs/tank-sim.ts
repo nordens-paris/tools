@@ -127,7 +127,7 @@ export const tankSimSpecs: Record<string, SpecConfig> = {
     // The sim's bear presets (ui/specs/druid/feralbear/presets.ts), only when the log has no talent tree.
     talentPresets: [
       { name: 'Hybrid', talents: '050012-50230302123110125011-055' },
-      { name: 'Bear', talents: '050022-5023030212310112501-055' },
+      { name: 'Bear', talents: '-50230332123110125511-055' },
     ],
     sim: {
       specField: 'feralBearDruid',

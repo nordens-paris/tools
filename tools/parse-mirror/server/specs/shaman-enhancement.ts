@@ -4,7 +4,8 @@
 // (ui/specs/shaman/enhancement/defaults.siml, player.rotation, since 1.0.34), extracted to shaman-enhancement.apl.json.
 // It drops its own Windfury, Strength of Earth, Mana Spring and Magma totems and keeps Water Shield up.
 import type { ShamanImbue } from '../data/consumes.ts';
-import { MELEE_RACIALS, MELEE_TRINKETS } from './melee.ts';
+import { MELEE_RACIALS } from './melee.ts';
+import { MELEE_TRINKETS } from './trinkets.ts';
 import type { SpecConfig } from './types.ts';
 
 const RAGE_OF_THE_FARSEER = 425336;
@@ -41,7 +42,7 @@ export const shamanEnhancement: SpecConfig = {
   ],
   efficiency: [],
   // Stormstrike may log a cast per hit as well; 17364 is the cast.
-  castIds: { Stormstrike: 17364 },
+  castIds: { Stormstrike: [17364] },
   gcdAbilities: [
     'Stormstrike',
     'Earth Shock',
@@ -58,6 +59,7 @@ export const shamanEnhancement: SpecConfig = {
     'Mana Spring Totem',
     'Lightning Shield',
     'Water Shield',
+    'Totemic Call',
   ],
   gcdSec: 1.5,
   cooldowns: ['Rage of the Farseer', ...MELEE_RACIALS, 'Restore Mana', ...MELEE_TRINKETS],

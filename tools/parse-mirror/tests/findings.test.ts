@@ -5,7 +5,9 @@ import { readFileSync } from 'node:fs';
 
 import { buildMetrics } from '../server/analysis/analyze.ts';
 import { buildFindings, compareFirstUse } from '../server/analysis/findings.ts';
+import { itemInfo } from '../server/data/db.ts';
 import { specs } from '../server/specs/index.ts';
+import { CASTER_TRINKETS, HUNTER_TRINKETS, MELEE_TRINKETS, trinketOf } from '../server/specs/trinkets.ts';
 import type { PlayerFight } from '../shared/types.ts';
 import type { biggestAbilityGap } from '../shared/dpsGap.ts';
 import { abilityFindingText } from '../web/src/components/PlayByAbility.tsx';
@@ -45,6 +47,34 @@ test('time dead lowers no uptime, and brings no advice about what came after it'
   for (const t of ['No Execute casts', 'Death Wish not used', 'Lower Flurry uptime']) assert.ok(!titles(dead).includes(t), t);
   // Brought back in time for both: they count again.
   assert.ok(titles(fight({ ...without, diedAtSec: 50, backAtSec: 60 })).includes('Death Wish not used'));
+});
+
+test("a caster isn't told to use a trinket they don't wear, or to save it for double damage", () => {
+  const spec = specs.find((s) => s.className === 'Shaman' && s.specName === 'Elemental')!;
+  const base = (JSON.parse(readFileSync('tests/fixtures/fury-fight.json', 'utf8')) as { fight: PlayerFight }).fight;
+  const analyzer = { ...base.gear[0], slot: 'Trinket 1', id: 272438, name: 'Weakness Analyzer' };
+  const player = (worn: boolean, race: string, cooldowns: PlayerFight['cooldowns'], rank?: number) =>
+    ({ ...base, rank, race, durationSec: 100, gear: worn ? [analyzer] : [], buffs: [], cooldowns, bossWindows: [{ name: 'Overload', from: 80, to: 90, multiplier: 2 }] }) as PlayerFight;
+  const both = [{ name: 'Analyzing Weaknesses', times: [80] }, { name: 'Berserking', times: [80] }];
+  const top = [1, 2, 3].map((rank) => player(true, 'Troll', both, rank));
+  const found = (you: PlayerFight) => buildFindings(spec, you, top, buildMetrics(spec, you, top));
+  const text = (you: PlayerFight) => found(you).filter((f) => f.area === 'Cooldowns').map((f) => `${f.title} ${f.detail}`).join('\n');
+
+  const without = player(false, 'Orc', []);
+  assert.doesNotMatch(text(without), /Analyzing Weaknesses|Berserking/);
+  assert.ok(found(without).some((f) => f.title === 'Weakness Analyzer: 3 of 3 top players wear it'));
+  // Worn and not used, by a Troll: both are advice.
+  const unused = text(player(true, 'Troll', []));
+  for (const name of ['Analyzing Weaknesses', 'Berserking']) {
+    assert.ok(unused.includes(`${name} not used`), unused);
+    assert.match(unused, new RegExp(`double damage.*not for you:.*${name} \\(3 of 3\\)`));
+  }
+});
+
+test('every on-use trinket a spec looks for has its item, so wearing it can be checked', () => {
+  for (const use of [...MELEE_TRINKETS, ...HUNTER_TRINKETS, ...CASTER_TRINKETS]) assert.equal(itemInfo(trinketOf(use)!.id)?.n, trinketOf(use)!.item, use);
+  // Every caster looks for the same ones.
+  for (const spec of specs.filter((s) => s.caster)) for (const use of CASTER_TRINKETS) assert.ok(spec.cooldowns.includes(use), `${spec.key}: ${use}`);
 });
 
 test('an enchant is only called missing when most of the group have one there', () => {

@@ -8,7 +8,7 @@
 // read, rankings and parses come from the server instead (/api/wcl/*, on its own v2 credentials).
 import type { WclReader } from '../../server/wcl/reader.ts';
 import type { WclEvent, WclFightsResponse, WclParse, WclRaidRankingsResponse, WclRankingsResponse, WclTableAuras } from '../../server/wcl/types.ts';
-import { IP_BLOCKED, Limiter, allPages, debuffsOnFilter, fetchJson, reportOfEndpoint, slimEvent } from '../../server/wcl/fetchCore.ts';
+import { Limiter, WclOutage, allPages, debuffsOnFilter, fetchJson, reportOfEndpoint, slimEvent } from '../../server/wcl/fetchCore.ts';
 import { pullInfos, raidBossesOnly } from '../../server/wcl/forever.ts';
 import { game } from './game.ts';
 import { readStored, writeStored } from './wclStore.ts';
@@ -21,9 +21,14 @@ const KEPT_MAX = 400;
 const SERVER_TIMEOUT_MS = 90_000;
 /** A report this recent may still be logging (as on the server). */
 const LIVE_REPORT_MS = 12 * 60 * 60 * 1000;
+/** Its fight list is asked for again after this, so new kills show without reloading the page (as on the server). */
+const LIVE_FIGHTS_TTL_MS = 5 * 60 * 1000;
+
+/** Whether a report is too old to still be logging. */
+const finished = (list: WclFightsResponse) => !!list.end && Date.now() - list.end > LIVE_REPORT_MS;
 
 export class BrowserWcl implements WclReader {
-  private fightLists = new Map<string, Promise<WclFightsResponse>>();
+  private fightLists = new Map<string, { until: number; list: Promise<WclFightsResponse> }>();
   /** Report data, rankings and parses: report data never changes, rankings rarely in a visit. */
   private keptData = new Map<string, Promise<unknown>>();
   private limiter = new Limiter(MAX_CONCURRENT);
@@ -43,35 +48,36 @@ export class BrowserWcl implements WclReader {
     // The same tries, waits and timeout as the server's client (server/wcl/fetchCore.ts). Errors never quote the
     // URL: it holds the key.
     return (await fetchJson(url, this.limiter, {
-      tooLong: (ms) => new Error(`Warcraft Logs is rate limiting your key for another ${Math.ceil(ms / 60_000)} min.`),
-      refused: (said) => new Error(`Warcraft Logs refused the request${said ? ` (${said})` : ''}. Your key must be a v1 client key, and the report must be public.`),
-      failed: (status, body) =>
-        new Error(
-          IP_BLOCKED.test(body)
-            ? 'Warcraft Logs is blocking your IP address after too many requests, whatever the API key. It can take up to an hour.'
-            : `Warcraft Logs ${endpoint.split('/').slice(0, 2).join('/')} failed (${status}).`,
-        ),
+      tooLong: (ms) => new WclOutage(`Warcraft Logs is rate limiting your key for another ${Math.ceil(ms / 60_000)} min.`),
+      refused: (said) => new Error(`Warcraft Logs refused the request${said ? ` (${said.replaceAll(this.apiKey, '…')})` : ''}. Your key must be a v1 client key, and the report must be public.`),
+      ipBlocked: () => new WclOutage('Warcraft Logs is blocking your IP address after too many requests, whatever the API key. It can take up to an hour.'),
+      failed: (status) => new (status === 429 ? WclOutage : Error)(`Warcraft Logs ${endpoint.split('/').slice(0, 2).join('/')} failed (${status}).`),
     })) as T;
   }
 
   fights(report: string) {
-    if (!this.fightLists.has(report)) {
-      // Stored raw (as Warcraft Logs sent it); dungeons leave the boss lists after.
-      const list = this.finishedFights(report).then(raidBossesOnly);
-      list.catch(() => this.fightLists.delete(report));
-      this.fightLists.set(report, list);
-    }
-    return this.fightLists.get(report)!;
+    const kept = this.fightLists.get(report);
+    if (kept && Date.now() < kept.until) return kept.list;
+    // Stored raw (as Warcraft Logs sent it); dungeons leave the boss lists after.
+    const entry = {
+      until: Date.now() + LIVE_FIGHTS_TTL_MS,
+      list: this.finishedFights(report).then((raw) => {
+        if (finished(raw)) entry.until = Infinity;
+        return raidBossesOnly(raw);
+      }),
+    };
+    entry.list.catch(() => this.fightLists.get(report) === entry && this.fightLists.delete(report));
+    this.fightLists.set(report, entry);
+    return entry.list;
   }
 
   /** A fight list is kept between visits once the report is too old to still be logging. */
   private async finishedFights(report: string) {
     const key = `${this.host}/report/fights/${report}`;
-    const old = (list: WclFightsResponse) => !!list.end && Date.now() - list.end > LIVE_REPORT_MS;
     const hit = await readStored<WclFightsResponse>(key);
-    if (hit && old(hit)) return hit;
+    if (hit && finished(hit)) return hit;
     const list = await this.get<WclFightsResponse>(`report/fights/${report}`);
-    if (old(list)) void writeStored(key, list);
+    if (finished(list)) void writeStored(key, list);
     return list;
   }
 
@@ -132,10 +138,10 @@ export class BrowserWcl implements WclReader {
         try {
           res = await fetch(`/api/wcl/${path}?${query}`, { signal: AbortSignal.timeout(SERVER_TIMEOUT_MS) });
         } catch {
-          throw new Error("Couldn't reach the server.");
+          throw new WclOutage("Couldn't reach the server.");
         }
-        const body = (await res.json().catch(() => undefined)) as (T & { error?: string }) | undefined;
-        if (!res.ok || !body) throw new Error(body?.error ?? `Rankings lookup failed (${res.status}).`);
+        const body = (await res.json().catch(() => undefined)) as (T & { error?: string; outage?: boolean }) | undefined;
+        if (!res.ok || !body) throw new (body?.outage ? WclOutage : Error)(body?.error ?? `Rankings lookup failed (${res.status}).`);
         return body;
       }),
     );

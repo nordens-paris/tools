@@ -41,10 +41,10 @@ export function MiniSim({
       </div>
       {loading && !sim && (
         <div className="row muted small" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <div className="spinner" /> Running WoWSims{progress?.total ? ` in your browser: ${progress.done}/${progress.total} sims` : '…'}
+          <div className="spinner" /> <span role="status">Running WoWSims</span>{progress?.total ? ` in your browser: ${progress.done}/${progress.total} sims` : '…'}
         </div>
       )}
-      {error && !sim && <div className="banner error">The sim failed: {error}</div>}
+      {error && !sim && <div className="banner error" role="alert">The sim failed: {error}</div>}
       {sim && (
         <div className="mini-scenarios">
           {rows.map((s) => {

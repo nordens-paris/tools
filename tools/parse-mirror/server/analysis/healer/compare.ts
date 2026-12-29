@@ -11,6 +11,7 @@ import type {
 import { aliveShare } from '../../../shared/death.ts';
 import { MIN_REACTIONS, healingKept, scoreInputs } from '../../../shared/healerScore.ts';
 import scoreRef from '../../../shared/healerScoreRef.json' with { type: 'json' };
+import { WclOutage } from '../../wcl/fetchCore.ts';
 import type { WclReader } from '../../wcl/reader.ts';
 import type { WclFightsResponse } from '../../wcl/types.ts';
 import { BadRequest } from '../../errors.ts';
@@ -58,7 +59,7 @@ export async function analyzeHealer(
   }
   const you = healerMetrics(model, source);
   log(`Finding ${spec.label}s in well-run raids like yours`);
-  const query = { encounterId: model.data.fight.boss, spec, tankShareIcon: you.tankShareIcon, healers: model.healers.size, dtpsPerHealer: model.raidDtpsRanked / Math.max(1, model.healers.size), report };
+  const query = { encounterId: model.data.fight.boss, spec, tankShareIcon: you.tankShareIcon, healers: model.healers.size, dtpsPerHealer: model.raidDtpsRanked / Math.max(1, model.healers.size), report, you: model.players.get(source) };
   let group = await findHealerPeers(client, query, log);
   // Nobody on this boss, though it has rankings. Not worth it where the kill itself has enough of the spec.
   if (!group.peers.length && group.raidsChecked && sameKillPeers(model, source, spec.icon).length < MIN_PEERS) group = (await findOtherBossPeers(client, query, bossName, log)) ?? group;
@@ -94,6 +95,9 @@ export async function compareHealer(
     if (r.status === 'fulfilled' && r.value) peers.push(r.value);
     else warnings.push(`Skipped ${group.peers[i].name}: ${r.status === 'rejected' ? (r.reason as Error).message : 'not found as a healer in their log'}`);
   });
+  // None of them could be fetched for a rate limit or a lost connection: say so, rather than that there are none.
+  const outage = settled.flatMap((r) => (r.status === 'rejected' && r.reason instanceof WclOutage ? [r.reason] : []))[0];
+  if (!peers.length && outage) throw outage;
   // No peers from ranked raids (WoW Forever's rankings weren't open at first): the other healers of your spec in this
   // kill. Same raid and fight, so the context is the same; it costs no requests.
   if (!peers.length) {

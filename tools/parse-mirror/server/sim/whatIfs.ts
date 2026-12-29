@@ -68,7 +68,12 @@ export function withGroupTalents(you: PlayerFightRaw, top: PlayerFightRaw[], spe
     player: {
       ...own,
       skipSpells: own.skipSpells?.filter((id) => theirs.skipSpells?.includes(id)),
-      used: { ...own.used!, used: [...casts(own), ...added], perMinute: { ...own.used?.perMinute, ...Object.fromEntries(added.map((name) => [name, theirs.used?.perMinute?.[name] ?? 0])) } },
+      used: {
+        ...own.used!,
+        used: [...casts(own), ...added],
+        perMinute: { ...own.used?.perMinute, ...Object.fromEntries(added.map((name) => [name, theirs.used?.perMinute?.[name] ?? 0])) },
+        ranks: { ...own.used?.ranks, ...Object.fromEntries(added.flatMap((name) => (theirs.used?.ranks?.[name] ? [[name, theirs.used.ranks[name]]] : []))) },
+      },
     },
     changes: [...mine].flatMap(([name, n]) => {
       const to = usual.points.get(name) ?? 0;

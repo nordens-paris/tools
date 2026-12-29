@@ -109,14 +109,11 @@ export function simRatesByName(player: SimPlayerMetrics, allDamage = false): Map
       r.resistedHits += resistedHits;
       r.unresistedDmg += (t.damage ?? 0) - (t.tickDamage ?? 0) - resistedDirect;
       r.unresistedHits += (t.hits ?? 0) + (t.crits ?? 0) - resistedHits;
-      // Older sim builds don't send crit and glance damage; then there's no multiplier.
-      // Crit damage includes crit ticks, which are tick damage too.
-      if (t.critDamage !== undefined) {
-        const directCrit = t.critDamage - (t.critTickDamage ?? 0);
-        r.critDmg += directCrit;
-        r.normalDmg += (t.damage ?? 0) - (t.tickDamage ?? 0) - directCrit - (t.glanceDamage ?? 0);
-        r.normalHits += t.hits ?? 0;
-      }
+      // Crit damage includes crit ticks, which are tick damage too. The sim leaves out what is 0.
+      const directCrit = (t.critDamage ?? 0) - (t.critTickDamage ?? 0);
+      r.critDmg += directCrit;
+      r.normalDmg += (t.damage ?? 0) - (t.tickDamage ?? 0) - directCrit - (t.glanceDamage ?? 0);
+      r.normalHits += t.hits ?? 0;
     }
     rates.set(name, r);
   }

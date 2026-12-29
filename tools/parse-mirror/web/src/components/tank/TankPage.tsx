@@ -7,7 +7,7 @@ import { SIM_CLASSES } from '../../roleTabs.ts';
 import { DeathBanner, DeathPill } from '../DeathBanner.tsx';
 import { advicePeers } from '../../../../shared/tankPeers.ts';
 import { FixAndFindings } from '../FixFirst.tsx';
-import { Hint } from '../Hint.tsx';
+import { Hint, Tip } from '../Hint.tsx';
 import { Kpi } from '../SummaryCards.tsx';
 import { RowTable, fmtRow, iconOf, pct, rowTone } from '../healer/HealerTables.tsx';
 import { TankOpener } from './TankOpener.tsx';
@@ -47,9 +47,9 @@ function TankHeader({ analysis: a, picker, onRaid }: { analysis: TankAnalysis; p
             {a.kill ? 'Kill' : 'Wipe'} · {fmtTime(a.durationSec)}
           </span>
           {a.startTime ? <span className="pill">{fmtDate(a.startTime)}</span> : null}
-          <span className="pill acc" title="Share of the enemy's melee on players that you took.">
+          <Tip className="pill acc" text="Share of the enemy's melee on players that you took.">
             {ROLE[you.role]} · {pct(you.swingShare)} of {you.tanked}
-          </span>
+          </Tip>
           {a.raidTanks.length > 0 && <span className="pill">With {a.raidTanks.map((t) => t.name).join(', ')}</span>}
           {a.died ? <DeathPill death={a.died} /> : you.died && <span className="pill bad">Died</span>}
         </div>
@@ -588,12 +588,12 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
         <div className="panel-head">
           <div>
             <h2>Where your threat comes from</h2>
-            <p className="sub">Share of your threat per ability, next to the peers' median.</p>
+            <p className="sub">Share of your threat per ability{onYours(a).length ? ', next to the peers’ median' : ''}.</p>
           </div>
         </div>
         <div className="mana-sources">
           {you.threat.byAbility.map((b) => {
-            const peer = med(onYours(a).map((p) => p.threat.byAbility.find((x) => x.name === b.name)?.share ?? 0));
+            const shares = onYours(a).map((p) => p.threat.byAbility.find((x) => x.name === b.name)?.share ?? 0);
             return (
               <div className="mana-source" key={b.name}>
                 <span className="spell-name small">
@@ -602,10 +602,10 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
                 </span>
                 <div className="share-bars">
                   <div className="share-bar you" style={{ width: `${b.share * 100}%` }} />
-                  <div className="share-bar peer" style={{ width: `${peer * 100}%` }} />
+                  {shares.length > 0 && <div className="share-bar peer" style={{ width: `${med(shares) * 100}%` }} />}
                 </div>
                 <span className="mono small">
-                  {pct(b.share)} <span className="muted">/ {pct(peer)}</span>
+                  {pct(b.share)} <span className="muted">/ {peerPct(shares)}</span>
                 </span>
               </div>
             );
@@ -656,7 +656,7 @@ function Cooldowns({ analysis: a }: { analysis: TankAnalysis }) {
         <div className="panel-head">
           <div>
             <h2>Defensive cooldowns and potions</h2>
-            <p className="sub">When you used them and your health at the time, and how many of the {a.peers.length} peers used each.</p>
+            <p className="sub">When you used them and your health at the time{a.peers.length ? `, and how many of the ${a.peers.length} peers used each` : ''}.</p>
           </div>
         </div>
         <table className="t">
@@ -677,7 +677,7 @@ function Cooldowns({ analysis: a }: { analysis: TankAnalysis }) {
                     {mine.length ? mine.map((c) => `${fmtTime(c.atSec)}${c.hpPct !== undefined ? ` (${pct(c.hpPct)})` : ''}`).join(', ') : 'not used'}
                   </td>
                   <td className="num mono">
-                    {a.peers.filter((p) => p.cooldowns.some((c) => c.name === n)).length}/{a.peers.length}
+                    {a.peers.length ? `${a.peers.filter((p) => p.cooldowns.some((c) => c.name === n)).length}/${a.peers.length}` : '–'}
                   </td>
                 </tr>
               );
@@ -758,7 +758,7 @@ function PeerTable({ analysis: a }: { analysis: TankAnalysis }) {
               <td className="num mono">{fmt(a.you.threat.onTanked)}</td>
             </tr>
             {a.peers.map((p) => (
-              <tr key={`${p.peer.report}:${p.name}`}>
+              <tr key={`${p.peer.report}:${p.peer.fight}:${p.name}`}>
                 <td>
                   <a className="spell-name" href={wclUrl(p.peer.report, p.peer.fight, p.source, 'damage-taken')} target="_blank" rel="noreferrer">
                     <img src={iconOf(p.icon)} alt="" />

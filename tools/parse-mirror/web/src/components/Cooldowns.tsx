@@ -147,7 +147,7 @@ export function Cooldowns({ analysis }: { analysis: AnalysisResult }) {
           )}
         </div>
         {players.map((p) => (
-          <CooldownRow key={`${p.report}-${p.source}`} player={p} isYou={p === analysis.you} maxDur={maxDur} showLust={anyLust} showWindfury={windfury} {...layout(p, names, icons, pxPerSec, trackPx)} />
+          <CooldownRow key={`${p.report}-${p.fight}-${p.source}`} player={p} isYou={p === analysis.you} maxDur={maxDur} showLust={anyLust} showWindfury={windfury} {...layout(p, names, icons, pxPerSec, trackPx)} />
         ))}
       </div>
     </section>

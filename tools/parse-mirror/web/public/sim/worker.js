@@ -34,11 +34,14 @@ function slim(player) {
   };
 }
 
+/** The Go program with WoWSims. Out of memory or a panic ends it, and nothing in this worker can be simmed after that. */
+let go;
+
 self.onmessage = async (event) => {
   const msg = event.data;
   if (msg.type === 'init') {
     try {
-      const go = new Go();
+      go = new Go();
       const instance = await WebAssembly.instantiate(msg.module, go.importObject);
       go.run(instance);
       await ready;
@@ -57,7 +60,9 @@ self.onmessage = async (event) => {
       if (out.error?.message) throw new Error(out.error.message.split('\n')[0]);
       self.postMessage({ type: 'result', id: msg.id, player: slim(out.raidMetrics.parties[0].players[0]) });
     } catch (err) {
-      self.postMessage({ type: 'result', id: msg.id, error: String(err?.message ?? err) });
+      // An error the sim reports itself leaves it running; one that ended it needs a new worker.
+      const crashed = go.exited;
+      self.postMessage({ type: 'result', id: msg.id, error: crashed ? 'The sim crashed (it may have run out of memory)' : String(err?.message ?? err), ...(crashed ? { crashed } : {}) });
     }
   }
 };

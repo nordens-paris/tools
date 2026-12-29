@@ -56,6 +56,13 @@ test('Arcane-Fire ends on Scorch only for a mage who casts it, and saves mana fo
   const [SCORCH, FIREBALL] = [10207, 10151];
   assert.deepEqual([casts({ Scorch: 5 }, SCORCH), casts({ Scorch: 0.1 }, SCORCH)], [true, false]);
   assert.deepEqual([casts({}, FIREBALL), casts({ Fireball: 3 }, FIREBALL)], [false, true]);
+  // At the rank they cast most: rank 1, for its procs. One the sim doesn't have is the top one.
+  const filler = (rank: number) => {
+    const apl = JSON.parse(readFileSync('data/wowsims/mage-arcane-fire.apl.json', 'utf8')) as AplRotation;
+    mageAoe(apl, { used: ['Fireball'], ownAuras: [], perMinute: { Fireball: 3 }, ranks: { Fireball: rank } }, 'mage-arcane-fire.apl.json');
+    return apl.priorityList.at(-1)!.action.castSpell?.spellId.spellId;
+  };
+  assert.deepEqual([filler(133), filler(FIREBALL), filler(1)], [133, FIREBALL, FIREBALL]);
   // Right after the AoE, and only where waves come.
   const wait = (perMinute: Record<string, number>, waveTarget?: number) => list(perMinute, waveTarget).findIndex((i) => JSON.stringify(i.action).includes('timeUntilTargetActive'));
   assert.equal(wait({ 'Arcane Explosion': 5 }, 3), 1);
