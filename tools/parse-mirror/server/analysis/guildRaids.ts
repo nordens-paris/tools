@@ -9,7 +9,7 @@ import type { WclV2 } from '../wcl/v2.ts';
 import { SAME_KILL_MS } from './characterRaids.ts';
 
 /** Logs read to find the raids: some are second copies, dungeon runs or empty. */
-const LOGS_READ = 10;
+const LOGS_READ = 20;
 
 export interface RaidLog {
   report: string;

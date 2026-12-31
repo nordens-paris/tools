@@ -56,7 +56,7 @@ const trinketNotWorn = (you: PlayerFight, cooldown: string) => {
 };
 
 // Buffs that come by themselves, from hits and crits. Less of one is fewer crits or less time on the boss, which have findings of their own.
-const PROCS = ['Quick Shots', 'Flurry', 'Elemental Devastation', 'Clearcasting', "Nature's Grace", 'Shadow Trance', 'Blood Craze', 'Vengeance', 'Conviction'];
+const PROCS = ['Quick Shots', 'Flurry', 'Elemental Devastation', 'Clearcasting', "Nature's Grace", 'Blood Craze', 'Vengeance', 'Conviction'];
 /** Buffs named after what a button gives you: the button to press. */
 const BUTTON_FOR: Record<string, string> = { 'Frigid Power': 'Ice Barrier' };
 

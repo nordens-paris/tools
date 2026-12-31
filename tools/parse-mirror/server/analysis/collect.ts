@@ -21,6 +21,7 @@ import { CHARMED } from '../../shared/abilityCompare.ts';
 import { procEventsFilter, procUses } from './procSpells.ts';
 import { addsInPhases, damageWindows, executeShare, lostControl, type LostControl } from './phases.ts';
 import { WINDFURY_HITS, WINDFURY_TOTEM, raidTotems, windfuryBands, windfuryUptime } from './totems.ts';
+import { iconByTalents } from '../specs/trees.ts';
 import { castLabel, type ProcSpell, type SpecConfig } from '../specs/types.ts';
 import { SIM_DEBUFF_IDS, type WeaponTotemHits } from '../sim/environment.ts';
 import { armoryRace } from '../armory/race.ts';
@@ -1025,7 +1026,8 @@ async function collectFight(
   const raidHadWindfury = raidWindfury.filter((e) => e.sourceID !== source || takesWindfury).map(at);
   const longBuffs = longBuffUptimes(longEvents, source, start, end).map((a) => ({ ...a, name: spellName(a.id, a.name) }));
   // Class buffs from a mage, priest, druid or paladin in the kill count as up all fight: the log loses them.
-  const raidIcons = fights.friendlies.filter((a) => a.fights.some((f) => f.id === fightId)).map((a) => a.icon);
+  // With their spec on this kill: the fight list has only "Druid" for one who changed spec during the raid, which says nothing about Leader of the Pack.
+  const raidIcons = fights.friendlies.filter((a) => a.fights.some((f) => f.id === fightId)).map((a) => iconByTalents(a.icon, infos.find((i) => i.sourceID === a.id)));
   const assumed = assumedClassBuffs(raidIcons, actor.icon, !spec.caster).map((a) => ({ ...a, name: spellName(a.id, a.name) }));
   // Battle Shout, Leader of the Pack, Moonkin Aura and a hunter's Trueshot Aura log only their changes: without any of
   // their events the player had them all fight, when someone in the kill brings them (eventBuffs.ts).

@@ -9,6 +9,21 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.36 (31 December 2026) · Windows package
+
+- **Play by ability doesn't blame you for procs that didn't come.** Fewer Shadow Bolts for want of Shadow Trances, or Pyroblasts for want of Heating Up, is bad luck, so those casts are
+  taken out before you're compared. More procs than expected count the same way, for you and for the top players. The spell cast in its place (Wrack, Scorch) gets the opposite. Procs you
+  didn't use still count as play. The Play tile is the same; only its split per ability changes.
+- **No uptime for Combustion and Shadow Trance.** Combustion stays up until its crits have come, so a long uptime was bad luck, and Shadow Trance's was how many procs came and how
+  long they waited. When you used Combustion is still under Cooldowns, and the Luck panel on the Sim tab shows how many Shadow Trances you got and how many to expect.
+- **Strength and Agility are two buffs in the raid recap** and on the raid page. Agility is Elixir of the Mongoose, for melee, tanks and hunters. Strength is an elixir or Juju Power, for
+  melee and tanks. Elixir of the Grizzly gives Strength and takes the Mongoose's place, so it needs Elixir of Greater Agility next to it. Jujus are shown with the elixirs.
+- **Leader of the Pack was missing** from a player's analysis when the feral had changed spec during the raid: Warcraft Logs then lists them only as "Druid". The spec now comes from their
+  talents on the kill, as on the raid page. The same goes for Moonkin Aura, a hunter's Trueshot Aura, and the raids of the players you're compared with.
+- **Raid buffs that don't stack are compared as one.** With Leader of the Pack up, Moonkin Aura is no longer listed as something the top 10 had and you didn't. The same goes for Faerie Fire
+  and Curse of Recklessness, and for Demoralizing Shout, Demoralizing Roar and Vindication.
+- **The front page** links the guild's five newest raids instead of three.
+
 ## v0.9.35 (31 December 2026) · Windows package
 
 - **Kathris is a boss on Gharalis, not an add.** Warcraft Logs called her an NPC in older logs and a Boss in newer ones, so a kill could show others doing more damage

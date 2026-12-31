@@ -44,11 +44,11 @@ test('a debuff on several targets counts the time it was on any of them', () => 
 });
 
 /** A client that answers the fight's own request with `log` and everything else with nothing, and lists what was asked. */
-function fakeClient(log: WclEvent[]) {
+function fakeClient(log: WclEvent[], others: object[] = []) {
   const asked: string[] = [];
   const fight = { id: 1, boss: 3337, name: 'Boss', kill: true, start_time: 200_000, end_time: 300_000 };
   const client = {
-    fights: async () => ({ fights: [fight], friendlies: [{ id: 1, name: 'Me', type: 'Rogue', icon: 'Rogue-Combat', server: 'PvP', fights: [{ id: 1 }] }], enemies: [], friendlyPets: [] }),
+    fights: async () => ({ fights: [fight], friendlies: [{ id: 1, name: 'Me', type: 'Rogue', icon: 'Rogue-Combat', server: 'PvP', fights: [{ id: 1 }] }, ...others], enemies: [], friendlyPets: [] }),
     events: async (view: string, _r: string, start: number, _e: number, params: { filter?: string }) => {
       asked.push(`events/${view} ${params.filter ?? ''}`);
       return view === 'summary' && start > 0 ? log : [];
@@ -94,6 +94,18 @@ test("a player's own debuffs, Death Wish and damage taken come with the fight's 
   assert.equal(war.fight.rageFromDamageTaken?.mainSource, 'Cleave');
   assert.ok(Math.abs(war.fight.rageFromDamageTaken!.perMinute - ((2200 * 2.5 * 1.2) / 243.6) * 0.6) < 0.2, String(war.fight.rageFromDamageTaken!.perMinute));
   assert.ok(!fury.asked.some((a) => a.startsWith('table/damage-taken')));
+});
+
+test('a druid who changed spec during the raid still brings Leader of the Pack, by their talents on the kill', async () => {
+  const druid = { id: 2, name: 'Cat', type: 'Druid', icon: 'Druid', server: 'PvP', fights: [{ id: 1 }] };
+  const info = (...points: number[]) => ({ timestamp: 200_000, type: 'combatantinfo', sourceID: 2, gear: [], auras: [], talents: points.map((id) => ({ id })) }) as unknown as WclEvent;
+  const crit = async (log: WclEvent[]) => {
+    const got = await collectPlayerFight(fakeClient(log, [druid]).client, rogueCombat, 'TestReport000001', 1, 1);
+    return got.fight.buffs.filter((b) => ['Leader of the Pack', 'Moonkin Aura'].includes(b.name)).map((b) => [b.name, b.uptimePct]);
+  };
+  assert.deepEqual(await crit([info(0, 45, 6)]), [['Leader of the Pack', 100]]);
+  assert.deepEqual(await crit([info(45, 0, 6)]), [['Moonkin Aura', 100]]);
+  assert.deepEqual(await crit([info(6, 0, 45)]), []);
 });
 
 test('the Demonic Sacrifice check asks for plain hits of two DoTs the warlock used, on bosses only', async () => {

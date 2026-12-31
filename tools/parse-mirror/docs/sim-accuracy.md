@@ -230,6 +230,10 @@ For each ability and player: play = real DPS − luck − k × the sim's DPS, as
 the ability's direct luck (crits, misses, resists) plus its share of the rest of the player's luck
 (knock-on effects and procs), split by real damage: Flameshadow and Improved Shadow Bolt make every
 Shadow Bolt bigger, so the extra damage is in Shadow Bolt's row, and the luck must be subtracted there.
+A spell that's only cast on a proc (Shadow Bolt on Shadow Trance, Pyroblast on Heating Up) has the casts that more or fewer procs
+than expected gave as luck too (`procCasts`), at the sim's damage per cast, and the spell cast in its place (Wrack, Scorch: `instead` in the
+spec) the opposite, so that together they're worth what the procs are. An Affliction kill of 72 s with one Shadow Trance of an
+expected 3.6 went from 47 DPS behind on Shadow Bolt to 4; the Play tile itself is the same.
 The difference per ability is the group's average play minus yours. What's left of a player's
 play after the shown abilities is "Other": small abilities (under 2 %, named) and damage the sim
 calls something else. The rows and Other add up exactly to the Play tile.

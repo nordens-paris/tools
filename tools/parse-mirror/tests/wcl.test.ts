@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { afterEach, mock, test } from 'node:test';
 
 import { gameNamedAuras, gameNames } from '../server/analysis/healer/data.ts';
-import { iconByTalents } from '../server/analysis/raidAudit.ts';
+import { iconByTalents } from '../server/specs/trees.ts';
 import { detectConsumes, isRum } from '../server/data/consumes.ts';
 import { enchantable } from '../server/data/db.ts';
 import { WclClient, pruneCache } from '../server/wcl/client.ts';

@@ -32,15 +32,17 @@ export function abilityFindingText(hit: NonNullable<ReturnType<typeof biggestAbi
   // the gap against the group, who can lose some there too.
   const about = (part: number) =>
     part <= row.gap - 5 ? `about ${fmt(part)} of the ${fmt(row.gap)} DPS` : part >= row.gap + 5 ? `about ${fmt(part)} DPS against your sim, ${fmt(row.gap)} once compared with ${G.noun}` : `about ${fmt(part)} DPS`;
-  if (reason === 'casts' && row.perMinute !== undefined && row.simPerMinute !== undefined) {
+  // The casts luck with procs gave or took aren't in the finding, so the pace is without them too.
+  const fair = row.perMinute !== undefined && row.castsPct !== undefined && row.simPerMinute !== undefined && row.procCasts ? row.castsPct * row.simPerMinute : row.perMinute;
+  if (reason === 'casts' && fair !== undefined && row.simPerMinute !== undefined) {
     // Time spent on another ability instead shows up as a gain in that ability's row. Hits without casts (melee,
     // procs, Windfury Totem) follow the time spent hitting the boss instead.
     const instead = row.proc
-      ? ` You only cast it on ${row.proc}, so look at whether you used every proc and cast what gives them; the rest is luck.`
+      ? ` You only cast it on ${row.proc}. Bad or good luck with those is left out, so look at whether you used every proc and cast what gives them as often.`
       : row.byHits
       ? ' Hits like these follow your time on the boss: movement, a late start or fewer swings to proc from cost them.'
       : ' If you spent that time on something else, its row shows what that brought back.';
-    if (!row.perMinute) {
+    if (!fair) {
       return {
         title,
         short: `Your sim ${row.byHits ? 'lands' : 'casts'} it ${fmt(row.simPerMinute, 1)} times a minute, you didn't.`,
@@ -49,8 +51,8 @@ export function abilityFindingText(hit: NonNullable<ReturnType<typeof biggestAbi
     }
     return {
       title,
-      short: `${fmt(row.perMinute, 1)} ${unit} a minute against ${fmt(row.simPerMinute, 1)} in your sim.`,
-      detail: `You ${row.byHits ? 'landed' : 'cast'} ${row.name} ${fmt(row.simPerMinute - row.perMinute, 1)} fewer times per minute than your setup allows in the sim (${fmt(row.perMinute, 1)} vs ${fmt(row.simPerMinute, 1)}); that's ${about(-row.castsPart!)}.${instead}`,
+      short: `${fmt(fair, 1)} ${unit} a minute against ${fmt(row.simPerMinute, 1)} in your sim.`,
+      detail: `You ${row.byHits ? 'landed' : 'cast'} ${row.name} ${fmt(row.simPerMinute - fair, 1)} fewer times per minute than your setup allows in the sim (${fmt(fair, 1)} vs ${fmt(row.simPerMinute, 1)}); that's ${about(-row.castsPart!)}.${instead}`,
     };
   }
   if (reason === 'perCast' && row.perCast !== undefined && row.simPerCast !== undefined) {
@@ -204,7 +206,8 @@ export function PlayByAbilityPanel({ execution }: { execution: SimPlayerResult[]
           </div>
           {table.rows.map((r) => {
             const unit = r.byHits ? 'hits' : 'casts';
-            const castsTitle = `${perMin(r.perMinute)} ${unit} per minute; the sim of your setup ${perMin(r.simPerMinute)}${r.groupPerMinute !== undefined ? `; ${G.short} median ${perMin(r.groupPerMinute)}` : ''}. ${rangeTitle(G.short, r.groupCastsRange)}.`;
+            const lucky = r.procCasts && Math.abs(r.procCasts) >= 0.5 ? ` Luck with procs gave you about ${fmt(Math.abs(r.procCasts), 1)} casts ${r.procCasts > 0 ? 'more' : 'fewer'} on this kill${r.proc ? '' : ', in the time those took or left'}; the share is without that.` : '';
+            const castsTitle = `${perMin(r.perMinute)} ${unit} per minute; the sim of your setup ${perMin(r.simPerMinute)}${r.groupPerMinute !== undefined ? `; ${G.short} median ${perMin(r.groupPerMinute)}` : ''}. ${rangeTitle(G.short, r.groupCastsRange)}.${lucky}`;
             const perCastTitle = `${r.perCast !== undefined ? fmt(r.perCast) : '–'} per ${r.byHits ? 'hit' : 'cast'} with luck removed; the sim ${r.simPerCast !== undefined ? fmt(r.simPerCast) : '–'}. ${rangeTitle(G.short, r.groupPerCastRange)}.`;
             return (
               <div key={r.name} className="pba-row">
@@ -267,7 +270,7 @@ export function PlayByAbilityPanel({ execution }: { execution: SimPlayerResult[]
         </div>
         <p className="muted small">
           {G.short} vs you: the DPS {G.noun} got out of the ability beyond their sims, on average, minus yours, with the sims scaled like the tiles; the rows add up to the Play
-          tile. Luck is taken out first: crits, misses and resists, and each ability’s share of procs and knock-on effects (Improved Shadow Bolt, Flurry). Lower damage per cast
+          tile. Luck is taken out first: crits, misses and resists, and each ability’s share of procs and knock-on effects (Improved Shadow Bolt, Flurry). A spell that’s only cast on a proc is counted as if the procs had come as often as expected. Lower damage per cast
           can be play (cooldowns, trinkets and potions used late or not lined up with your casts, casts on adds, lower ranks, clipped DoTs), but also buffs and debuffs the sim
           doesn’t copy exactly and the spread of damage rolls: the band shows what is normal among {G.noun}. Hover a plot for the numbers behind it. “Hits”: white swings, procs
           and pets have no casts, so hits are counted. Other is the smaller abilities and damage the sim names differently.

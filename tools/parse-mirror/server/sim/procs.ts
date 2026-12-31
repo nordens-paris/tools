@@ -25,6 +25,12 @@ function procTable() {
 /** Fewer procs than this too many or too few aren't worth a sim. */
 const MIN_PROCS_OFF = 1;
 
+/**
+ * Casts that are down to luck: the procs over or under what's expected. Extra procs count only as far as they were cast, as one that came
+ * while the last was still up is lost.
+ */
+const castsFromLuck = (use: { casts: number }, got: number, expected: number) => Math.min(got - expected, Math.max(0, use.casts - expected));
+
 export interface SpellProcLuck {
   rows: NonNullable<LuckSummary['spellProcs']>;
   /** The talent whose procs came more or less often than the sim expects by `share` of all it gives: the sim without it says what that is worth. */
@@ -39,17 +45,20 @@ export function spellProcLuck(raw: PlayerFightRaw, spec: Pick<SpecConfig, 'class
   const rates = simRatesByName(sim);
   const outcomes = new Map(mergeByName(raw.outcomes).map((o) => [o.name, o]));
   const out: SpellProcLuck = { rows: [] };
+  const casts = (name: string) => rates.get(name)?.casts ?? 0;
   for (const p of spec.procSpells ?? []) {
     const use = raw.fight.procs?.find((x) => x.spell === p.spell);
     if (!use) continue;
     const row = { name: p.name, spell: p.spell };
+    const instead = [...p.instead].sort((a, b) => casts(b) - casts(a)).find((name) => casts(name) > 0);
+    const luckyCasts = (got: number, expected: number) => (use.only && instead ? { casts: castsFromLuck(use, got, expected), instead } : {});
     if (p.ticks && talentRank(spec.className, raw.fight.talents, p.ticks.talent)) {
       const simTicks = p.fedBy.reduce((s, name) => s + (rates.get(name)?.ticks ?? 0), 0) / iterations;
       const simProcs = sim.auras.find((a) => a.id.spellId === p.aura)?.procsAvg ?? 0;
       if (!simTicks || !simProcs || !use.rolls) continue;
       const expected = (use.rolls * simProcs) / simTicks;
       const off = (use.got ?? 0) - expected;
-      out.rows.push({ ...row, got: use.got ?? 0, expected, dps: 0 });
+      out.rows.push({ ...row, got: use.got ?? 0, expected, dps: 0, ...luckyCasts(use.got ?? 0, expected) });
       if (Math.abs(off) >= MIN_PROCS_OFF) out.talent = { name: p.ticks.talent, share: off / simProcs, row: out.rows.length - 1 };
     } else if (p.crits && use.only) {
       let [got, expected] = [0, 0];
@@ -61,7 +70,8 @@ export function spellProcLuck(raw: PlayerFightRaw, spec: Pick<SpecConfig, 'class
         // One the sim never casts: no luck either way.
         expected += (r?.landed ? (o.landed * r.crits) / r.landed : o.crits) + sure;
       }
-      if (got) out.rows.push({ ...row, got: got / p.crits.stacks, expected: expected / p.crits.stacks });
+      [got, expected] = [got / p.crits.stacks, expected / p.crits.stacks];
+      if (got) out.rows.push({ ...row, got, expected, ...luckyCasts(got, expected) });
     }
   }
   return out;

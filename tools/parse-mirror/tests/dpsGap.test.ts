@@ -82,6 +82,22 @@ test('a player whose sim misses a weapon stays out of the scale', () => {
   assert.equal(gapNoise([...rows, partial], you).parts.gear.se, gapNoise(rows, you).parts.gear.se);
 });
 
+test('casts missing for want of procs are luck, on that spell and the one cast in its place', () => {
+  // The sim: 4 Shadow Bolts of 20 DPS each and 10 Wracks of 30. One proc of four came: three bolts fewer, and 1.5 Wracks more, 15 DPS lost.
+  const abilities = [
+    { name: 'Shadow Bolt', realDps: 20, simDps: 80, casts: 1, simCasts: 4, luckDps: 0, proc: 'Shadow Trance', procCasts: -3 },
+    { name: 'Wrack', realDps: 345, simDps: 300, casts: 11.5, simCasts: 10, luckDps: 0, procCasts: 1.5 },
+  ];
+  const you = { ...player(undefined, 365, 380, -15), durationSec: 60, abilities };
+  const t = playByAbility([you], you, 1)!;
+  for (const row of t.rows) {
+    for (const v of [row.play, row.castsPart!, row.perCastPart!]) assert.ok(Math.abs(v) < 1e-9, row.name);
+    assert.deepEqual([row.castsPct, row.perCastPct], [1, 1]);
+  }
+  assert.deepEqual(t.rows.map((r) => r.luckDps).sort((a, b) => a - b), [-60, 45]);
+  assert.ok(Math.abs(t.total.play) < 1e-9);
+});
+
 test('no top players leaves the sim unscaled', () => {
   assert.equal(simScale([player(undefined, 1400, 1500, 0)]), 1);
 });

@@ -70,6 +70,21 @@ test('the group’s raid buffs raise a debuff to their usual uptime, never lower
   assert.deepEqual([mine.added, setsOf(mine.env, 100)], [[], [['sunderArmor', 100]]]);
 });
 
+test('an aura in a slot you have filled is nothing to add from the group', () => {
+  const raid = (...names: string[]) => buildEnvironment(names.map((name) => ({ id: 0, name, uptimePct: 100, uses: 1 })), [], { durationSec: 100 });
+  const [lotp, moonkin] = ['Leader of the Pack', 'Moonkin Aura'];
+  assert.deepEqual(withTopRaidBuffs(raid(lotp), [raid(moonkin), raid(moonkin), raid(lotp)]).added, []);
+  // Without either, those with one or the other count together, and one of them is added.
+  const none = withTopRaidBuffs(raid(), [raid(moonkin), raid(lotp), raid(), raid()]);
+  assert.equal(none.added.length, 1);
+  assert.deepEqual(withTopRaidBuffs(raid(), [raid(moonkin), raid(), raid()]).added, []);
+  // Boss debuffs the same: Vindication over your Demoralizing Shout. Up for part of your kill, it's yours that goes up.
+  const [shout, vindication] = [(to: number) => aura(11556, 'Demoralizing Shout', [0, to]), aura(440667, 'Vindication', [0, 100])];
+  const theirs = [envOf(vindication), envOf(vindication), envOf(vindication)];
+  assert.deepEqual(withTopRaidBuffs(envOf(shout(100)), theirs).added, []);
+  assert.deepEqual(withTopRaidBuffs(envOf(shout(50)), theirs).added, ['Demoralizing Shout (50% → 100% of the kill)']);
+});
+
 test('the debuffs what-if has those up for part of the kill up for all of it', () => {
   const up = withDebuffsUp(envOf(sunder([0, 44]), elements([0, 100])));
   assert.deepEqual(up.added, ['Sunder Armor (44% → 100% of the kill)']);

@@ -413,7 +413,16 @@ export interface LuckSummary {
    * Procs a spell is cast on: how many came and how many the sim expects from as many ticks or hits. `dps` is left out where the luck
    * is in the crits (Heating Up): those are in `directDps` and `knockOnDps`.
    */
-  spellProcs?: { name: string; spell: string; got: number; expected: number; dps?: number }[];
+  spellProcs?: {
+    name: string;
+    spell: string;
+    got: number;
+    expected: number;
+    dps?: number;
+    /** Casts of the spell the extra (+) or missing (-) procs made, when it's only cast on them, and the spell they took the time from or left it to: luck in Play by ability. */
+    casts?: number;
+    instead?: string;
+  }[];
   procs: { name: string; item: string; uptimePct: number; expectedUptimePct: number }[];
   critPct: number;
   expectedCritPct: number;
@@ -526,6 +535,8 @@ export interface AbilityPlay {
   luckDps: number;
   /** The proc it's only cast on. */
   proc?: string;
+  /** Casts (+ or -) from more or fewer of those procs than expected, or on the spell cast in their place, from the time they left or took. Luck, but not in `luckDps`. */
+  procCasts?: number;
   /** The log's icon for it, when it was cast. */
   icon?: string;
 }

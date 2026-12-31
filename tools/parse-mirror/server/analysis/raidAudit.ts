@@ -6,7 +6,8 @@ import type { Flask } from './flasks.ts';
 import { FLASK_BUFF_IDS, OTHER_CASTS, POTIONS as POTION_INFO, PotionClass, RUNES, consumableBySpell, detectConsumes } from '../data/consumes.ts';
 import { ENCHANT_SLOTS, enchantable, itemInfo, spellName } from '../data/db.ts';
 import { closestTalentPreset } from '../sim/request.ts';
-import { specForIcon, specNameFor } from '../specs/index.ts';
+import { specForIcon } from '../specs/index.ts';
+import { iconByTalents } from '../specs/trees.ts';
 import type { WclClient } from '../wcl/client.ts';
 import type { WclActor, WclAura, WclCombatantInfo, WclEvent, WclFight, WclFightsResponse, WclTableAuras, WclTableEntries } from '../wcl/types.ts';
 import { auraBands } from './auraEvents.ts';
@@ -42,6 +43,7 @@ type Consumes = NonNullable<GuildFight['consumes']>;
 const USED_CATEGORY: Partial<Record<string, Consumes['used'][number]['category']>> = {
   Flask: 'Flask',
   Elixir: 'Elixir',
+  'Juju & Zanza': 'Elixir',
   Food: 'Food',
   'Weapon (MH)': 'Weapon',
   'Weapon (OH)': 'Weapon',
@@ -55,14 +57,6 @@ function weaponLabel(name: string, icon: string | undefined, playerIcon: string)
   if (playerIcon.startsWith('Shaman')) return { name: 'Shaman weapon imbue', icon: 'spell_nature_cyclone' };
   if (playerIcon.startsWith('Rogue')) return { name: 'Poison', icon: 'ability_poisons' };
   return { name, icon: 'inv_misc_questionmark' };
-}
-
-/** A bare class icon ("Priest") with the tree its talents give, for the role checks. */
-export function iconByTalents(icon: string, info?: Info) {
-  if (icon.includes('-') || !info?.talents?.length) return icon;
-  const t = info.talents;
-  const tree = specNameFor(icon, [t[0]?.id ?? 0, t[1]?.id ?? 0, t[2]?.id ?? 0]);
-  return tree ? `${icon}-${tree}` : icon;
 }
 
 /**
@@ -89,7 +83,7 @@ export function consumesAt(info: Info | undefined, playerIcon: string, flask?: F
   return {
     flask: has('Flask'),
     ...(wrong ? { wrongFlask: wrong } : {}),
-    noElixirs: missingElixirs(playerIcon, found.flatMap((c) => (c.category === 'Elixir' && c.simId ? [c.simId] : []))),
+    noElixirs: missingElixirs(playerIcon, found.flatMap((c) => (USED_CATEGORY[c.category] === 'Elixir' && c.simId ? [c.simId] : []))),
     food: has('Food'),
     weapon: OIL_USERS.test(playerIcon) ? has('Weapon (MH)') : undefined,
     used: found.flatMap((c) => {

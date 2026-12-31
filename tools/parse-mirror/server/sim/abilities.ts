@@ -9,7 +9,7 @@ import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { mergeByName, simRatesByName } from './luck.ts';
 import type { SimPlayerMetrics } from './runner.ts';
 
-export function abilityRows(raw: PlayerFightRaw, sim: SimPlayerMetrics, iterations: number, luck: Pick<LuckSummary, 'abilities'>): AbilityPlay[] {
+export function abilityRows(raw: PlayerFightRaw, sim: SimPlayerMetrics, iterations: number, luck: Pick<LuckSummary, 'abilities' | 'spellProcs'>): AbilityPlay[] {
   const sec = raw.fight.durationSec;
   if (!sec || !iterations) return [];
   const rates = simRatesByName(sim, true);
@@ -53,6 +53,14 @@ export function abilityRows(raw: PlayerFightRaw, sim: SimPlayerMetrics, iteratio
       ...(procOf.has(name) ? { proc: procOf.get(name) } : {}),
       ...(icons.get(name) ? { icon: icons.get(name) } : {}),
     });
+  }
+  // More or fewer procs are more or fewer casts of their spell, and the opposite of the one cast in its place. Together they're worth what the
+  // luck with the procs is (`dps`; without it that's in the crits' knock-on).
+  for (const p of luck.spellProcs ?? []) {
+    const [spell, filler] = [p.spell, p.instead].map((name) => rows.find((r) => r.name === name && !r.byHits && r.simCasts > 0 && r.simDps > 0));
+    if (!p.casts || !spell || !filler) continue;
+    spell.procCasts = p.casts;
+    filler.procCasts = (((p.dps ?? 0) - (p.casts * spell.simDps) / spell.simCasts) * filler.simCasts) / filler.simDps;
   }
   return rows.sort((a, b) => b.realDps + b.simDps - (a.realDps + a.simDps));
 }

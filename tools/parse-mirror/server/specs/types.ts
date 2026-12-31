@@ -34,6 +34,8 @@ export interface ProcSpell {
   aura: number;
   /** The spells that give it. */
   fedBy: string[];
+  /** What's cast in its place when the proc doesn't come: the one of these the player's sim casts most. */
+  instead: string[];
   /** Each tick of those rolls for it, through this talent. Its luck isn't in any crit, so the sim measures it (sim/procs.ts). */
   ticks?: { talent: string };
   /** Their crits give a stack each and `sure` one on every hit; the spell is cast at this many. Its luck is the crits'. */

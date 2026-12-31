@@ -379,11 +379,41 @@ const LABELS: Record<string, string> = {
   manaTideTotems: 'Mana Tide Totem',
 };
 
+/** The sim's fields of each shared slot, and the settings they're in. */
+const SLOT_FIELDS = [
+  ...BUFF_SLOTS.map((slot) => ({ slot, rules: RAID, up: 'raidBuffs', partly: 'partialBuffs' }) as const),
+  ...DEBUFF_SLOTS.map((slot) => ({ slot, rules: DEBUFFS, up: 'debuffs', partly: 'partialDebuffs' }) as const),
+].map(({ slot, rules, up, partly }) => ({ up, partly, fields: rules.filter((r) => r.names.some((n) => slot.members.includes(n))).map((r) => r.field) }));
+
+/**
+ * The others with each shared slot filled by the aura you have in it (or most of them, when you have none): Moonkin Aura is no gain
+ * over your Leader of the Pack, and those with either one count together.
+ */
+function inYourSlots(base: SimEnvironment, others: SimEnvironment[]): SimEnvironment[] {
+  const out = structuredClone(others);
+  for (const { up, partly, fields } of SLOT_FIELDS) {
+    const has = (e: SimEnvironment, field: string) => (e[up] as Record<string, unknown>)[field] !== undefined || e[partly]?.[field] !== undefined;
+    const count = (field: string) => others.filter((e) => has(e, field)).length;
+    const pick = fields.find((f) => has(base, f)) ?? [...fields].sort((a, b) => count(b) - count(a))[0];
+    for (const e of out) {
+      const theirs = fields.find((f) => has(e, f));
+      if (!theirs || theirs === pick || has(e, pick)) continue;
+      for (const values of [e[up], e[partly]] as (Record<string, unknown> | undefined)[]) {
+        if (values?.[theirs] === undefined) continue;
+        values[pick] = values[theirs];
+        delete values[theirs];
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Your raid buffs and boss debuffs, topped up with what most of the top players had. Nothing you had is taken
  * away (logs miss buffs now and then), and ranks and counts only go up. Returns what was added, for the UI.
  */
-export function withTopRaidBuffs(base: SimEnvironment, others: SimEnvironment[]): { env: SimEnvironment; added: string[] } {
+export function withTopRaidBuffs(base: SimEnvironment, theirs: SimEnvironment[]): { env: SimEnvironment; added: string[] } {
+  const others = inYourSlots(base, theirs);
   const env = structuredClone(base);
   const added: string[] = [];
   if (!others.length) return { env, added };

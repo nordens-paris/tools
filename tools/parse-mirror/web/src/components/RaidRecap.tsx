@@ -54,7 +54,7 @@ export function RaidRecap({ guild, head, onRaid }: { guild: GuildSummary; head: 
       <div className="recap-pair">
         <Shortages
           title="Consumables at the pull"
-          hint="What each player had at the pull of the boss kills. A flask and elixirs stack in WoW Forever, so everyone should have a flask that does something for their class and the elixirs for the spec they played on the kill: a crit elixir for all; Strength or Agility for melee and tanks; Winterfall Firewater for melee and tanks; Greater Arcane for casters, Enhancement, Retribution and Protection paladins; Shadow, Nature or Frost Power for the specs that use it; and a health elixir for tanks. Weapon oil is checked for casters and healers only."
+          hint="What each player had at the pull of the boss kills. A flask and elixirs stack in WoW Forever, so everyone should have a flask that does something for their class and the elixirs for the spec they played on the kill: a crit elixir for casters and healers; an Agility elixir (Mongoose, or Greater Agility next to the Grizzly) for melee, tanks and hunters; a Strength elixir or Juju Power for melee and tanks; Winterfall Firewater for melee and tanks; Greater Arcane for casters, Enhancement, Retribution and Protection paladins; Shadow, Nature or Frost Power for the specs that use it; and a health elixir for tanks. Weapon oil is checked for casters and healers only."
           sub="Who lacked a flask or had the wrong one, or lacked the elixirs for their spec, food or weapon oil."
           list={[...(recap.prep ?? []), ...recap.elixirs]}
           good={recap.prep ? ALL_GOOD.prep : "The log doesn't show what anyone had at the pull."}

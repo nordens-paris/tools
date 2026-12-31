@@ -471,7 +471,7 @@ function simAsPlayer(you: SimPlayerResult, abilities: AbilityPlay[]): SimPlayerR
       abilities: [],
     },
     ...(you.noise ? { noise: { simSe: you.noise.simSe, gearSe: 0, killSe: 0 } } : {}),
-    abilities: abilities.map((a) => ({ ...a, realDps: a.simDps, casts: a.simCasts, luckDps: 0 })),
+    abilities: abilities.map((a) => ({ ...a, realDps: a.simDps, casts: a.simCasts, luckDps: 0, procCasts: undefined })),
   };
 }
 
