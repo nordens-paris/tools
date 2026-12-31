@@ -21,6 +21,8 @@ export interface SimAdd {
   diesSec?: number;
   /** A second boss (severalBosses.ts): takes no part in "damage on adds". */
   boss?: true;
+  /** A second boss that's only there while the first can't be damaged (Kathris on Gharalis): part of the kill, not something the player hit besides. */
+  inTurn?: true;
   /** A second boss's: its armor on the player's hits, with what debuffs took off, and the raid's debuffs on it (spell IDs). */
   armor?: number;
   debuffs?: number[];

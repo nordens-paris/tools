@@ -34,10 +34,12 @@ function reasonText(d: AbilityDiff, noun: string): string {
   switch (diffReason(d)) {
     case 'unused':
       return unit === 'casts' ? 'you didn’t cast it' : 'you had none';
+    case 'fewerProcs':
+      return `fewer ${d.proc!.name} procs, and it’s only cast on those`;
     case 'castsAndTargets':
       return `fewer ${unit}, on fewer targets`;
     case 'casts':
-      return `fewer ${unit}`;
+      return d.proc ? `${d.proc.name} procs left unused` : `fewer ${unit}`;
     case 'targets':
       return 'on fewer targets';
     case 'fewerTicks':

@@ -5,7 +5,7 @@ import { useGroup } from '../group.ts';
 
 /** "1:25–1:35: the boss takes double damage (Dreamless Waking)" */
 export function windowText(w: DamageWindow): string {
-  const what = !w.multiplier ? 'the boss can’t be damaged' : w.multiplier === 2 ? 'the boss takes double damage' : `the boss takes ${fmt((w.multiplier - 1) * 100)}% more damage${w.speed ? ` and everyone attacks and casts ${fmt((w.speed - 1) * 100)}% faster` : ''}`;
+  const what = !w.multiplier ? `the boss can’t be damaged (${w.name})` : w.multiplier === 2 ? 'the boss takes double damage' : `the boss takes ${fmt((w.multiplier - 1) * 100)}% more damage${w.speed ? ` and everyone attacks and casts ${fmt((w.speed - 1) * 100)}% faster` : ''}`;
   return `${fmtTime(w.from)}–${fmtTime(w.to)}: ${what}${w.multiplier ? ` (${w.name})` : ''}`;
 }
 

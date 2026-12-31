@@ -844,6 +844,8 @@ test('bosses the log types as NPCs count as the boss on their encounter only', (
   // Khalith's spider takes most of the damage and all the tank melee; Well of Sorrow is an NPC in some reports.
   assert.equal(isBossEnemy({ type: 'NPC', guid: 271308 }, 3489), true);
   assert.equal(isBossEnemy({ type: 'NPC', guid: 259866 }, 3483), true);
+  // Kathris is an NPC in older logs and a Boss in newer ones: a boss in both.
+  for (const type of ['NPC', 'Boss']) assert.equal(isBossEnemy({ type, guid: 254472 }, 3345), true);
   // Tables name the source without an NPC ID: by name, on its encounter only.
   assert.equal(isBossSource({ type: 'NPC', name: 'Broodweaver Arrax' }, 3489), true);
   assert.equal(isBossSource({ type: 'NPC', name: 'Broodweaver Arrax' }, 3483), false);

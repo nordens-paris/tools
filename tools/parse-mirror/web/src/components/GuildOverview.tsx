@@ -42,7 +42,7 @@ function iconsFor(view: View, c: GuildFight): { name: string; icon?: string }[] 
 function cellState(view: View, c: GuildFight, p: Player): 'bad' | 'half' | '' {
   if (!c.consumes && view !== 'potions') return '';
   const noElixir = c.consumes?.noElixirs.length;
-  if (view === 'flask') return !c.consumes!.flask ? 'bad' : noElixir ? 'half' : '';
+  if (view === 'flask') return !c.consumes!.flask || c.consumes!.wrongFlask ? 'bad' : noElixir ? 'half' : '';
   if (view === 'food') return c.consumes!.food ? '' : 'bad';
   if (view === 'weapon') return c.consumes!.weapon === false ? 'bad' : '';
   if (view === 'potions') return p.dps && !c.potions.length ? 'bad' : '';

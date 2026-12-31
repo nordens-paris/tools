@@ -423,7 +423,7 @@ What the fights do to the analysis (measured on two kills of each boss, December
 | Boss | What's different | How it's handled |
 |---|---|---|
 | Elder Minderel | 30–45% of a player's damage on Druids of the Talon and the two Huntresses; the boss can't be hit for 60–80 s | Warcraft Logs ranks all damage, adds included, and so do DPS, Execution and the sim comparison. Each sim fights the adds its player hit ([Adds](#adds)). The gaps everyone has don't count as your idle time |
-| Gharalis the Abyssal | Kathris joins (a quarter of the damage); no boss damage for about 30 s | As above |
+| Gharalis the Abyssal | Kathris comes out (a quarter of the damage) and Gharalis takes none for about 30 s | Two bosses in turns ([Boss phases](#boss-phases)) |
 | Kathris the Haunted, Council of Thorns, Bandalar, Elder Tangleclaw, Onyxia | Adds take 10–50% of the damage, depending on the raid's plan | As above |
 | Bandalar, Summit Guardian | Treants come in waves of up to eight; a Fury warrior's Cleave and Whirlwind hit them all, and their swings and your Thorns on them feed rage. Against a one-target sim the top 10 Furies did 130–157% | The sims fight the Treants too ([Adds](#adds)); what's left over is against the group, who had them as well |
 | Well of Sorrow | Corrupted Tears take about a tenth of the damage; Consecration and Seal of Command hit them. The top 10 Retribution Paladins do 98–123% of their sim (115–135% before Power Overwhelming's haste) | As for Bandalar |
@@ -450,9 +450,11 @@ in it, and so does every cast measured, from Scorch to Chain Heal, with the spel
 In Dreamless Waking all of it is back to usual. In the sim it is attack and cast speed on each player (`raid_speed` in `damage-windows.patch`). A hunter's pet speeds
 up with its owner there and in the logs; a warlock's Infernal doesn't in the logs, and the sim has none.
 
-No event marks the start of Gharalis' immune phase, so it runs from the player's last real hit on him to Unstable Possession. Kathris counts as an
-add for that time only (`addsInPhases`): stray hits on her later had the sims cleave. An add not hit for 20 s and then hit again
-is two visits. With the phases in, the top 10 went from 73 to 95% of their sims there for Fury, from 81 to 97% for Shadow. On Nythus Fury went from 119 to 110% with the damage, and to 97% with the speed and the boss's real armor.
+No event marks the start of Gharalis' immune phase, so it runs from the player's last real hit on him to Unstable Possession. Kathris is a second
+boss for that time only (`phaseTurns` in `severalBosses.ts`), from the player's first hit on her: only one of the two can be damaged at a time, so the sim switches to her, with her own
+armor and debuffs, and nobody has damage on adds there. Warcraft Logs types her as an NPC in nearly all logs before 28 December 2026 and as a Boss in newer ones; `BOSS_NPCS` in
+`server/wcl/forever.ts` makes her a boss in both. An add not hit for 20 s and then hit again is two visits. With the phases in, the top 10 went from 73 to 95% of their sims there for Fury, from 81 to 97% for Shadow. With Kathris as a boss (ten kills a spec, all logs alike) the middle half
+of the top players narrowed: Fire from 93–111 to 103–113%, Fury from 82–103 to 90–97%, Shadow from 88–103 to 99–102%, Affliction from 90–104 to 97–106%. On Nythus Fury went from 119 to 110% with the damage, and to 97% with the speed and the boss's real armor.
 
 **Breaks.** Some bosses stop the whole raid with nothing in the log to say so, only everyone's idle time (`BOSS_BREAKS` in `server/game.ts`). Measured on the top
 players' kills of December 2026: on Sonya they were idle under 20% of the time before 75, 50 and 25% health and 45 to 95% of it for about 24 s from there; on Del'lynar from

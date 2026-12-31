@@ -223,8 +223,12 @@ const tracked = (main: string[]) => [
   { name: 'Life Tap', higherIsBetter: null },
 ];
 
+/** Affliction casts Shadow Bolt on Nightfall's Shadow Trance, and one to open with. 4.7% of the ticks gave it in the logs (49 of 1,039), 4% by the talent. */
+const SHADOW_TRANCE = { spell: 'Shadow Bolt', name: 'Shadow Trance', aura: 17941, fedBy: ['Corruption', 'Wrack', 'Drain Life', 'Drain Soul'], ticks: { talent: 'Nightfall' } };
+
 const warlockBase = {
   className: 'Warlock',
+  procSpells: [SHADOW_TRANCE],
   fightExtras: async (ctx: Parameters<NonNullable<SpecConfig['fightExtras']>>[0]) => ({ ...(await demonicSacrificeOf(ctx)), cooldowns: withPrepullInfernal(ctx.fight) }),
   caster: true,
   activityLabel: 'Time casting',
@@ -366,7 +370,7 @@ const warlockSim = {
     'Demonic Sacrifice: WoW Forever’s log almost never shows its buff, so with the talent you’re simmed with the sim build’s sacrifice (the Imp for Affliction and Shadow Brand, the Succubus for Fire Brand), unless your DoT ticks on the kill were about 13% smaller than on your other boss fights in the log with the same consumables: then it wasn’t up.',
     'WoWSims can’t summon an Infernal, so its damage is left out of your DPS where it’s compared with the sim. What one is worth is measured from the logs of the players you’re compared with.',
   ],
-  knockOn: 'Shadow Trance, Decimation and mana',
+  knockOn: 'Decimation and mana',
   distanceFromTarget: 20,
   defaultRace: { horde: 'RaceOrc', alliance: 'RaceHuman' },
 } satisfies Partial<SpecConfig['sim']>;

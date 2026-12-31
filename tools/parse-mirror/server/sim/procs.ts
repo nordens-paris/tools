@@ -5,6 +5,9 @@ import { aliveSec } from '../../shared/death.ts';
 import type { LuckSummary } from '../../shared/types.ts';
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { loadJson, spellName } from '../data/db.ts';
+import { talentRank } from '../data/talents.ts';
+import type { SpecConfig } from '../specs/types.ts';
+import { mergeByName, simRatesByName } from './luck.ts';
 import type { SimPlayerMetrics } from './runner.ts';
 
 type Stats = Record<string, number>;
@@ -17,6 +20,51 @@ let table: Record<number, { item: string; stats: Stats }> | undefined;
 function procTable() {
   table ??= { ...loadJson<Record<number, { item: string; stats: Stats }>>('procs.json'), ...EXTRA };
   return table;
+}
+
+/** Fewer procs than this too many or too few aren't worth a sim. */
+const MIN_PROCS_OFF = 1;
+
+export interface SpellProcLuck {
+  rows: NonNullable<LuckSummary['spellProcs']>;
+  /** The talent whose procs came more or less often than the sim expects by `share` of all it gives: the sim without it says what that is worth. */
+  talent?: { name: string; share: number; row: number };
+}
+
+/**
+ * Procs a spell is cast on (spec.procSpells), in the log and as many as the sim gives for the same ticks or hits: casting less of what
+ * feeds them isn't bad luck. A mage's Heating Up comes from crits, whose luck is counted already, so it only gets the numbers.
+ */
+export function spellProcLuck(raw: PlayerFightRaw, spec: Pick<SpecConfig, 'className' | 'procSpells'>, sim: SimPlayerMetrics, iterations: number): SpellProcLuck {
+  const rates = simRatesByName(sim);
+  const outcomes = new Map(mergeByName(raw.outcomes).map((o) => [o.name, o]));
+  const out: SpellProcLuck = { rows: [] };
+  for (const p of spec.procSpells ?? []) {
+    const use = raw.fight.procs?.find((x) => x.spell === p.spell);
+    if (!use) continue;
+    const row = { name: p.name, spell: p.spell };
+    if (p.ticks && talentRank(spec.className, raw.fight.talents, p.ticks.talent)) {
+      const simTicks = p.fedBy.reduce((s, name) => s + (rates.get(name)?.ticks ?? 0), 0) / iterations;
+      const simProcs = sim.auras.find((a) => a.id.spellId === p.aura)?.procsAvg ?? 0;
+      if (!simTicks || !simProcs || !use.rolls) continue;
+      const expected = (use.rolls * simProcs) / simTicks;
+      const off = (use.got ?? 0) - expected;
+      out.rows.push({ ...row, got: use.got ?? 0, expected, dps: 0 });
+      if (Math.abs(off) >= MIN_PROCS_OFF) out.talent = { name: p.ticks.talent, share: off / simProcs, row: out.rows.length - 1 };
+    } else if (p.crits && use.only) {
+      let [got, expected] = [0, 0];
+      for (const name of p.fedBy) {
+        const [o, r] = [outcomes.get(name), rates.get(name)];
+        if (!o?.landed) continue;
+        const sure = name === p.crits.sure ? o.landed : 0;
+        got += o.crits + sure;
+        // One the sim never casts: no luck either way.
+        expected += (r?.landed ? (o.landed * r.crits) / r.landed : o.crits) + sure;
+      }
+      if (got) out.rows.push({ ...row, got: got / p.crits.stacks, expected: expected / p.crits.stacks });
+    }
+  }
+  return out;
 }
 
 export interface ProcLuck {

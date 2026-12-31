@@ -14,7 +14,7 @@ import { BUFF_SLOTS, DEBUFF_SLOTS, coveredLength, tableUptime } from './auraSlot
 import { WCL_SLOTS, hitChance } from './collect.ts';
 import { isPullInfo, normalizeCombatantInfo } from '../wcl/forever.ts';
 import { LONG_BUFFS, assumedClassBuffs, blessingToSpare, buffEventsIn, longBuffPct, longBuffUptimes, raidLogEvents } from './longBuffs.ts';
-import { missingElixirs } from './elixirs.ts';
+import { missingElixirs, wrongFlask } from './elixirs.ts';
 import { assumedEventBuffs, bringsBuff } from './eventBuffs.ts';
 import { battleShoutOn } from './battleShout.ts';
 import type { AuraUptime } from '../../shared/types.ts';
@@ -85,8 +85,10 @@ export function consumesAt(info: Info | undefined, playerIcon: string, flask?: F
   // A guessed flask keeps "(guessed)" in its name (see likelyNaturalFlask).
   if (flask?.how === 'guess') for (const c of found) if (c.category === 'Flask') c.name = flask.name;
   const has = (...categories: string[]) => found.some((c) => categories.includes(c.category));
+  const wrong = wrongFlask(playerIcon, found.find((c) => c.category === 'Flask')?.simId);
   return {
     flask: has('Flask'),
+    ...(wrong ? { wrongFlask: wrong } : {}),
     noElixirs: missingElixirs(playerIcon, found.flatMap((c) => (c.category === 'Elixir' && c.simId ? [c.simId] : []))),
     food: has('Food'),
     weapon: OIL_USERS.test(playerIcon) ? has('Weapon (MH)') : undefined,

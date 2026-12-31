@@ -1,5 +1,5 @@
 // Which three changes "Fix first" shows, and in what order: by the DPS each is worth, what has no DPS last.
-import { abilityDiffs, abilityLabel, abilityToFix, cutShort, diffText, type AbilityDiff, type AbilityFix } from '../../shared/abilityCompare.ts';
+import { abilityDiffs, abilityLabel, abilityToFix, cutShort, diffReason, diffText, type AbilityDiff, type AbilityFix } from '../../shared/abilityCompare.ts';
 import { aliveSec, missedExecute } from '../../shared/death.ts';
 import type { biggestAbilityGap } from '../../shared/dpsGap.ts';
 import { likeYou } from '../../shared/playStyle.ts';
@@ -78,8 +78,14 @@ const cooldownsText = (changes: string[] = []) =>
     .map(([, name, from, to]) => `${name}: ${from === 'not used' ? 'you didn’t use it' : `first at ${from}`}, theirs at ${to}.`)
     .join(' ');
 
-function castCard({ diff, reason, dps }: AbilityFix, G: GroupWords, bossOnly: boolean): FixItem {
-  const { you, group } = diff;
+/** " It also builds Heating Up, for Pyroblast.": what else casting a spell more brings, when that's why another falls behind. */
+function feedsText(diffs: AbilityDiff[], name: string): string {
+  const fed = diffs.find((d) => diffReason(d) === 'fewerProcs' && d.proc!.fedBy.includes(name));
+  return fed ? ` It also gives ${fed.proc!.name}, for ${abilityLabel(fed.name)}.` : '';
+}
+
+function castCard({ diff, reason, dps }: AbilityFix, G: GroupWords, bossOnly: boolean, feeds: string): FixItem {
+  const { you, group, proc } = diff;
   const name = abilityLabel(diff.name);
   const rates = `${fmt(you.perMinute ?? 0, 1)} casts a minute, ${G.noun} ${fmt(group.perMinute ?? 0, 1)}`;
   const targets = `${fmt(you.targets, 1)} targets a hit, ${G.noun} ${fmt(group.targets, 1)}`;
@@ -88,13 +94,13 @@ function castCard({ diff, reason, dps }: AbilityFix, G: GroupWords, bossOnly: bo
   const both = reason === 'casts' && cutShort(diff);
   const text = {
     unused: `You didn’t cast it, ${G.noun} ${fmt(group.perMinute ?? 0, 1)} times a minute.`,
-    casts: `You: ${rates}${both ? `; ${ticks}` : ''}.`,
+    casts: proc ? `${proc.name} came ${fmt(proc.you, 1)} times a minute and you cast it ${fmt(you.perMinute ?? 0, 1)}.` : `You: ${rates}${both ? `; ${ticks}` : ''}.${feeds}`,
     targets: `You: ${targets}.`,
     castsAndTargets: `You: ${fmt(you.perMinute ?? 0, 1)} casts a minute on ${fmt(you.targets, 1)} targets, ${G.noun} ${fmt(group.perMinute ?? 0, 1)} on ${fmt(group.targets, 1)}.`,
     fewerTicks: `You: ${ticks}.`,
   }[reason];
   // Auto Shot fires by itself: fewer means time out of range, moving or casting over it.
-  const title = diff.name === 'Auto Shot' ? 'Keep Auto Shot firing' : { unused: `Cast ${name}`, casts: both ? `Cast ${name} more, and don’t cut it short` : `Cast ${name} more often`, targets: `Hit more targets with ${name}`, castsAndTargets: `Cast ${name} more, on more targets`, fewerTicks: `Don’t cut ${name} short` }[reason];
+  const title = diff.name === 'Auto Shot' ? 'Keep Auto Shot firing' : { unused: `Cast ${name}`, casts: proc ? `Use every ${proc.name} on ${name}` : both ? `Cast ${name} more, and don’t cut it short` : `Cast ${name} more often`, targets: `Hit more targets with ${name}`, castsAndTargets: `Cast ${name} more, on more targets`, fewerTicks: `Don’t cut ${name} short` }[reason];
   const where = bossOnly ? ' on the boss' : '';
   return {
     title,
@@ -196,7 +202,7 @@ export function fixes(analysis: AnalysisResult, sim: SimResult | undefined, play
   let ability: string | undefined;
   if (fix) {
     ability = fix.diff.name;
-    const card = castCard(fix, P, !!onAdds);
+    const card = castCard(fix, P, !!onAdds, feedsText(diffs, fix.diff.name));
     const sameLoss = idle && (fix.reason === 'casts' || fix.reason === 'castsAndTargets');
     if (!like.noun && like.others.length > top.length / 2) {
       // Hardly anyone plays your way: what they cast more of is their way of playing.

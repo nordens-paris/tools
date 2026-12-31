@@ -10,7 +10,7 @@ import { WclClient } from '../server/wcl/client.ts';
 import { SHIPPED_DIR } from '../server/wcl/shippedLogs.ts';
 import type { WclActor, WclEvent, WclFight } from '../server/wcl/types.ts';
 import { bossName, fmtTime } from '../web/src/format.ts';
-import { DISCORD_MAX, buildRecap, lowDebuffs, rangeNote, recapText, together } from '../web/src/recap.ts';
+import { DISCORD_MAX, buildRecap, lowDebuffs, missingConsumes, rangeNote, recapText, together } from '../web/src/recap.ts';
 
 type Player = GuildSummary['players'][number];
 type Consumes = NonNullable<Player['fights'][number]['consumes']>;
@@ -113,6 +113,16 @@ test('missing consumes: named with how often, in alphabetical order, a missing e
   assert.equal(buildRecap(oil)!.preparedPct, 50);
   const many = raid({ players: ['A', 'B', 'C', 'D', 'E', 'F'].map((n, i) => player(i, n, 'Mage-Fire', { 1: i ? none : READY })) });
   assert.deepEqual(lines(many, PREP), ['No flask: 5 of 6 players', 'No food: 5 of 6 players']);
+});
+
+test('the wrong flask: named with the right one and how often, and not fully prepared', () => {
+  const wrong: Consumes = { ...READY, wrongFlask: { had: 'Flask of Distilled Wisdom', right: 'Flask of Natural Aggression' } };
+  const g = raid({ bosses: [boss(1, 'One'), boss(2, 'Two')], players: [player(1, 'Zara', 'Hunter-Marksmanship', { 1: wrong, 2: wrong }), player(2, 'Bo', 'Hunter-Survival', { 1: READY, 2: wrong })] });
+  assert.deepEqual(lines(g, PREP), ['Wrong flask: Bo (Distilled Wisdom instead of Natural Aggression, 1 of 2 kills), Zara (Distilled Wisdom instead of Natural Aggression, all 2 kills)']);
+  assert.equal(buildRecap(g)!.preparedPct, 25);
+  assert.deepEqual(missingConsumes({ consumes: wrong }), ['Flask of Natural Aggression']);
+  // One kill: no count.
+  assert.deepEqual(lines(raid({ players: [player(1, 'Zara', 'Hunter', { 1: wrong })] }), PREP), ['Wrong flask: Zara (Distilled Wisdom instead of Natural Aggression)']);
 });
 
 test('potions: how many of each kind, DPS players first, and who had none on most kills', () => {

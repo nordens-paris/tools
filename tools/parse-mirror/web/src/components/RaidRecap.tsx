@@ -54,8 +54,8 @@ export function RaidRecap({ guild, head, onRaid }: { guild: GuildSummary; head: 
       <div className="recap-pair">
         <Shortages
           title="Consumables at the pull"
-          hint="What each player had at the pull of the boss kills. A flask and elixirs stack in WoW Forever, so everyone should have a flask and the elixirs for the spec they played on the kill: a crit elixir for all; Strength or Agility for melee, tanks and hunters; Winterfall Firewater for melee and tanks; Greater Arcane for casters, Enhancement, Retribution and Protection paladins; Shadow, Nature or Frost Power for the specs that use it; and a health elixir for tanks. Weapon oil is checked for casters and healers only."
-          sub="Who lacked a flask, the elixirs for their spec, food or weapon oil."
+          hint="What each player had at the pull of the boss kills. A flask and elixirs stack in WoW Forever, so everyone should have a flask that does something for their class and the elixirs for the spec they played on the kill: a crit elixir for all; Strength or Agility for melee and tanks; Winterfall Firewater for melee and tanks; Greater Arcane for casters, Enhancement, Retribution and Protection paladins; Shadow, Nature or Frost Power for the specs that use it; and a health elixir for tanks. Weapon oil is checked for casters and healers only."
+          sub="Who lacked a flask or had the wrong one, or lacked the elixirs for their spec, food or weapon oil."
           list={[...(recap.prep ?? []), ...recap.elixirs]}
           good={recap.prep ? ALL_GOOD.prep : "The log doesn't show what anyone had at the pull."}
           onRaid={onRaid}
@@ -107,7 +107,7 @@ function Numbers({ guild, recap }: { guild: GuildSummary; recap: Recap }) {
       <div className="kpi">
         <span className="eyebrow">
           Fully prepared
-          <Hint text="Share of the pulls where the player had a flask, the elixirs for their spec and a food buff, plus a weapon oil for casters and healers." />
+          <Hint text="Share of the pulls where the player had a flask (not the wrong one), the elixirs for their spec and a food buff, plus a weapon oil for casters and healers." />
         </span>
         <span className="kpi-value">
           {recap.preparedPct === undefined ? '–' : fmt(recap.preparedPct)}

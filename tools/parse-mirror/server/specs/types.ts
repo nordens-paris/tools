@@ -26,6 +26,20 @@ export interface AplRotation {
   valueVariables?: { name: string; value: unknown }[];
 }
 
+/** A spell that's only cast on a proc, and what gives the proc. */
+export interface ProcSpell {
+  /** The spell, by cast name, and the buff that says to cast it. */
+  spell: string;
+  name: string;
+  aura: number;
+  /** The spells that give it. */
+  fedBy: string[];
+  /** Each tick of those rolls for it, through this talent. Its luck isn't in any crit, so the sim measures it (sim/procs.ts). */
+  ticks?: { talent: string };
+  /** Their crits give a stack each and `sure` one on every hit; the spell is cast at this many. Its luck is the crits'. */
+  crits?: { stacks: number; sure: string };
+}
+
 export interface SpecConfig {
   key: string;
   className: string;
@@ -79,6 +93,8 @@ export interface SpecConfig {
    * one spell and WoWSims only one (Seal of the Martyr is the Alliance's Seal of Blood).
    */
   outcomeAliases?: Record<string, string>;
+  /** Spells the rotation only casts on a proc (analysis/procSpells.ts). */
+  procSpells?: ProcSpell[];
   /** Buffs whose uptime is compared (higher is better). */
   uptimes: string[];
   /**

@@ -59,6 +59,8 @@ export function raidBossesOnly(resp: WclFightsResponse): WclFightsResponse {
 const BOSS_NPCS: Record<number, { guid: number; name: string }[]> = {
   // Sylvestris and Stormwraith (Hyjal Summit): Sylvestris Dusksong takes a third of the raid's damage.
   3340: [{ guid: 257638, name: 'Sylvestris Dusksong' }],
+  // Gharalis the Abyssal (Hyjal Summit): Kathris is out while he's immune. An NPC in nearly all logs before 28 December 2026, a Boss in newer ones.
+  3345: [{ guid: 254472, name: 'Kathris' }],
   // Well of Sorrow (Barrow Deeps): the boss itself is a Boss in some reports and an NPC in others.
   3483: [{ guid: 259866, name: 'Well of Sorrow' }],
   // Khalith the Dreadspinner (Barrow Deeps): Broodweaver Arrax takes three fifths of the raid's damage and all the

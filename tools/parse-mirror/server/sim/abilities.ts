@@ -19,6 +19,7 @@ export function abilityRows(raw: PlayerFightRaw, sim: SimPlayerMetrics, iteratio
   const icons = new Map([...raw.outcomes.filter((o) => o.icon).map((o) => [o.name, o.icon] as const), ...raw.fight.casts.map((c) => [c.name, c.icon] as const)]);
   const luckOf = new Map(luck.abilities.map((a) => [a.name, a.luckDps]));
   const onAdds = raw.addAbilities ?? {};
+  const procOf = new Map((raw.fight.procs ?? []).filter((p) => p.only).map((p) => [p.spell, p.proc]));
   const names = new Set([...outcomes.keys(), ...Object.keys(onAdds), ...[...rates].filter(([, r]) => r.damage > 0).map(([name]) => name)]);
 
   const rows: AbilityPlay[] = [];
@@ -49,6 +50,7 @@ export function abilityRows(raw: PlayerFightRaw, sim: SimPlayerMetrics, iteratio
       simCasts: (byHits ? (r ? (procInLog ? r.ticks + (simDirect ? r.landed + r.avoided : 0) : r.landed + r.avoided) : 0) : (r?.casts ?? 0)) / iterations,
       ...(byHits ? { byHits: true } : {}),
       luckDps: luckOf.get(name) ?? 0,
+      ...(procOf.has(name) ? { proc: procOf.get(name) } : {}),
       ...(icons.get(name) ? { icon: icons.get(name) } : {}),
     });
   }
