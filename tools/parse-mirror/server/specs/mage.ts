@@ -126,8 +126,12 @@ const tracked = (main: string[]) => [
   { name: 'Evocation', higherIsBetter: null },
 ];
 
+/** Fire's Pyroblast waits for three stacks of Heating Up: in the logs of the top ten on Gharalis (December 2026) nearly every one had them. */
+const HEATING_UP = { spell: 'Pyroblast', name: 'Heating Up', aura: 400625, fedBy: ['Fire Blast', 'Scorch', 'Fireball', 'Frostfire Bolt'], crits: { stacks: 3, sure: 'Fire Blast' } };
+
 const mageBase = {
   className: 'Mage',
+  procSpells: [HEATING_UP],
   caster: true,
   activityLabel: 'Time casting',
   gapThresholdSec: 1,

@@ -138,7 +138,7 @@ need to change.
    cooldowns, active time and gaps between casts (channels like Mind Flay count), hit chance,
    expertise (melee), Power Infusion, Improved Shadow Bolt share of own hits, the raid's totems (`totems.ts`) and the boss's
    damage windows (`phases.ts`: when it takes more damage, or none). With several bosses, `severalBosses.ts` says which one the player was on
-   and which had the raid's debuffs, from one more request.
+   and which had the raid's debuffs, from one more request. `procSpells.ts` counts the procs a spell waits for (`fight.procs`).
    The player's own debuffs, a warrior's Death Wish and damage taken come with the request for the casts
    (`fightEventsFilter`). On a fight with adds the debuffs are asked for on the bosses' NPC ids only (`debuffsOn`), and `bossDebuffs.ts`
    counts them over the time the player was hitting the boss. `auraEvents.ts` reads uptimes from events exactly as Warcraft Logs' tables do, and the damage
@@ -215,7 +215,7 @@ need to change.
      the talents from the log (WoW Forever has no sockets or gems).
    - *Flask and elixirs:* Forever lets a flask and elixirs stack, one elixir per exclusive group, so the sim takes all of
      them and the raid pages ask for both. `missingElixirs` (`elixirs.ts`) lists the groups each spec should have, by the
-     spec of the kill; elixirs raiders don't drink aren't in it. The new Natural flasks aren't in the combatant info: `flasksAtPulls` (`flasks.ts`)
+     spec of the kill; elixirs raiders don't drink aren't in it. `wrongFlask` there names a flask that does nothing for the class. The new Natural flasks aren't in the combatant info: `flasksAtPulls` (`flasks.ts`)
      finds them from a flask event elsewhere in the log or from the Stamina (against what the player would have
      without one, `stamina.ts`, and against their other pulls), with a guess by spec of which one when the log never
      names it (see docs/forever.md).
@@ -535,7 +535,7 @@ without sims (`tests/dpsGap.test.ts`).
 
 `shared/abilityCompare.ts` compares abilities from the logs alone, for "What the top 10 do differently" and Fix first: each
 player's `abilityDamage` (`analysis/abilityDamage.ts`: damage, the part on adds, hits and targets per hit) and casts, yours against the group's
-median, per second alive. Survival hunters are held against those who play their way, from range or in melee (`shared/playStyle.ts`), when at
+median, per second alive. A spell both sides only cast on a proc (`fight.procs`) is held against the procs that came. Survival hunters are held against those who play their way, from range or in melee (`shared/playStyle.ts`), when at
 least three do; the findings and what-ifs follow it. Tested in `tests/abilityCompare.test.ts`.
 
 ## The web UI (`web/src/`)

@@ -26,7 +26,8 @@ test('a full set per spec leaves nothing missing', () => {
     ['Warrior-Protection', [MONGOOSE, STRENGTH, FIREWATER, PHALANX]],
     ['Paladin-Retribution', [MONGOOSE, STRENGTH, FIREWATER, ARCANE]],
     ['Shaman-Enhancement', [GRIZZLY, AGILITY, FIREWATER, ARCANE, NATURE]],
-    ['Hunter-Marksmanship', [MONGOOSE, AGILITY]],
+    // Not every hunter weaves melee attacks: no Strength asked for.
+    ['Hunter-Marksmanship', [MONGOOSE]],
     ['Mage-Fire', [OWL, ARCANE]],
     ['Mage-Frost', [OWL, ARCANE, FROST]],
     ['Priest-Shadow', [OWL, ARCANE, SHADOW]],
@@ -49,6 +50,15 @@ test('elixirs do not stand in for a flask, nor a flask for elixirs', () => {
   assert.deepEqual([elixirs.flask, elixirs.noElixirs], [false, []]);
   const flask = at(17626);
   assert.deepEqual([flask.flask, flask.noElixirs.length], [true, 3]);
+});
+
+test('a hunter with a flask for casters has the wrong one', () => {
+  const at = (icon: string, aura: number) => consumesAt({ sourceID: 1, gear: [], auras: [{ ability: aura, name: '' }] } as never, icon)!;
+  const [WISDOM, POWER, TITANS, AGGRESSION] = [17627, 17628, 17626, 1293741];
+  const hunter = at('Hunter-Marksmanship', WISDOM);
+  assert.deepEqual([hunter.flask, hunter.wrongFlask], [true, { had: 'Flask of Distilled Wisdom', right: 'Flask of Natural Aggression' }]);
+  assert.equal(at('Hunter', POWER).wrongFlask?.had, 'Flask of Supreme Power');
+  for (const [icon, aura] of [['Hunter-Survival', AGGRESSION], ['Hunter-Survival', TITANS], ['Priest-Holy', WISDOM], ['Paladin-Retribution', POWER]] as const) assert.equal(at(icon, aura).wrongFlask, undefined, icon);
 });
 
 test('every healer is asked for a weapon oil, melee are not', () => {

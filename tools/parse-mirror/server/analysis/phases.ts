@@ -18,7 +18,8 @@ const round = (sec: number) => Math.round(sec * 10) / 10;
 
 /**
  * The boss's damage windows in a kill, in order of time, in seconds from the pull. `auras`: the enemies' own buffs with
- * their times. `hits`: the player's (and their pets') damage events, on adds too.
+ * their times. `hits`: the player's (and their pets') damage events, on everything. `bosses`: the one with the phases (BossPhases.npc),
+ * or all of them.
  */
 export function damageWindows(encounterId: number, auras: Pick<WclAura, 'guid' | 'bands'>[], hits: WclEvent[], bosses: Set<number>, start: number, end: number): DamageWindow[] {
   const phases = BOSS_PHASES[encounterId];
@@ -106,7 +107,7 @@ export function bossBreaks(encounterId: number, gaps: Pick<IdleGap, 'start' | 'd
 const ADD_LEAD_SEC = 1;
 
 /**
- * The add that takes over while the boss can't be damaged (Kathris, on Gharalis) stands in reach of an area hit the rest
+ * An add that takes over while the boss can't be damaged stands in reach of an area hit the rest
  * of the kill too. With her up all that time a Fury sim cleaved, which none of the players did: so it's only there while
  * the boss isn't. Adds that came and went with the boss there stay as they are.
  */

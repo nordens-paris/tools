@@ -2,7 +2,7 @@
 import { type OwnDeath, deadSec, deadTimes, ownDeathOf } from '../../shared/death.ts';
 import { BadRequest } from '../errors.ts';
 import { addsOf, type AbilityOnAdds, type SimAdd } from './adds.ts';
-import { bossTurns, debuffsPerBoss, mainBossArmor, mainBossDebuffs, secondBosses } from './severalBosses.ts';
+import { bossTurns, debuffsPerBoss, mainBossArmor, mainBossDebuffs, phaseTurns, secondBosses } from './severalBosses.ts';
 import { coveredLength } from './auraSlots.ts';
 import { onBossBands, onBossTime } from './bossDebuffs.ts';
 import { debuffCastsFilter, debuffCastsOf, type DebuffCast, type TankDebuff } from './debuffCasts.ts';
@@ -18,9 +18,10 @@ import { abilityDamage } from './abilityDamage.ts';
 import { damagePace, type DamagePace } from './pace.ts';
 import { bossHpTimeline, type BossHpPoint } from './gaps.ts';
 import { CHARMED } from '../../shared/abilityCompare.ts';
+import { procEventsFilter, procUses } from './procSpells.ts';
 import { addsInPhases, damageWindows, executeShare, lostControl, type LostControl } from './phases.ts';
 import { WINDFURY_HITS, WINDFURY_TOTEM, raidTotems, windfuryBands, windfuryUptime } from './totems.ts';
-import { castLabel, type SpecConfig } from '../specs/types.ts';
+import { castLabel, type ProcSpell, type SpecConfig } from '../specs/types.ts';
 import { SIM_DEBUFF_IDS, type WeaponTotemHits } from '../sim/environment.ts';
 import { armoryRace } from '../armory/race.ts';
 import type { WclClient } from '../wcl/client.ts';
@@ -467,7 +468,7 @@ const debuffsOnEachFilter = (npcs: number[]) =>
  * Windfury Totem's hits, and what the spec reads of the player's own debuffs, debuffs on them and damage taken. Filtered by name, as
  * source.id doesn't work in a filter. The player's damage isn't in here: this view lacks some hits.
  */
-function fightEventsFilter(name: string, shamans: WclActor[], reads: { ownDebuffs: boolean; selfDebuffs: boolean; damageTaken: boolean; windfury: boolean; tankDebuffs: TankDebuff[]; fears: number[] }) {
+function fightEventsFilter(name: string, shamans: WclActor[], reads: { ownDebuffs: boolean; selfDebuffs: boolean; damageTaken: boolean; windfury: boolean; tankDebuffs: TankDebuff[]; fears: number[]; procs?: ProcSpell[] }) {
   const debuffs = `type in (${DEBUFF_EVENT_TYPES.map((t) => `"${t}"`).join(', ')})`;
   const quoted = (n: string) => `"${n.replace(/"/g, '\\"')}"`;
   return [
@@ -485,6 +486,7 @@ function fightEventsFilter(name: string, shamans: WclActor[], reads: { ownDebuff
     // Windfury Totem's hits by everyone: they show when it was up (totems.ts).
     ...(reads.windfury ? [`(type="damage" and ability.id in (${WINDFURY_HITS.join(', ')}))`] : []),
     ...debuffCastsFilter(reads.tankDebuffs),
+    ...[procEventsFilter(`target.name=${quoted(name)}`, reads.procs)].filter((f) => f !== undefined),
   ].join(' or ');
 }
 
@@ -850,7 +852,7 @@ async function collectFight(
   const inFight = (fights.enemies ?? []).filter((a) => a.fights?.some((f) => f.id === fightId));
   const bossNpcs = inFight.filter((a) => isBossEnemy(a, fight.boss)).flatMap((a) => (a.guid ? [a.guid] : []));
   const withAdds = bossNpcs.length > 0 && inFight.some((a) => !isBossEnemy(a, fight.boss));
-  const reads = { ownDebuffs: !!(spec.debuffUptimes || spec.sim.selfProvided), selfDebuffs: !!spec.selfDebuffs, damageTaken: !!spec.rageFromDamageTaken, windfury: !spec.caster && shamans.length > 0, tankDebuffs: spec.tankDebuffs ?? [], fears: BOSS_FEARS[fight.boss] ?? [] };
+  const reads = { ownDebuffs: !!(spec.debuffUptimes || spec.sim.selfProvided), selfDebuffs: !!spec.selfDebuffs, damageTaken: !!spec.rageFromDamageTaken, windfury: !spec.caster && shamans.length > 0, tankDebuffs: spec.tankDebuffs ?? [], fears: BOSS_FEARS[fight.boss] ?? [], procs: spec.procSpells };
   const logEventsPromise = client.events('summary', report, Math.max(0, start - PULL_LEAD_MS), end, { filter: fightEventsFilter(actor.name, shamans, reads) });
   const damagePromise = client.table('damage-done', report, { start, end, sourceid: source });
   // No racial in the log: the official armory, in the report's region (a ranked player's own region). Its page takes
@@ -937,13 +939,18 @@ async function collectFight(
   const totalDamage = damage.entries.reduce((sum, e) => sum + e.total, 0);
   const bossActors = (fights.enemies ?? []).filter((a) => isBossEnemy(a, fight.boss));
   const bosses = new Set(bossActors.map((a) => a.id));
+  // Bosses that take turns (Gharalis and Kathris): the one with the phases is the sim's boss, the other its target while that one is immune.
+  const phased = bossActors.filter((a) => a.guid !== undefined && a.guid === BOSS_PHASES[fight.boss]?.npc);
+  const inTurn = phased.length > 0;
+  const mainBosses = inTurn ? new Set(phased.map((a) => a.id)) : bosses;
   // By NPC ID, so fights in different reports (other actor IDs) and languages (localized names) line up.
   const bossHp = bossHpTimeline(damageEvents, new Map(bossActors.map((a) => [a.id, a.guid ? `npc:${a.guid}` : a.name])), start);
-  const bossWindows = damageWindows(fight.boss, enemyBuffs?.auras ?? [], damageEvents, bosses, start, end);
+  const bossWindows = damageWindows(fight.boss, enemyBuffs?.auras ?? [], damageEvents, mainBosses, start, end);
   // The first Execute on a boss marks when it dropped below 20% health, for good on most bosses.
   const firstExecute = executeHits.find((e) => e.type === 'damage' && bosses.has(e.targetID!))?.timestamp;
-  const addHp = bossHpTimeline(damageEvents, new Map((fights.enemies ?? []).filter((a) => !bosses.has(a.id)).map((a) => [a.id, a.name])), start);
-  const executable = spec.executeSpellId ? (executeShare(bossHp, addHp, bossWindows, durationSec) ?? (firstExecute && (end - firstExecute) / durationMs)) : undefined;
+  const addHp = bossHpTimeline(damageEvents, new Map((fights.enemies ?? []).filter((a) => !mainBosses.has(a.id)).map((a) => [a.id, a.name])), start);
+  const mainHp = inTurn ? bossHp.filter((p) => phased.some((a) => p.boss === `npc:${a.guid}`)) : bossHp;
+  const executable = spec.executeSpellId ? (executeShare(mainHp, addHp, bossWindows, durationSec) ?? (firstExecute && (end - firstExecute) / durationMs)) : undefined;
   const executeProportion = executable ? Math.min(0.5, Math.max(0.05, executable)) : undefined;
   // Damage events by who did them and the ability, for each ability's outcome on the boss.
   const abilityKey = (actor: number | undefined, guid: number) => `${actor}:${guid === 1 || guid < 0 ? 1 : guid}`;
@@ -985,9 +992,11 @@ async function collectFight(
     aliases: names.aliases,
     totems: names.totems,
   });
-  const turns = bossTurns({ damageEvents, bosses, start, end });
+  const turns = inTurn
+    ? phaseTurns({ damageEvents, main: mainBosses, others: new Set([...bosses].filter((id) => !mainBosses.has(id))), windows: bossWindows, start, end })
+    : bossTurns({ damageEvents, bosses, start, end });
   const perBoss = debuffsOnEach && debuffsPerBoss(debuffsOnEach, start, end);
-  const otherBosses = secondBosses({ damageEvents, bosses, start, end, turns, perBoss });
+  const otherBosses = secondBosses({ damageEvents, bosses, start, end, turns, perBoss }).map((b): SimAdd => (inTurn ? { ...b, inTurn: true } : b));
   const npcOf = new Map(bossActors.map((a) => [a.id, a.guid]));
   const armorOnBosses = perBoss && mainBossArmor(turns, (actor) => npcArmor(fight.boss, npcOf.get(actor)));
   // Rage from the hits they took, and for a warrior's sims the Enrages those started.
@@ -1038,7 +1047,7 @@ async function collectFight(
     .sort((a, b) => b.uptimePct - a.uptimePct);
   // Boss debuffs keep when they were up, for the sim's debuff windows: of the time the player was on the boss.
   const bossIds = new Set(bossActors.map((a) => a.id));
-  const bossTime = onBossBands(damageEvents.filter((e) => e.type === 'damage' && e.targetID !== undefined && bossIds.has(e.targetID)).map((e) => (e.timestamp - start) / 1000), durationSec);
+  const bossTime = onBossBands(damageEvents.filter((e) => e.type === 'damage' && e.targetID !== undefined && mainBosses.has(e.targetID)).map((e) => (e.timestamp - start) / 1000), durationSec);
   // With several bosses only what was on the one the player was on.
   const onMain = perBoss && turns.length ? mainBossDebuffs(turns, perBoss, start, end) : undefined;
   const debuffTimes = bossDebuffsTable.auras.map((aura): AuraUptime => {
@@ -1056,6 +1065,8 @@ async function collectFight(
     .sort((a, b) => b.uptimePct - a.uptimePct);
 
   const { casts, castsByName } = castCounts(castEvents, damage.entries, spec, source, alive / 60);
+
+  const procs = procUses({ procs: spec.procSpells, auras: buffsTable.auras, events: logEvents, damageEvents, casts, source, start, end });
 
   const castList = castEvents
     .filter((e) => e.type === 'cast' && e.sourceID === source && e.ability)
@@ -1177,6 +1188,7 @@ async function collectFight(
       ...(durationSec && bossDamage ? { bossDps: bossDamage / durationSec } : {}),
       ...(adds.damage ? { adds: adds.damage } : {}),
       abilityDamage: [...abilityDamage(damageEvents, { ...names, bosses, channels: new Set([...Object.keys(spec.channels ?? {}), ...Object.keys(spec.tickedChannels ?? {})]) }), ...(onRaid ? [{ name: CHARMED, damage: onRaid, addDamage: 0, hits: 0, targets: 1, onRaid: true as const }] : [])],
+      ...(procs.length ? { procs } : {}),
       avgItemLevel,
       talentSplit,
       talents,
@@ -1197,7 +1209,7 @@ async function collectFight(
       abilityEfficiency,
       bossDebuffs,
       ...(bossWindows.length ? { bossWindows } : {}),
-      ...(otherBosses.length ? { severalBossesSec: Math.round(coveredLength(otherBosses.map((b) => [b.spawnSec, b.diesSec ?? durationSec]))) } : {}),
+      ...(otherBosses.length && !inTurn ? { severalBossesSec: Math.round(coveredLength(otherBosses.map((b) => [b.spawnSec, b.diesSec ?? durationSec]))) } : {}),
       ownDebuffs,
     },
     ...(spec.tankOpener ? { debuffTimes } : {}),

@@ -199,6 +199,22 @@ export interface AbilityDamage {
   onRaid?: true;
 }
 
+/** A spell that's only cast on a proc, and how the procs went in a kill (server/analysis/procSpells.ts). */
+export interface ProcUse {
+  /** "Pyroblast", cast on "Heating Up", from these spells. */
+  spell: string;
+  proc: string;
+  fedBy: string[];
+  /** Times the buff came, and casts of the spell. */
+  uses: number;
+  casts: number;
+  /** They hardly cast it without the proc. */
+  only?: true;
+  /** For a proc that ticks roll for: the ticks, and the procs they gave, those while the buff was still up included. */
+  rolls?: number;
+  got?: number;
+}
+
 export interface PlayerFight {
   name: string;
   server?: string;
@@ -229,6 +245,8 @@ export interface PlayerFight {
   adds?: AddDamage;
   /** Every ability's damage, most first. Older stored analyses have none. */
   abilityDamage?: AbilityDamage[];
+  /** Spells their rotation only casts on a proc. */
+  procs?: ProcUse[];
   avgItemLevel: number;
   talentSplit: [number, number, number];
   /** Talent string used for sims, and where it came from. */
@@ -389,8 +407,13 @@ export interface LuckSummary {
   directDps: number;
   /** What those rolls did beyond their own damage: rage, Flurry, Improved Shadow Bolt... */
   knockOnDps: number;
-  /** Trinket, enchant and set bonus procs that were up more (+) or less (-) than the sim expects. */
+  /** Trinket, enchant and set bonus procs that were up more (+) or less (-) than the sim expects, and `spellProcs` with a `dps`. */
   procLuckDps: number;
+  /**
+   * Procs a spell is cast on: how many came and how many the sim expects from as many ticks or hits. `dps` is left out where the luck
+   * is in the crits (Heating Up): those are in `directDps` and `knockOnDps`.
+   */
+  spellProcs?: { name: string; spell: string; got: number; expected: number; dps?: number }[];
   procs: { name: string; item: string; uptimePct: number; expectedUptimePct: number }[];
   critPct: number;
   expectedCritPct: number;
@@ -501,6 +524,8 @@ export interface AbilityPlay {
   byHits?: boolean;
   /** Direct crit, miss and resist luck on it (LuckSummary.abilities); 0 when it wasn't counted. */
   luckDps: number;
+  /** The proc it's only cast on. */
+  proc?: string;
   /** The log's icon for it, when it was cast. */
   icon?: string;
 }
@@ -638,6 +663,8 @@ export interface GuildFight {
   /** Pre-pull buffs; missing when the player was out of logging range at the pull. */
   consumes?: {
     flask: boolean;
+    /** They had a flask, but one that does nothing for their class (elixirs.ts): its name, and the right one's. */
+    wrongFlask?: { had: string; right: string };
     /** The elixirs their spec should have on top of the flask but didn't, by name (elixirs.ts). */
     noElixirs: string[];
     food: boolean;

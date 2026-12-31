@@ -11036,6 +11036,21 @@
      "icon": "spell_fire_incinerate.jpg"
     }
    ],
+   "procs": [
+    {
+     "spell": "Pyroblast",
+     "proc": "Heating Up",
+     "fedBy": [
+      "Fire Blast",
+      "Scorch",
+      "Fireball",
+      "Frostfire Bolt"
+     ],
+     "uses": 3,
+     "casts": 4,
+     "only": true
+    }
+   ],
    "avgItemLevel": 61.9375,
    "talentSplit": [
     32,

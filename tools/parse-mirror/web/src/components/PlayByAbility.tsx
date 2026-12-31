@@ -35,7 +35,9 @@ export function abilityFindingText(hit: NonNullable<ReturnType<typeof biggestAbi
   if (reason === 'casts' && row.perMinute !== undefined && row.simPerMinute !== undefined) {
     // Time spent on another ability instead shows up as a gain in that ability's row. Hits without casts (melee,
     // procs, Windfury Totem) follow the time spent hitting the boss instead.
-    const instead = row.byHits
+    const instead = row.proc
+      ? ` You only cast it on ${row.proc}, so look at whether you used every proc and cast what gives them; the rest is luck.`
+      : row.byHits
       ? ' Hits like these follow your time on the boss: movement, a late start or fewer swings to proc from cost them.'
       : ' If you spent that time on something else, its row shows what that brought back.';
     if (!row.perMinute) {

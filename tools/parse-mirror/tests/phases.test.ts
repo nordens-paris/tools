@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { MAX_ADD_TARGETS, addLanes, addsOf } from '../server/analysis/adds.ts';
-import { bossTurns, debuffsPerBoss, mainBossArmor, mainBossDebuffs, secondBosses } from '../server/analysis/severalBosses.ts';
+import { bossTurns, debuffsPerBoss, mainBossArmor, mainBossDebuffs, phaseTurns, secondBosses } from '../server/analysis/severalBosses.ts';
 import { oldChiliDamage } from '../server/analysis/chili.ts';
 import { enemiesHit } from '../server/analysis/enemies.ts';
 import { BOSS_PHASES } from '../server/game.ts';
@@ -13,7 +13,7 @@ import { raidTotems, windfuryBands, windfuryUptime } from '../server/analysis/to
 import { debuffSets, detectedWithUptimes, forDamageOf, forTank } from '../server/sim/debuffSplit.ts';
 import { buildEnvironment, windfuryShare, withTopRaidBuffs, withWindfuryUp } from '../server/sim/environment.ts';
 import { groupGapSe } from '../server/sim/noise.ts';
-import { buildRequest, encounterOf, onCurrentTarget } from '../server/sim/request.ts';
+import { addsAsIn, buildRequest, encounterOf, hitsAdds, onCurrentTarget } from '../server/sim/request.ts';
 import { specs } from '../server/specs/index.ts';
 import type { AuraUptime } from '../shared/types.ts';
 import type { WclEvent, WclFight, WclFightsResponse } from '../server/wcl/types.ts';
@@ -48,6 +48,28 @@ test('Gharalis can’t be damaged from the last real hit to Unstable Possession'
   // Immune again at the end: the buff's window stops where that starts.
   const again = [...hits.filter((e) => e.timestamp <= START + 130_000), hit(135, ADD), hit(140, ADD), hit(149, ADD)];
   assert.deepEqual(windows(again), [[60, 85, 0], [85, 130, 1.2], [130, 150, 0]]);
+});
+
+test('Gharalis and Kathris take turns: she is a second boss only while he is immune, and never an add', () => {
+  const KATHRIS = 51;
+  const windows = [{ name: 'Kathris is out', from: 46, to: 80, multiplier: 0 }, { name: 'Unstable Possession', from: 80, to: 120, multiplier: 1.2 }, { name: 'Kathris is out', from: 120, to: 150, multiplier: 0 }];
+  // Hits on him while he's immune do 1 damage. She's there from 54 to 78 s and from 125 s; a stray hit on her in between counts for nothing.
+  const hits = [...every(0, 46, 2).map((t) => hit(t)), hit(48, BOSS, 1), ...every(54, 78, 2).map((t) => hit(t, KATHRIS)), ...every(80, 120, 2).map((t) => hit(t)), hit(100, KATHRIS), ...every(125, 149, 2).map((t) => hit(t, KATHRIS))];
+  const args = { damageEvents: hits, start: START, end: START + 150_000 };
+  const turns = phaseTurns({ ...args, main: new Set([BOSS]), others: new Set([KATHRIS]), windows });
+  assert.deepEqual(turns.map((t) => [(t.from - START) / 1000, (t.to - START) / 1000, t.bosses.length]), [[0, 54, 1], [54, 80, 2], [80, 125, 1], [125, 150, 2]]);
+  const second = secondBosses({ ...args, bosses: new Set([BOSS, KATHRIS]), turns });
+  assert.deepEqual(second, [{ name: 'Boss 2', boss: true, spawnSec: 54, diesSec: 80 }, { name: 'Boss 2', boss: true, spawnSec: 125 }]);
+  // Without a hit on him, or without a phase, there's nothing to take turns with.
+  assert.deepEqual(phaseTurns({ ...args, damageEvents: [hit(60, KATHRIS)], main: new Set([BOSS]), others: new Set([KATHRIS]), windows }), []);
+  assert.equal(phaseTurns({ ...args, main: new Set([BOSS]), others: new Set([KATHRIS]), windows: [] }).length, 1);
+
+  // In the gap she goes with the kill: only real adds are swapped for yours.
+  const kill = (durationSec: number, secondBosses: object[], adds: object[] = []) => ({ fight: { durationSec }, secondBosses, adds }) as never;
+  const inTurn = second.map((b) => ({ ...b, inTurn: true }));
+  assert.equal(hitsAdds(kill(150, inTurn)), false);
+  assert.equal(hitsAdds(kill(150, inTurn, [{ name: 'Imp', spawnSec: 1 }])), true);
+  assert.deepEqual(addsAsIn(kill(150, inTurn), kill(75, [{ ...inTurn[0], spawnSec: 9 }], [{ name: 'Imp', spawnSec: 10 }])), [...inTurn, { name: 'Imp', spawnSec: 20 }]);
 });
 
 test('the execute phase goes by the boss’s health where it healed up again', () => {

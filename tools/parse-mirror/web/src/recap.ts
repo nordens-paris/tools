@@ -111,10 +111,10 @@ export function missingConsumes(c: Pick<GuildFight, 'consumes'> | undefined): st
   return c?.consumes ? [...missingBasics(c), ...c.consumes.noElixirs] : [];
 }
 
-/** The same without the elixirs. */
+/** The same without the elixirs. For the wrong flask, the one they should have had. */
 export function missingBasics(c: Pick<GuildFight, 'consumes'> | undefined): string[] {
   if (!c?.consumes) return [];
-  return [!c.consumes.flask && 'flask', !c.consumes.food && 'food', c.consumes.weapon === false && 'weapon oil'].filter(Boolean) as string[];
+  return [!c.consumes.flask && 'flask', c.consumes.wrongFlask?.right, !c.consumes.food && 'food', c.consumes.weapon === false && 'weapon oil'].filter(Boolean) as string[];
 }
 
 /** The same items counted, the most used first. */
@@ -277,17 +277,20 @@ function shortage(guild: GuildSummary, label: string, who: RecapShortage['who'],
   return [{ label, who, text: who.length > MAX_NAMES ? `${who.length} of ${guild.players.length} players${over}` : who.map((w) => w.player.name + (w.note && ` (${w.note})`)).join(', ') }];
 }
 
-/** Who lacked a consume at the pull, over the kills where the log shows what they had. */
-function missingAtPull(guild: GuildSummary, label: string, lacks: (c: Consumes) => boolean): RecapShortage[] {
+/** Who lacked a consume at the pull, over the kills where the log shows what they had. `what`: more to say about those pulls. */
+function missingAtPull(guild: GuildSummary, label: string, lacks: (c: Consumes) => boolean, what?: (c: Consumes) => string): RecapShortage[] {
   const who = [...guild.players].sort(byName).flatMap((player) => {
     const pulls = Object.values(player.fights).flatMap((f) => (f.consumes ? [f.consumes] : []));
     const missed = pulls.filter(lacks).length;
     if (!missed) return [];
     const note = guild.bosses.length === 1 ? '' : pulls.length === 1 ? 'their only kill' : missed === pulls.length ? `all ${missed} kills` : `${missed} of ${pulls.length} kills`;
-    return [{ player, note }];
+    const said = what ? [...new Set(pulls.filter(lacks).map(what))] : [];
+    return [{ player, note: [...said, note].filter(Boolean).join(', ') }];
   });
   return shortage(guild, label, who, guild.bosses.length > 1 ? ' on at least one kill' : '');
 }
+
+const shortFlask = (name: string) => name.replace(/^Flask of (the )?/, '');
 
 /** The slots without an enchant, each with its item. */
 const missingSlots = (p: Player) => new Map(p.gearIssues.flatMap((i) => (i.kind === 'enchant' && i.slot && !IGNORED_ENCHANTS.includes(i.slot) ? [[i.slot, i.item] as const] : [])));
@@ -319,6 +322,7 @@ export function buildRecap(guild: GuildSummary): Recap | undefined {
     prep: pulls.length
       ? [
           ...missingAtPull(guild, 'No flask', (c) => !c.flask),
+          ...missingAtPull(guild, 'Wrong flask', (c) => !!c.wrongFlask, (c) => `${shortFlask(c.wrongFlask!.had)} instead of ${shortFlask(c.wrongFlask!.right)}`),
           ...missingAtPull(guild, 'No food', (c) => !c.food),
           ...missingAtPull(guild, 'No weapon oil', (c) => c.weapon === false),
         ]

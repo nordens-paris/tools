@@ -127,6 +127,8 @@ export interface AbilityGapRow {
   name: string;
   icon?: string;
   byHits?: boolean;
+  /** The proc you only cast it on. */
+  proc?: string;
   /**
    * Casts (or hits) as a share of the sim's (1 = as many as the sim), yours and the average of the
    * group players whose sim uses it. Undefined when the sim doesn't cast it.
@@ -258,6 +260,7 @@ export function playByAbility(rows: SimPlayerResult[], you: SimPlayerResult, k: 
       name,
       ...(icon ? { icon } : {}),
       ...(mine?.byHits ? { byHits: true } : {}),
+      ...(mine?.proc ? { proc: mine.proc } : {}),
       castsPct: castsPct(mine),
       groupCastsPct: groupCasts.group,
       groupCastsRange: groupCasts.range,

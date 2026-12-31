@@ -91,6 +91,8 @@ export interface BossPhases {
   buffs: { id: number; name: string; multiplier: number; speed?: number }[];
   /** A phase in which hits do 1 damage: it ends when the boss gets this buff, or the kill does. The buff table doesn't show it. */
   awayUntil?: { name: string; buff: number };
+  /** With several bosses that take turns: the NPC ID of the one all this is about. The other can be damaged while it can't. */
+  npc?: number;
 }
 
 /**
@@ -103,7 +105,7 @@ export const BOSS_PHASES: Record<number, BossPhases> = {
   // Nythus: 30 s of Unstable Dream from about 0:55, then 10 s of Dreamless Waking.
   3348: { buffs: [{ id: 1270643, name: 'Unstable Dream', multiplier: 1.15, speed: 1.2 }, { id: 1270648, name: 'Dreamless Waking', multiplier: 2 }] },
   // Gharalis: immune while Kathris is out, then Unstable Possession to the end of the kill.
-  3345: { buffs: [{ id: 1287664, name: 'Unstable Possession', multiplier: 1.2 }], awayUntil: { name: 'Immune', buff: 1287664 } },
+  3345: { buffs: [{ id: 1287664, name: 'Unstable Possession', multiplier: 1.2 }], awayUntil: { name: 'Kathris is out', buff: 1287664 }, npc: 250075 },
   // Sonya Darkhallow: hits on her do 1 damage while her Avatar of Vengeance is out, about a minute.
   3490: { buffs: [{ id: 1292836, name: 'Avatar of Vengeance', multiplier: 0 }] },
 };

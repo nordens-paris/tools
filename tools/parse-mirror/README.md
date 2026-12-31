@@ -256,7 +256,7 @@ their healing parses.
 **Everyone in this raid** (or a plain report link) is an officer report for the whole raid:
 
 - **Everyone, every boss:** parse per kill. A red dot means missing flask, food or
-  oil; a yellow dot that only an elixir for their spec was missing. The menu switches to consumables as icons:
+  oil, or the wrong flask; a yellow dot that only an elixir for their spec was missing. The menu switches to consumables as icons:
   everything at once, or only flask & elixirs, food, weapon oil/stone, scrolls or potions & runes.
   A red cell is something that was missing (for potions: a DPS player without), yellow only an elixir.
 - **Raid buffs** and debuffs that were on target on every kill are folded into one line; click it to see them.
@@ -300,7 +300,8 @@ The **Recap** tab at the top is the short version, for officers after the raid:
   Earth and Grace of Air from the stats on everyone's casts, Mana Spring and Healing Stream from their ticks. Mana Tide has a long cooldown, so it shows how often it was used (2×). The others only show as casts, so
   their number is the least they stood (≥).
 - **Consumables at the pull:** who lacked a flask, food, weapon oil or an elixir for the spec they played on the kill. A flask and
-  elixirs stack in WoW Forever, so one doesn't stand in for the other. Elixirs hardly anyone drinks aren't asked for.
+  elixirs stack in WoW Forever, so one doesn't stand in for the other. Elixirs hardly anyone drinks aren't asked for. A hunter with Distilled Wisdom or
+  Supreme Power is listed with the wrong flask; it should be Natural Aggression.
 - **Potions and runes:** on how many kills each player had one, and which ones they used. Thistle Tea, healthstones, mana gems,
   tubers and explosives are listed too, but don't count as a potion.
 - **Enchants:** who lacked what. Click a name for their raid. Shoulder enchants are left out.

@@ -11,13 +11,15 @@ import { PotionClass, consumableById } from '../data/consumes.ts';
 import { consumables, itemInfo } from '../data/db.ts';
 import { median, mostCommon } from '../analysis/stats.ts';
 
-import { addsAsIn, bossOf, encounterOf, environmentInRaidOf, environmentOf, raidAurasOf, setupFromRaw, simAdds, unsimmedGear, withYourPlay, type SimPlayerSetup } from './request.ts';
+import { addsAsIn, bossOf, encounterOf, environmentInRaidOf, environmentOf, hitsAdds, raidAurasOf, setupFromRaw, unsimmedGear, withYourPlay, type SimPlayerSetup } from './request.ts';
 import { detectedWithUptimes, forDamageOf, simWithDebuffs } from './debuffSplit.ts';
 import { buildEnvironment, windfuryShare, withConsumablesFrom, withDebuffsUp, withTopRaidBuffs, withWindfuryUp, type SimEnvironment } from './environment.ts';
 import { abilityRows } from './abilities.ts';
 import { computeLuck, simRollRates } from './luck.ts';
 import { groupGapSe, meanSe, pairedSe, seededDelta, seedSe, sumSeeds, type SeedNoise } from './noise.ts';
-import { procLuck } from './procs.ts';
+import { withTalent } from '../data/talents.ts';
+import type { SpecConfig } from '../specs/types.ts';
+import { procLuck, spellProcLuck } from './procs.ts';
 import type { SimDps } from './runner.ts';
 import { withGroupCooldowns, withGroupTalents, withGroupWeaves, withMissingEnchants } from './whatIfs.ts';
 import { likeYou } from '../../shared/playStyle.ts';
@@ -298,7 +300,7 @@ export async function runScenarios(
       // their own kill length with your adds, the length from the adds. With your cooldown times and weaves too, gear from
       // how they play it.
       const theirs = raw !== you;
-      const addsDiffer = theirs && !!(simAdds(raw) || simAdds(you));
+      const addsDiffer = theirs && (hitsAdds(raw) || hitsAdds(you));
       const inYourRaid = theirs ? forDamageOf(spec, environmentInRaidOf(raw, you, spec)) : env;
       const sameBuffs = sameEnvironment(inYourRaid, env);
       const inYourKill = theirs ? sim(setup, env, durationSec, unhit(encounter), stepIterations) : bareSims.get(you)!;
@@ -306,7 +308,14 @@ export async function runScenarios(
       // Their luck is a small difference with a wide range of its own (what chance alone gives), so half of the iterations do.
       const luckIterations = theirs ? stepIterations : iterations;
       const [{ luck, noise: luckNoise }, bare, onYourTime, yourBuffs, yourAdds, yours, yourCooldowns] = await Promise.all([
-        luckOf(raw, own, spec.caster, (bonus) => sim(setup, withBonusStats(env, bonus), raw.fight.durationSec, encounterOf(raw), luckIterations, iterationsOf(raw)), own.avg ? aliveSim / own.avg : 1),
+        luckOf(
+          raw,
+          own,
+          spec,
+          iterationsOf(raw),
+          (bonus, talents) => sim(talents === undefined ? setup : { ...setup, talents }, withBonusStats(env, bonus), raw.fight.durationSec, encounterOf(raw), luckIterations, iterationsOf(raw)),
+          own.avg ? aliveSim / own.avg : 1,
+        ),
         bareSims.get(raw)!,
         inYourKill,
         // The same raid (another player of your own kill): nothing to sim twice.
@@ -453,6 +462,7 @@ function simAsPlayer(you: SimPlayerResult, abilities: AbilityPlay[]): SimPlayerR
       knockOnDps: 0,
       procLuckDps: 0,
       procs: [],
+      spellProcs: undefined,
       critPct: you.luck.expectedCritPct,
       critZ: 0,
       avoidPct: you.luck.expectedAvoidPct,
@@ -509,23 +519,30 @@ function addStats(a: Record<number, number>, b: Record<number, number>): Record<
  * procs...). Procs: the sim again with trinket/enchant proc stats for the extra (or missing) uptime.
  * Proc uptimes are measured against the re-rolled sim when there is one: more crits already give
  * more on-crit procs there, so those aren't counted twice. The sims fight the whole kill: `aliveShare` of what they
- * gain counts, the part of their damage a player who died was alive for.
+ * gain counts, the part of their damage a player who died was alive for. Procs a spell is cast on (Shadow Trance): the sim again without the
+ * talent says what all of them are worth, and so what the extra or missing ones are.
  */
 async function luckOf(
   raw: PlayerFightRaw,
   base: SimDps,
-  caster: boolean,
-  simWith: (bonus: Record<number, number>) => Promise<SimDps>,
+  spec: Pick<SpecConfig, 'caster' | 'className' | 'procSpells'>,
+  /** Of `base`. */
+  iterations: number,
+  simWith: (bonus: Record<number, number>, talents?: string) => Promise<SimDps>,
   aliveShare: number,
 ): Promise<{ luck: LuckSummary; noise: SeedNoise }> {
   const direct = computeLuck(raw, base.player);
   const summary = direct.summary;
-  const roll = ROLL_STATS[caster ? 'caster' : 'melee'];
+  const roll = ROLL_STATS[spec.caster ? 'caster' : 'melee'];
   const critGap = summary.critPct - summary.expectedCritPct;
   const avoidGap = summary.expectedAvoidPct - summary.avoidPct;
   // Small gaps are within the sims' own noise; the direct estimate is better there.
   const rollBonus = Math.abs(critGap) >= 0.5 || Math.abs(avoidGap) >= 0.5 ? { [roll.crit.stat]: critGap * roll.crit.perPct, [roll.hit.stat]: avoidGap * roll.hit.perPct } : undefined;
-  const rolled = rollBonus ? await simWith(rollBonus) : undefined;
+  const spellProcs = spellProcLuck(raw, spec, base.player, iterations);
+  const [rolled, untalented] = await Promise.all([
+    rollBonus ? simWith(rollBonus) : undefined,
+    spellProcs.talent ? simWith({}, withTalent(spec.className, raw.fight.talents, spellProcs.talent.name, 0)) : undefined,
+  ]);
   const procBase = rolled ?? base;
   const procs = procLuck(raw, procBase.player);
   const procced = Object.keys(procs.bonusStats).length ? await simWith(addStats(rollBonus ?? {}, procs.bonusStats)) : undefined;
@@ -554,7 +571,16 @@ async function luckOf(
   const proc = procced && more(procBase, procced);
   if (proc) noise.push(proc.noise);
   const knockOnDps = rollDps - directRolls;
-  const procLuckDps = proc ? proc.dps * aliveShare : 0;
+  let procLuckDps = proc ? proc.dps * aliveShare : 0;
+  if (untalented && spellProcs.talent) {
+    const { share, row } = spellProcs.talent;
+    const all = more(untalented, base);
+    // A proc is never a loss; less than nothing is the sims' noise. The ticks are of the time alive already.
+    const dps = Math.max(0, all.dps) * share;
+    spellProcs.rows[row].dps = dps;
+    procLuckDps += dps;
+    noise.push(new Map([...all.noise].map(([seed, v]) => [seed, (v * share) / (aliveShare || 1)])));
+  }
   const luckDps = summary.directDps + knockOnDps + procLuckDps;
   const all: SeedNoise = new Map([...sumSeeds(noise)].map(([seed, v]) => [seed, v * aliveShare]));
   const luck = {
@@ -564,6 +590,7 @@ async function luckOf(
     knockOnDps,
     procLuckDps,
     procs: procs.procs,
+    ...(spellProcs.rows.length ? { spellProcs: spellProcs.rows } : {}),
     ...(base.values ? { estimateSeDps: seedSe([all]) } : {}),
   };
   return { luck, noise: all };

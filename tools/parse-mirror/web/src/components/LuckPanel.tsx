@@ -28,7 +28,7 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
   const parts = [
     { label: 'the rolls themselves', v: l.directDps },
     { label: `knock-on (${knockOn}...)`, v: l.knockOnDps },
-    { label: 'trinket/enchant procs', v: l.procLuckDps },
+    { label: 'procs', v: l.procLuckDps },
   ].filter((p) => Math.abs(p.v) >= 1);
 
   return (
@@ -67,7 +67,7 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
         <div className="luck-stat">
           <span className="eyebrow">
             DPS from luck
-            <Hint text="Crits, misses, resists and trinket/enchant procs compared with what the sim expects for your setup, turned into DPS. The best parses usually have +5-15%: they're each player's luckiest kill. 'Chance alone' is how far crit and miss rolls by themselves move DPS on 95% of kills like this one (before knock-on effects and procs)." />
+            <Hint text="Crits, misses, resists and procs compared with what the sim expects for your setup, turned into DPS. The best parses usually have +5-15%: they're each player's luckiest kill. 'Chance alone' is how far crit and miss rolls by themselves move DPS on 95% of kills like this one (before knock-on effects and procs)." />
           </span>
           <span className={`v ${l.luckDps >= 0 ? 'tone-good' : 'tone-bad'}`}>{fmtSigned(l.luckDps)}</span>
           <span className="muted small">
@@ -103,6 +103,35 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
                   <td className="muted">{p.item}</td>
                   <td className={`num ${p.uptimePct - p.expectedUptimePct >= 3 ? 'tone-good' : p.uptimePct - p.expectedUptimePct <= -3 ? 'tone-bad' : ''}`}>{fmt(p.uptimePct)}%</td>
                   <td className="num muted">{fmt(p.expectedUptimePct)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {!!l.spellProcs?.length && (
+        <div className="table-scroll">
+          <table className="t">
+            <thead>
+              <tr>
+                <th>Proc</th>
+                <th>For</th>
+                <th className="num">You got</th>
+                <th className="num">
+                  Expected
+                  <Hint text="As many as the sim gives for the ticks or hits you had. Casting less of what gives the proc isn't luck, so it isn't counted here." />
+                </th>
+                <th className="num">DPS from luck</th>
+              </tr>
+            </thead>
+            <tbody>
+              {l.spellProcs.map((p) => (
+                <tr key={p.name}>
+                  <td className="strong">{p.name}</td>
+                  <td className="muted">{p.spell}</td>
+                  <td className={`num ${p.got - p.expected >= 1 ? 'tone-good' : p.got - p.expected <= -1 ? 'tone-bad' : ''}`}>{fmt(p.got, 1)}</td>
+                  <td className="num muted">{fmt(p.expected, 1)}</td>
+                  <td className={`num ${!p.dps ? '' : p.dps > 0 ? 'strong tone-good' : 'strong tone-bad'}`}>{p.dps === undefined ? <span className="muted">in the crits’ knock-on</span> : fmtSigned(p.dps)}</td>
                 </tr>
               ))}
             </tbody>

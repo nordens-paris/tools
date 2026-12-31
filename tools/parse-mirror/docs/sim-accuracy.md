@@ -140,6 +140,13 @@ Luck is computed in three parts:
    are simmed with that difference in uptime. Item procs from the WoWSims database, enchant and set procs by
    hand. Mongoose on both weapons is skipped, because the log merges the two buffs.
 
+**Spells cast on a proc** (`procSpells` in the specs, `server/analysis/procSpells.ts`). A Fire Mage casts Pyroblast on Heating Up and an Affliction Warlock Shadow Bolt on Shadow
+Trance, so the number of casts follows the procs. What's expected is what the sim gives for as many ticks or hits as the player had: casting less of what feeds the proc isn't bad luck.
+
+- *Shadow Trance* rolls on every tick of Corruption, Wrack, Drain Life and Drain Soul (4.7% of 1,039 ticks in ten logs, 4% by the talent). The difference from the expected number, as a share of
+  the sim's own procs, times what the sim loses without Nightfall, is DPS from procs. Under one proc of difference isn't simmed. A proc is worth about 2 to 5 DPS on Gharalis.
+- *Heating Up* comes from crits, and from every Fire Blast. The knock-on sims, with the player's crit, already have those Pyroblasts, so the panel shows only the numbers.
+
 ## Uncertainty (`server/sim/noise.ts`, `shared/dpsGap.ts`)
 
 Every ± in the UI is a 95 % interval (1.96 standard errors). There are three kinds:

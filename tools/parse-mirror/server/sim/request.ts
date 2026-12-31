@@ -106,10 +106,15 @@ export function simAdds(raw: Pick<PlayerFightRaw, 'adds' | 'secondBosses'>): Sim
   return all.length ? all : undefined;
 }
 
-/** `yours`' adds at the same points of `raw`'s kill: a kill 10% longer has them 10% later, and up 10% longer. */
+/** Whether a player hit anything besides the boss of the moment. A boss that takes turns with the first (Kathris) goes with the kill's phases. */
+export const hitsAdds = (raw: Pick<PlayerFightRaw, 'adds' | 'secondBosses'>) => !!simAdds(raw)?.some((a) => !a.inTurn);
+
+/** `yours`' adds at the same points of `raw`'s kill: a kill 10% longer has them 10% later, and up 10% longer. Bosses that take turns stay `raw`'s own. */
 export function addsAsIn(raw: PlayerFightRaw, yours: PlayerFightRaw): SimAdd[] | undefined {
   const stretch = raw.fight.durationSec / yours.fight.durationSec;
-  return simAdds(yours)?.map((a) => ({ ...a, spawnSec: a.spawnSec * stretch, ...(a.diesSec !== undefined ? { diesSec: a.diesSec * stretch } : {}) }));
+  const adds = (simAdds(yours) ?? []).filter((a) => !a.inTurn).map((a) => ({ ...a, spawnSec: a.spawnSec * stretch, ...(a.diesSec !== undefined ? { diesSec: a.diesSec * stretch } : {}) }));
+  const all = [...(simAdds(raw) ?? []).filter((a) => a.inTurn), ...adds];
+  return all.length ? all : undefined;
 }
 
 export const encounterOf = (raw: PlayerFightRaw) => ({

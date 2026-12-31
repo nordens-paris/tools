@@ -3,6 +3,7 @@
 // target while they hit two at once, a third while they hit three. Cleaves and DoTs then do in the sim what they did in the
 // kill. Each has the armor and the raid's debuffs of the boss it stands for, which often differ: on the Council some raids put
 // Sunder Armor on every boss, others on one.
+import type { DamageWindow } from '../../shared/types.ts';
 import type { SimAdd } from './adds.ts';
 import type { WclEvent } from '../wcl/types.ts';
 import { coveredLength, joinBands } from './auraSlots.ts';
@@ -62,6 +63,39 @@ export function bossTurns(opts: { damageEvents: WclEvent[]; bosses: Set<number>;
     const up = stretches.filter((s) => s.bands.some(([a, b]) => a <= from && b >= to)).map((s) => s.key);
     return up.length && to > from ? [{ from, to, bosses: up }] : [];
   });
+}
+
+/** Hits on an immune boss do 1 damage, a crit 2. */
+const IMMUNE_HIT = 2;
+/** How long the other boss stays after the player's last hit on it. */
+const AFTER_LAST_HIT_MS = 1000;
+
+/**
+ * The turns where two bosses can't be damaged at the same time (Gharalis and Kathris): the sim's boss is `main` all kill, and the
+ * other is there as well while `main` can't be damaged (`windows`), from the player's first hit on it to their last.
+ */
+export function phaseTurns(opts: { damageEvents: WclEvent[]; main: Set<number>; others: Set<number>; windows: DamageWindow[]; start: number; end: number }): BossTurn[] {
+  const { start, end } = opts;
+  const first = hitsOnBosses(opts.damageEvents, opts.main)[0];
+  if (!first) return [];
+  const main = keyOf(first);
+  const hits = hitsOnBosses(opts.damageEvents, opts.others).filter((e) => amountOf(e) > IMMUNE_HIT);
+  const out: BossTurn[] = [];
+  let at = start;
+  const until = (to: number, bosses: string[]) => {
+    if (to > at) out.push({ from: at, to, bosses });
+    at = Math.max(at, to);
+  };
+  for (const w of opts.windows.filter((x) => x.multiplier === 0)) {
+    const [from, to] = [start + w.from * 1000, Math.min(end, start + w.to * 1000)];
+    const on = hits.filter((e) => e.timestamp >= from && e.timestamp <= to).sort((a, b) => a.timestamp - b.timestamp);
+    if (!on.length) continue;
+    const last = on.at(-1)!.timestamp;
+    until(on[0].timestamp, [main]);
+    until(last >= to - AT_END_MS ? to : last + AFTER_LAST_HIT_MS, [main, keyOf(on[0])]);
+  }
+  until(end, [main]);
+  return out;
 }
 
 /** When the raid's debuffs were on each boss (ms), by actor and spell ID, from their applied and removed events. */

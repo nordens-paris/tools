@@ -9,6 +9,19 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.35 (31 December 2026) · Windows package
+
+- **Kathris is a boss on Gharalis, not an add.** Warcraft Logs called her an NPC in older logs and a Boss in newer ones, so a kill could show others doing more damage
+  "on adds" in a fight without any. Now both are bosses who take turns, in every log, and the sims switch to her while Gharalis is immune. The top players' share of their sims lies closer
+  together for all four specs checked: Fire, Fury, Shadow and Affliction.
+- **Spells that are only cast on a proc:** Pyroblast on Heating Up (Mage) and Shadow Bolt on Shadow Trance (Affliction). When you used the procs, the page no longer says to cast the spell
+  more often. It says the procs came less, and points at what gives them, like Fire Blast. It does tell you when procs went unused. Warlocks who cast Shadow Bolt all the time get the
+  same advice as before.
+- **Luck counts those procs.** The Luck panel shows how many you got and how many the sim expects from as many ticks or hits. More or fewer Shadow Trances are now part of the DPS from luck.
+  Heating Up comes from crits, so its DPS was there already, in the crits' knock-on.
+- **Raid recap:** hunters are no longer asked for a Strength or Agility elixir, as Strength only helps those who weave melee attacks. A hunter with Flask of Distilled Wisdom or Supreme Power
+  is listed under "Wrong flask", with Natural Aggression as the right one. Both also go for the dots in "Everyone, every boss" and for "Fully prepared".
+
 ## v0.9.34 (29 December 2026) · Windows package
 
 From a review of all the code: everything it found is fixed, most of it with a test.

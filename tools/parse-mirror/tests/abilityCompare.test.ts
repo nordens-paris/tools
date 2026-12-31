@@ -126,6 +126,22 @@ test('Fix first goes by DPS, leaves out what is worth little, and never says the
   assert.deepEqual(fixFirst(analysis(you, top, [adds]), undefined, undefined, G).map((i) => i.title), ['Use Arcane Explosion on the adds', 'Cast Pyroblast more often']);
 });
 
+test('a spell only cast on procs is no “cast it more often” when the procs were used', () => {
+  const withProcs = (p: PlayerFight, uses: number, casts: number): PlayerFight => ({ ...p, procs: [{ spell: 'Pyroblast', proc: 'Heating Up', fedBy: ['Fire Blast'], uses, casts, only: true }] });
+  const mine = { Pyroblast: { cpm: 3, dps: 120 }, 'Fire Blast': { cpm: 5, dps: 120 } };
+  const top = three({ Pyroblast: { cpm: 6, dps: 260 }, 'Fire Blast': { cpm: 8, dps: 200 } }).map((p) => withProcs(p, 10, 10));
+  const card = (you: PlayerFight) => fixFirst(analysis(you, top, []), undefined, undefined, G).map((i) => [i.title, i.text, Math.round(i.dps!)]);
+  // 5 procs, 5 casts: what feeds the proc is the thing to change.
+  const used = withProcs(fight(mine), 5, 5);
+  const [pyro] = abilityDiffs(used, top);
+  assert.deepEqual([pyro.name, diffReason(pyro), diffText(pyro)], ['Pyroblast', 'fewerProcs', '3.0 Heating Up procs a minute, theirs 6.0']);
+  assert.deepEqual(card(used), [['Cast Fire Blast more often', 'You: 5.0 casts a minute, the top 10 8.0. It also gives Heating Up, for Pyroblast.', 75]]);
+  // 10 procs and 5 casts: then it's the procs left unused.
+  assert.deepEqual(card(withProcs(fight(mine), 10, 5))[0], ['Use every Heating Up on Pyroblast', 'Heating Up came 6.0 times a minute and you cast it 3.0.', 130]);
+  // Someone who casts it as a filler gets the usual card.
+  assert.equal(card(fight(mine))[0][0], 'Cast Pyroblast more often');
+});
+
 test('the adds card covers only the spells used for adds, so a rotation spell keeps its own', () => {
   const you = fight({ Flamestrike: { dps: 0 }, Pyroblast: { cpm: 2, dps: 400, adds: 40 } });
   const top = three({ Flamestrike: { cpm: 1, dps: 60, adds: 60 }, Pyroblast: { cpm: 5, dps: 900, adds: 80 } });
