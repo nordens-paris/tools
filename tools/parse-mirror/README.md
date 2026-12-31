@@ -40,7 +40,7 @@ press **Analyze**. What you get depends on the link:
 | only the report | Every player on every boss ([section 8](#8-the-whole-raid)) |
 
 The first analysis of a kill takes 10–30 seconds to fetch. Sims then run in your own browser
-and take 10–40 seconds depending on the computer (the first time the sim is downloaded, 7 MB). Under the field are the guild's three newest raids and
+and take 10–40 seconds depending on the computer (the first time the sim is downloaded, 7 MB). Under the field are the guild's five newest raids and
 example kills to try.
 
 ### 2. Overview: what should I fix first?
@@ -300,7 +300,8 @@ The **Recap** tab at the top is the short version, for officers after the raid:
   Earth and Grace of Air from the stats on everyone's casts, Mana Spring and Healing Stream from their ticks. Mana Tide has a long cooldown, so it shows how often it was used (2×). The others only show as casts, so
   their number is the least they stood (≥).
 - **Consumables at the pull:** who lacked a flask, food, weapon oil or an elixir for the spec they played on the kill. A flask and
-  elixirs stack in WoW Forever, so one doesn't stand in for the other. Elixirs hardly anyone drinks aren't asked for. A hunter with Distilled Wisdom or
+  elixirs stack in WoW Forever, so one doesn't stand in for the other. Elixirs hardly anyone drinks aren't asked for. Strength
+  (an elixir or Juju Power) and Agility (the Mongoose) are listed by themselves. A hunter with Distilled Wisdom or
   Supreme Power is listed with the wrong flask; it should be Natural Aggression.
 - **Potions and runes:** on how many kills each player had one, and which ones they used. Thistle Tea, healthstones, mana gems,
   tubers and explosives are listed too, but don't count as a potion.

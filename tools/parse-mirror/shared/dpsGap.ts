@@ -129,6 +129,8 @@ export interface AbilityGapRow {
   byHits?: boolean;
   /** The proc you only cast it on. */
   proc?: string;
+  /** Casts more (+) or fewer (-) from luck with procs (AbilityPlay). They're out of `castsPct` and the play. */
+  procCasts?: number;
   /**
    * Casts (or hits) as a share of the sim's (1 = as many as the sim), yours and the average of the
    * group players whose sim uses it. Undefined when the sim doesn't cast it.
@@ -200,7 +202,8 @@ function spread(xs: (number | undefined)[]): { group?: number; range?: [number, 
 
 /**
  * Splits Play (real − luck − k × the sim while alive) by ability: play_a = real_a − luck_a − k × sim_a, with the
- * luck that isn't on any one ability (knock-on, procs) shared out by damage. What's left of a
+ * luck that isn't on any one ability (knock-on, procs) shared out by damage. Casts from more or
+ * fewer procs than expected are luck of that spell, and of the one cast in its place. What's left of a
  * player's play after the shown abilities is "other". The gap per ability is the group's average
  * play_a minus yours, like the tiles, so the gaps and other add up to the Play tile exactly.
  * Abilities under `minShare` of your (or the group's typical) DPS go into other.
@@ -213,21 +216,25 @@ export function playByAbility(rows: SimPlayerResult[], you: SimPlayerResult, k: 
   const mineAll = you.abilities;
   const others = groupRows(rows);
   const playOf = (p: SimPlayerResult) => p.actualDps - p.luck.luckDps - k * aliveSimDps(p);
-  // Each ability's luck: its direct luck plus its share of the rest of the player's luck.
-  const luckOf = (p: SimPlayerResult, a: AbilityPlay) => {
+  // Casts without the ones luck with procs gave or took, and what those are worth: as many casts as in the sim's own.
+  const fairCasts = (a: AbilityPlay) => a.casts - (a.procCasts ?? 0);
+  const procCastDps = (a: AbilityPlay) => (a.procCasts && a.simCasts > 0 ? (a.procCasts * a.simDps) / a.simCasts : 0);
+  // Each ability's luck per cast: its direct luck plus its share of the rest of the player's luck.
+  const castLuckOf = (p: SimPlayerResult, a: AbilityPlay) => {
     const all = p.abilities ?? [];
     const real = all.reduce((s, x) => s + x.realDps, 0);
-    const spread = p.luck.luckDps - all.reduce((s, x) => s + x.luckDps, 0);
+    const spread = p.luck.luckDps - all.reduce((s, x) => s + x.luckDps + procCastDps(x), 0);
     return a.luckDps + (real > 0 ? (spread * a.realDps) / real : 0);
   };
+  const luckOf = (p: SimPlayerResult, a: AbilityPlay) => castLuckOf(p, a) + procCastDps(a);
   const find = (p: SimPlayerResult, name: string) => p.abilities?.find((x) => x.name === name);
   const abilityPlay = (p: SimPlayerResult, name: string) => {
     const a = find(p, name);
     return a ? a.realDps - luckOf(p, a) - k * a.simDps : 0;
   };
-  const castsPct = (a?: AbilityPlay) => (a && a.simCasts > 0 ? a.casts / a.simCasts : undefined);
+  const castsPct = (a?: AbilityPlay) => (a && a.simCasts > 0 ? fairCasts(a) / a.simCasts : undefined);
   const perCastPct = (p: SimPlayerResult, a?: AbilityPlay) =>
-    a && a.casts > 0 && a.simCasts > 0 && a.simDps > 0 ? (a.realDps - luckOf(p, a)) / a.casts / (a.simDps / a.simCasts) : undefined;
+    a && a.casts > 0 && a.simCasts > 0 && a.simDps > 0 ? (a.realDps - castLuckOf(p, a)) / a.casts / (a.simDps / a.simCasts) : undefined;
   // Of the time alive, as the sim's casts are.
   const perMinute = (p: SimPlayerResult, casts: number) => {
     const alive = (p.durationSec ?? 0) - (p.deadSec ?? 0);
@@ -261,6 +268,7 @@ export function playByAbility(rows: SimPlayerResult[], you: SimPlayerResult, k: 
       ...(icon ? { icon } : {}),
       ...(mine?.byHits ? { byHits: true } : {}),
       ...(mine?.proc ? { proc: mine.proc } : {}),
+      ...(mine?.procCasts ? { procCasts: mine.procCasts } : {}),
       castsPct: castsPct(mine),
       groupCastsPct: groupCasts.group,
       groupCastsRange: groupCasts.range,
@@ -283,14 +291,14 @@ export function playByAbility(rows: SimPlayerResult[], you: SimPlayerResult, k: 
     };
     if (mine) {
       row.perMinute = perMinute(you, mine.casts);
-      if (you.durationSec && mine.casts > 0) row.perCast = ((mine.realDps - luck) * you.durationSec) / mine.casts;
+      if (you.durationSec && mine.casts > 0) row.perCast = ((mine.realDps - castLuckOf(you, mine)) * you.durationSec) / mine.casts;
     }
     if (mine && mine.simCasts > 0) {
       // real − sim = (casts − simCasts) × simPerCast + (perCast − simPerCast) × casts, all ÷ kill
-      // length. Luck comes off the per-cast side, where it happened.
+      // length. Luck comes off the per-cast side, where it happened, and luck with procs off the casts.
       const simPerCastDps = mine.simDps / mine.simCasts;
-      row.castsPart = (mine.casts - mine.simCasts) * simPerCastDps;
-      row.perCastPart = mine.realDps - mine.casts * simPerCastDps - luck;
+      row.castsPart = (fairCasts(mine) - mine.simCasts) * simPerCastDps;
+      row.perCastPart = mine.realDps - mine.casts * simPerCastDps - castLuckOf(you, mine);
       row.simPerMinute = perMinute(you, mine.simCasts);
       if (you.durationSec) row.simPerCast = simPerCastDps * you.durationSec;
     } else if (mine && mine.casts > 0 && !mine.byHits) {
@@ -308,7 +316,7 @@ export function playByAbility(rows: SimPlayerResult[], you: SimPlayerResult, k: 
     let c = 0, sim = 0, r = 0;
     for (const a of p.abilities ?? []) {
       if (a.simCasts <= 0 || a.simDps <= 0) continue;
-      c += (a.casts * a.simDps) / a.simCasts;
+      c += (fairCasts(a) * a.simDps) / a.simCasts;
       sim += a.simDps;
       r += a.realDps - luckOf(p, a);
     }

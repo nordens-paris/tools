@@ -80,7 +80,7 @@ const CALLS_PER_LOOKUP = 15;
  */
 const RANKING_POINTS_PER_HOUR = 1200;
 /** The guild's raids linked on the front page. */
-const FRONT_PAGE_RAIDS = 3;
+const FRONT_PAGE_RAIDS = 5;
 /** A tank analysis a browser sends for sims. */
 const TANK_UPLOAD_LIMIT = '5mb';
 /** Everything else: browser sims' results are a few hundred kB at most. */

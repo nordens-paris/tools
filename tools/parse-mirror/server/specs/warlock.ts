@@ -224,7 +224,7 @@ const tracked = (main: string[]) => [
 ];
 
 /** Affliction casts Shadow Bolt on Nightfall's Shadow Trance, and one to open with. 4.7% of the ticks gave it in the logs (49 of 1,039), 4% by the talent. */
-const SHADOW_TRANCE = { spell: 'Shadow Bolt', name: 'Shadow Trance', aura: 17941, fedBy: ['Corruption', 'Wrack', 'Drain Life', 'Drain Soul'], ticks: { talent: 'Nightfall' } };
+const SHADOW_TRANCE = { spell: 'Shadow Bolt', name: 'Shadow Trance', aura: 17941, fedBy: ['Corruption', 'Wrack', 'Drain Life', 'Drain Soul'], instead: ['Wrack', 'Drain Life', 'Drain Soul'], ticks: { talent: 'Nightfall' } };
 
 const warlockBase = {
   className: 'Warlock',
@@ -382,7 +382,8 @@ export const warlockAffliction: SpecConfig = {
   wcl: { classId: 10, specId: 1, actorType: 'Warlock' },
   trackedCasts: tracked(['Wrack', 'Corruption', 'Bane of Agony']),
   cooldowns: ['Amplify Curse', INFERNO, ...RACIALS, 'Restore Mana', ...CASTER_TRINKETS],
-  uptimes: ['Shadow Trance'],
+  // No Shadow Trance: its uptime is how many procs came and how long they waited. The luck part counts them (procSpells).
+  uptimes: [],
   debuffUptimes: ['Corruption', 'Bane of Agony', 'Siphon Life'],
   sim: { ...warlockSim },
 };

@@ -103,7 +103,7 @@ need to change.
   server's own character list is alphabetical, but Warcraft Logs stops it at 5,000 names. A pick reads the character's 20 latest logs (5 minutes) and each log's
   kills and players (about 3 points a log, kept for good once it's finished, and shared by everyone in it). The IDs are
   v1's, so a pick opens without another lookup. Bosses are placed by encounter ID (`RAID_ZONES`): v2 names the wrong zone for some.
-- **The guild's newest raids** (`/api/guild-raids`, `server/analysis/guildRaids.ts`), linked on the front page: the guild's 10 latest logs
+- **The guild's newest raids** (`/api/guild-raids`, `server/analysis/guildRaids.ts`), linked on the front page: the guild's 20 latest logs
   (5 minutes) and each log's kills, as for a character's raids. A raid logged twice is listed once, from the log with most kills.
   Without v2 credentials, or an answer, they come from the shipped logs.
 - **Cache.** The same folder, gzip, concurrency limit and 429/5xx handling as v1. Rankings and
@@ -215,7 +215,7 @@ need to change.
      the talents from the log (WoW Forever has no sockets or gems).
    - *Flask and elixirs:* Forever lets a flask and elixirs stack, one elixir per exclusive group, so the sim takes all of
      them and the raid pages ask for both. `missingElixirs` (`elixirs.ts`) lists the groups each spec should have, by the
-     spec of the kill; elixirs raiders don't drink aren't in it. `wrongFlask` there names a flask that does nothing for the class. The new Natural flasks aren't in the combatant info: `flasksAtPulls` (`flasks.ts`)
+     spec of the kill; elixirs raiders don't drink aren't in it. Agility is the Mongoose (or Greater Agility next to the Grizzly), and Strength an elixir or Juju Power. `wrongFlask` there names a flask that does nothing for the class. The new Natural flasks aren't in the combatant info: `flasksAtPulls` (`flasks.ts`)
      finds them from a flask event elsewhere in the log or from the Stamina (against what the player would have
      without one, `stamina.ts`, and against their other pulls), with a guess by spec of which one when the log never
      names it (see docs/forever.md).
@@ -525,7 +525,7 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
   0.1 DPS to keep the upload small (about 6 KB per sim at the browser's 1,000 iterations).
 - **`abilities.ts`**: per ability real DPS on the boss, the sim's DPS and casts (or hits for Melee,
   procs and pets), with the names matched as in `luck.ts`. Used by Play by ability. When the sim fought adds, both
-  sides count them: the sim's actions sum every target, and the log's damage and hits on the adds
+  sides count them (casts from luck with procs are `procCasts`): the sim's actions sum every target, and the log's damage and hits on the adds
   (`addAbilities`, from `adds.ts`) join its boss outcomes, which stay boss-only for the luck analysis.
 
 `shared/dpsGap.ts` splits the difference to each top player into gear, cooldowns and weaves, raid buffs, kill length, adds, hits taken, time dead,

@@ -3165,6 +3165,13 @@
      "assumed": true
     },
     {
+     "id": 24932,
+     "name": "Leader of the Pack",
+     "uptimePct": 100,
+     "uses": 0,
+     "assumed": true
+    },
+    {
      "id": 24907,
      "name": "Moonkin Aura",
      "uptimePct": 100,
@@ -11439,6 +11446,13 @@
     {
      "id": 11551,
      "name": "Battle Shout",
+     "uptimePct": 100,
+     "uses": 0,
+     "assumed": true
+    },
+    {
+     "id": 24932,
+     "name": "Leader of the Pack",
      "uptimePct": 100,
      "uses": 0,
      "assumed": true

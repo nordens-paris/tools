@@ -18,3 +18,11 @@ export function specNameFor(icon: string, talentSplit?: [number, number, number]
   if (iconSpec || !talentSplit || !TREES[cls] || Math.max(...talentSplit) <= 0) return iconSpec;
   return TREES[cls][talentSplit.indexOf(Math.max(...talentSplit))];
 }
+
+/** A bare class icon ("Druid"), as the log has for one who changed spec during the raid, with the tree their talents at the pull give. */
+export function iconByTalents(icon: string, info?: { talents?: { id: number }[] }) {
+  if (icon.includes('-') || !info?.talents?.length) return icon;
+  const t = info.talents;
+  const tree = specNameFor(icon, [t[0]?.id ?? 0, t[1]?.id ?? 0, t[2]?.id ?? 0]);
+  return tree ? `${icon}-${tree}` : icon;
+}

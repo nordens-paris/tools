@@ -127,7 +127,7 @@ const tracked = (main: string[]) => [
 ];
 
 /** Fire's Pyroblast waits for three stacks of Heating Up: in the logs of the top ten on Gharalis (December 2026) nearly every one had them. */
-const HEATING_UP = { spell: 'Pyroblast', name: 'Heating Up', aura: 400625, fedBy: ['Fire Blast', 'Scorch', 'Fireball', 'Frostfire Bolt'], crits: { stacks: 3, sure: 'Fire Blast' } };
+const HEATING_UP = { spell: 'Pyroblast', name: 'Heating Up', aura: 400625, fedBy: ['Fire Blast', 'Scorch', 'Fireball', 'Frostfire Bolt'], instead: ['Scorch', 'Fireball', 'Frostfire Bolt'], crits: { stacks: 3, sure: 'Fire Blast' } };
 
 const mageBase = {
   className: 'Mage',
@@ -220,7 +220,8 @@ export const mageFire: SpecConfig = {
   wcl: { classId: 4, specId: 2, actorType: 'Mage' },
   trackedCasts: tracked(['Pyroblast', 'Fire Blast']),
   cooldowns: ['Combustion', 'Presence of Mind', 'Arcane Power', ...RACIALS, 'Restore Mana', 'Replenish Mana', 'Evocation', ...CASTER_TRINKETS],
-  uptimes: ['Combustion', 'Arcane Power'],
+  // No Combustion: it stays up until its crits have come, so a long uptime is bad luck. When it was used is in the cooldowns.
+  uptimes: ['Arcane Power'],
   debuffUptimes: ['Fire Vulnerability'],
   sim: {
     ...mageSim,

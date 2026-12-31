@@ -17,7 +17,10 @@ const FIRE = 6373;
 const NATURE = 250343;
 const FROST = 17708;
 const PHALANX = 250329;
+const JUJU_POWER = 12451;
 const CRIT = 'crit elixir (Mongoose, Owl or similar)';
+const AGI = 'Agility elixir (Mongoose)';
+const STR = 'Strength elixir or Juju Power';
 
 test('a full set per spec leaves nothing missing', () => {
   const full: [string, number[]][] = [
@@ -38,10 +41,24 @@ test('a full set per spec leaves nothing missing', () => {
 });
 
 test('names what is missing, and asks a class without its spec only for what all need', () => {
-  assert.deepEqual(missingElixirs('Druid-Guardian', [STRENGTH]), [CRIT, 'Winterfall Firewater', 'health elixir (Phalanx or Fortitude)']);
+  assert.deepEqual(missingElixirs('Druid-Guardian', [STRENGTH]), [AGI, 'Winterfall Firewater', 'health elixir (Phalanx or Fortitude)']);
   assert.deepEqual(missingElixirs('Priest-Shadow', [MONGOOSE, FIRE]), ['Greater Arcane Elixir', 'Elixir of Shadow Power']);
   assert.deepEqual(missingElixirs('Druid', []), [CRIT]);
-  assert.deepEqual(missingElixirs('Rogue', [MONGOOSE]), ['Strength or Agility elixir', 'Winterfall Firewater']);
+  assert.deepEqual(missingElixirs('Rogue', [MONGOOSE]), [STR, 'Winterfall Firewater']);
+});
+
+test('Strength and Agility are two buffs, each asked for by itself', () => {
+  const missing = (...had: number[]) => missingElixirs('Warrior-Fury', [FIREWATER, ...had]);
+  assert.deepEqual(missing(), [AGI, STR]);
+  assert.deepEqual([missing(MONGOOSE), missing(STRENGTH), missing(OWL, STRENGTH)], [[STR], [AGI], [AGI]]);
+  assert.deepEqual(missing(MONGOOSE, JUJU_POWER), []);
+  // The Grizzly is the Strength one, and shuts out the Mongoose: Agility from its own elixir then.
+  assert.deepEqual([missing(GRIZZLY), missing(GRIZZLY, AGILITY), missing(AGILITY, STRENGTH)], [[AGI], [], [AGI]]);
+  // Hunters need the Agility only.
+  assert.deepEqual(missingElixirs('Hunter-Survival', []), [AGI]);
+  // Juju Power (16323) counts from the pull's buffs, and is shown with the elixirs.
+  const pull = consumesAt({ sourceID: 1, gear: [], auras: [17538, 16323, 17038].map((ability) => ({ ability, name: '' })) } as never, 'Rogue-Combat')!;
+  assert.deepEqual([pull.noElixirs, pull.used.map((u) => [u.name, u.category])], [[], [['Elixir of the Mongoose', 'Elixir'], ['Juju Power', 'Elixir'], ['Winterfall Firewater', 'Elixir']]]);
 });
 
 test('elixirs do not stand in for a flask, nor a flask for elixirs', () => {
