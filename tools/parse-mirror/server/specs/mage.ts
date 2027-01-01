@@ -8,6 +8,7 @@
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { talentRank } from '../data/talents.ts';
 import { CASTER_TRINKETS } from './trinkets.ts';
+import { ARCANE_MISSILES_ON_BARRAGE, FROST_PROCS, MAGE_PROCS } from './chanceProcs.ts';
 import { castOften, type AplFight, type AplListItem, type AplRotation, type PlayerUse, type SpecConfig } from './types.ts';
 
 const ARCANE_POWER = 12042;
@@ -131,7 +132,8 @@ const HEATING_UP = { spell: 'Pyroblast', name: 'Heating Up', aura: 400625, fedBy
 
 const mageBase = {
   className: 'Mage',
-  procSpells: [HEATING_UP],
+  procSpells: [HEATING_UP, ARCANE_MISSILES_ON_BARRAGE],
+  chanceProcs: MAGE_PROCS,
   caster: true,
   activityLabel: 'Time casting',
   gapThresholdSec: 1,
@@ -240,5 +242,6 @@ export const mageFrost: SpecConfig = {
   cooldowns: ['Cold Snap', 'Presence of Mind', 'Arcane Power', ...RACIALS, 'Restore Mana', 'Replenish Mana', 'Evocation', ...CASTER_TRINKETS],
   uptimes: ['Frigid Power'],
   debuffUptimes: ["Winter's Chill"],
+  chanceProcs: FROST_PROCS,
   sim: { ...mageSim, knockOn: 'Fingers of Frost, Winter’s Chill and Clearcasting' },
 };

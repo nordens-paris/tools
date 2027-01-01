@@ -9,6 +9,24 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.38 (1 January 2027) · Windows package
+
+- **More of what was Play is now Luck.** Procs that come by chance are counted one by one against what the sim gives for the same hits or casts, for you and for the top players. Getting more of
+  them than expected no longer looks like better play, and hitting less still isn't bad luck. What's counted:
+  - Everyone in melee: Windfury Totem, and weapons and trinkets that hit by themselves, like Flame Lash and Lightning Strike. Hunters have those too.
+  - Retribution: Seal of Command. Assassination and Combat: Instant Poison. Feral: Omen of Clarity.
+  - Enhancement: Windfury Weapon and Maelstrom Weapon. Elemental: Lightning Bolt and Chain Lightning overloads.
+  - Marksmanship and Beast Mastery: Quick Shots. Survival: Expose Prey. Fire and Arcane: Missile Barrage.
+- **The Luck panel lists them**, with what each gives, how many you got and how many to expect. Clearcasting is listed for mages and shamans without DPS, since saved mana only helps if you would have run out.
+- **"Chance alone" includes these procs**, so the normal range is wider for specs that live on them.
+- **No advice to cast what a proc decides.** Arcane Missiles (Missile Barrage), Mongoose Bite (Expose Prey) and Enhancement's Lightning Bolt (Maelstrom Weapon) get the same treatment as Pyroblast: fewer procs is luck, unused ones
+  are play. The uptime of buffs that are procs is no longer coloured as good or bad.
+
+## v0.9.37 (31 December 2026)
+
+- **Totemic Call moves a shaman's totems, it doesn't take them down.** A totem whose uptime comes from the shaman's casts, like Tremor or Nature Resistance, was counted as gone when
+  the shaman used Totemic Call after it, so it could show as up for too short a time. Totemic Recall still takes them down.
+
 ## v0.9.36 (31 December 2026) · Windows package
 
 - **Play by ability doesn't blame you for procs that didn't come.** Fewer Shadow Bolts for want of Shadow Trances, or Pyroblasts for want of Heating Up, is bad luck, so those casts are

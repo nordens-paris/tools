@@ -370,6 +370,13 @@ export function withWindfuryUp(base: SimEnvironment): SimEnvironment {
   return { ...base, raidBuffs: { ...base.raidBuffs, windfuryTotem: true }, partialBuffs };
 }
 
+/** The environment without Windfury Totem. */
+export function withoutWindfury(base: SimEnvironment): SimEnvironment {
+  const { windfuryTotem: _p, ...partialBuffs } = base.partialBuffs ?? {};
+  const { windfuryTotem: _r, ...raidBuffs } = base.raidBuffs;
+  return { ...base, raidBuffs, partialBuffs };
+}
+
 const LABELS: Record<string, string> = {
   ...Object.fromEntries([...RAID, ...PARTY, ...INDIVIDUAL, ...DEBUFFS].reverse().map((r) => [r.field, r.label])),
   windfuryTotem: 'Windfury Totem',

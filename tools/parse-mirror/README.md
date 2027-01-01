@@ -134,10 +134,10 @@ many sims are done, and the dot on the tab disappears when it's ready.
 
 ![Was it luck?](docs/images/06-luck.png)
 
-**Was it luck?** compares your crits, misses, resists and proc uptimes with what the sim expects
+**Was it luck?** compares your crits, misses, resists and procs with what the sim expects
 for exactly your gear and buffs, and converts it to DPS. The best parses are almost always
 lucky: rankings show each player's *best* kill out of many. **Chance alone** is how much
-crits and misses alone typically move DPS on a kill like yours: 95 % of kills fall within it. Per ability, the dot
+crits, misses and procs alone typically move DPS on a kill like yours: 95 % of kills fall within it. Per ability, the dot
 is what you rolled and the ring what the sim expects; the line between them is green when it helped you.
 
 ![What-ifs](docs/images/07-whatif.png)

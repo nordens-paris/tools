@@ -407,19 +407,24 @@ export interface LuckSummary {
   directDps: number;
   /** What those rolls did beyond their own damage: rage, Flurry, Improved Shadow Bolt... */
   knockOnDps: number;
-  /** Trinket, enchant and set bonus procs that were up more (+) or less (-) than the sim expects, and `spellProcs` with a `dps`. */
+  /** Trinket, enchant and set bonus procs that were up more (+) or less (-) than the sim expects, and `spellProcs`' `dps`. */
   procLuckDps: number;
   /**
-   * Procs a spell is cast on: how many came and how many the sim expects from as many ticks or hits. `dps` is left out where the luck
-   * is in the crits (Heating Up): those are in `directDps` and `knockOnDps`.
+   * Procs counted one by one: how many came and how many the sim expects from as many ticks, hits or casts. `dps` is left out where the luck
+   * is in the crits (Heating Up: in `directDps` and `knockOnDps`) and where it's only mana (Clearcasting, which has `gives`).
    */
   spellProcs?: {
     name: string;
-    spell: string;
+    /** The spell it's for, if it's one, and what it gives ("an extra attack"). */
+    spell?: string;
+    gives?: string;
+    /** Its damage has this name of its own, or is in this spell's. */
+    hits?: string;
+    within?: string;
     got: number;
     expected: number;
     dps?: number;
-    /** Casts of the spell the extra (+) or missing (-) procs made, when it's only cast on them, and the spell they took the time from or left it to: luck in Play by ability. */
+    /** Casts of the spell (or hits of its own) the extra (+) or missing (-) procs made, and for a spell only cast on them the spell they took the time from or left it to: luck in Play by ability. */
     casts?: number;
     instead?: string;
   }[];
@@ -434,6 +439,8 @@ export interface LuckSummary {
    */
   critSeDps?: number;
   avoidSeDps?: number;
+  /** The same for `spellProcs`, those with a `dps`. */
+  procSeDps?: number;
   /** Standard error of luckDps from the sims' own noise (the knock-on and proc sims). */
   estimateSeDps?: number;
   avoidPct: number;

@@ -7,6 +7,7 @@
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import type { SimPlayerSetup } from '../sim/request.ts';
 import { HUNTER_TRINKETS } from './trinkets.ts';
+import { HUNTER_PROCS, MONGOOSE_BITE_ON_PREY } from './chanceProcs.ts';
 import { castOften, type SpecConfig } from './types.ts';
 
 const RAPID_FIRE = 3045;
@@ -159,6 +160,8 @@ const hunterBase = {
   // Trueshot Aura gives only ranged attack power, so it's compared here rather than on the raid page.
   uptimes: ['Rapid Fire', 'Quick Shots', 'Quick Strikes', 'Strider Kick', 'Rapid Killing', 'Trueshot Aura'],
   debuffUptimes: ['Serpent Sting', "Hunter's Mark"],
+  chanceProcs: HUNTER_PROCS,
+  procSpells: [MONGOOSE_BITE_ON_PREY],
   expectedAbilities: [],
   // Hit rating from the gear, 10 per 1%, against 8% (a level 63 boss's miss on special attacks, ranged and melee alike).
   // Surefooted (Survival) adds 1% per rank.

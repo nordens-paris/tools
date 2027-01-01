@@ -89,8 +89,11 @@ export const TOTEMS: Record<string, { element: TotemElement; sec?: number }> = {
 const TOTEM_SEC = 300;
 /** Mana Tide's own Mana Spring (24854) is up for 24 s. */
 const SHORT_RANKS: Record<number, number> = { 24854: 24 };
-/** Take all of a shaman's totems down. */
-const RECALLS = ['Totemic Call', 'Totemic Recall'];
+/**
+ * Takes all of a shaman's totems down. Not Totemic Call (437009), which moves them: Magma Totem and Mana Spring tick on after
+ * it, while Mana Spring stops at a Totemic Recall (36936).
+ */
+const RECALL = 'Totemic Recall';
 const ELEMENTS = ['air', 'earth', 'water', 'fire'] as const;
 
 /** A totem set down this soon after the pull belongs to it: nothing useful was standing in its place before. */
@@ -129,7 +132,7 @@ export function totemCastsOf(shamans: Pick<WclActor, 'id'>[], fight: Pick<WclFig
       const at = (e.timestamp - fight.start_time) / 1000;
       const died = e.type === 'death' && e.targetID === shaman.id;
       const cast = e.type === 'cast' && e.sourceID === shaman.id && e.ability ? spellName(e.ability.guid, e.ability.name) : undefined;
-      if (died || (cast && RECALLS.includes(cast))) for (const el of ELEMENTS) takeDown(el, at);
+      if (died || cast === RECALL) for (const el of ELEMENTS) takeDown(el, at);
       const info = cast ? TOTEMS[cast] : undefined;
       if (!info) continue;
       if (!seen.has(info.element)) {

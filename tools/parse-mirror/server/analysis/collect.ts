@@ -18,7 +18,7 @@ import { abilityDamage } from './abilityDamage.ts';
 import { damagePace, type DamagePace } from './pace.ts';
 import { bossHpTimeline, type BossHpPoint } from './gaps.ts';
 import { CHARMED } from '../../shared/abilityCompare.ts';
-import { procEventsFilter, procUses } from './procSpells.ts';
+import { chanceRolls, procEventsFilter, procUses } from './procSpells.ts';
 import { addsInPhases, damageWindows, executeShare, lostControl, type LostControl } from './phases.ts';
 import { WINDFURY_HITS, WINDFURY_TOTEM, raidTotems, windfuryBands, windfuryUptime } from './totems.ts';
 import { iconByTalents } from '../specs/trees.ts';
@@ -127,6 +127,8 @@ export interface PlayerFightRaw {
   feared?: LostControl[];
   /** Each ability's damage on those adds, for Play by ability (outcomes are on the boss alone). */
   addAbilities?: Record<string, AbilityOnAdds>;
+  /** How often procs counted one by one could have come, where the outcomes can't tell (procSpells.ts chanceRolls). Older stored analyses have none. */
+  chanceRolls?: Record<string, { rolls: number; got?: number }>;
   /** When in the kill each ability's damage came, for the sims of a player who died (pace.ts). Older stored analyses have none. */
   pace?: DamagePace;
 }
@@ -1068,6 +1070,7 @@ async function collectFight(
 
   const { casts, castsByName } = castCounts(castEvents, damage.entries, spec, source, alive / 60);
 
+  const procRolls = chanceRolls({ procs: spec.chanceProcs, damageEvents, source, landed: (e) => LANDED_HIT.has(hitTypeOf(e)) });
   const procs = procUses({ procs: spec.procSpells, auras: buffsTable.auras, events: logEvents, damageEvents, casts, source, start, end });
 
   const castList = castEvents
@@ -1161,6 +1164,7 @@ async function collectFight(
     },
     allGaps: gaps,
     bossHp,
+    ...(Object.keys(procRolls).length ? { chanceRolls: procRolls } : {}),
     pace: damagePace(damageEvents, { ...names, start, end }),
     ...(adds.adds.length ? { adds: addsInPhases(adds.adds, bossWindows, durationSec), ...(adds.byAbility ? { addAbilities: adds.byAbility } : {}) } : {}),
     ...(otherBosses.length ? { secondBosses: otherBosses } : {}),

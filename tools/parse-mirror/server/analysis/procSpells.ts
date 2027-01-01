@@ -3,7 +3,7 @@
 // procs were used, and the rest is what feeds them, and luck (server/sim/procs.ts).
 import type { ProcUse } from '../../shared/types.ts';
 import { spellName } from '../data/db.ts';
-import type { ProcSpell } from '../specs/types.ts';
+import type { ChanceProc, ProcSpell } from '../specs/types.ts';
 import type { WclAura, WclEvent } from '../wcl/types.ts';
 
 /** A cast or two without the proc (an opener) still makes it a spell for procs; a filler is cast far more often than it procs. */
@@ -42,4 +42,30 @@ export function procUses(opts: { procs?: ProcSpell[]; auras: WclAura[]; events: 
       },
     ];
   });
+}
+
+/** White hits roll one by one; any other attack once, however many it hits. */
+const SWING = 'Melee';
+
+/**
+ * How often each proc the outcomes can't tell (spec.chanceProcs) could have come, over every enemy, as a buff's count is too: attacks that hit for
+ * a buff, and for an overload the casts that landed or missed and how many gave one.
+ */
+export function chanceRolls(opts: { procs?: ChanceProc[]; damageEvents: WclEvent[]; source: number; landed: (e: WclEvent) => boolean }): Record<string, { rolls: number; got?: number }> {
+  const own = opts.damageEvents.filter((e) => e.type === 'damage' && e.sourceID === opts.source && !e.tick && !e.targetIsFriendly && e.ability);
+  const times = (id: number) => new Set(own.filter((e) => e.ability!.guid === id).map((e) => e.timestamp)).size;
+  const out: Record<string, { rolls: number; got?: number }> = {};
+  for (const p of opts.procs ?? []) {
+    if (p.overload) out[p.name] = { rolls: times(p.overload.cast), got: times(p.overload.log) };
+    else if (p.aura && p.from.hits) {
+      const names = p.from.hits;
+      const seen = new Set<string>();
+      own.forEach((e, i) => {
+        const name = spellName(e.ability!.guid, e.ability!.name);
+        if (names.includes(name) && opts.landed(e)) seen.add(name === SWING ? String(i) : `${name}/${e.timestamp}`);
+      });
+      out[p.name] = { rolls: seen.size };
+    }
+  }
+  return out;
 }

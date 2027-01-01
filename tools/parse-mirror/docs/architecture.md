@@ -138,7 +138,7 @@ need to change.
    cooldowns, active time and gaps between casts (channels like Mind Flay count), hit chance,
    expertise (melee), Power Infusion, Improved Shadow Bolt share of own hits, the raid's totems (`totems.ts`) and the boss's
    damage windows (`phases.ts`: when it takes more damage, or none). With several bosses, `severalBosses.ts` says which one the player was on
-   and which had the raid's debuffs, from one more request. `procSpells.ts` counts the procs a spell waits for (`fight.procs`).
+   and which had the raid's debuffs, from one more request. `procSpells.ts` counts the procs a spell waits for (`fight.procs`) and what could have given the procs that are luck (`chanceRolls`).
    The player's own debuffs, a warrior's Death Wish and damage taken come with the request for the casts
    (`fightEventsFilter`). On a fight with adds the debuffs are asked for on the bosses' NPC ids only (`debuffsOn`), and `bossDebuffs.ts`
    counts them over the time the player was hitting the boss. `auraEvents.ts` reads uptimes from events exactly as Warcraft Logs' tables do, and the damage
@@ -242,8 +242,8 @@ Totem buffs aren't logged, and neither are casts before the pull. `analysis/tote
 - **Mana Spring, Mana Tide and Healing Stream** from their ticks. Mana Spring ticks every 2 s, at full mana too; Healing Stream only on
   someone hurt, so it is a minimum. The Recap shows Mana Tide's uses instead of its share of the kill (`RaidTotemKill.uses`): its casts, plus one
   that ticks before the first of them, set down before the pull.
-- **All others** from the shamans' casts (`totemCastsOf`): a totem stands until the same shaman sets down another of its element, dies, recalls it, or it runs
-  out. One set down before the pull isn't in the log, so that is a minimum too.
+- **All others** from the shamans' casts (`totemCastsOf`): a totem stands until the same shaman sets down another of its element, dies, recalls it (Totemic
+  Recall; Totemic Call only moves the totems), or it runs out. One set down before the pull isn't in the log, so that is a minimum too.
 
 The raid's Recap has a row per totem (`analysis/raidTotems.ts`, `GuildSummary.totems`), from one more request a kill with only the fields it reads.
 
@@ -515,7 +515,8 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
     a hash of the files (`vite.config.ts`), so a new sim doesn't need a version bump. With `SIM_MODE=cli` up to
     eight `wowsimcli` processes run on the server (`SIM_PARALLEL`), one analysis at a time; each process
     uses every core itself.
-- **`luck.ts`** and **`procs.ts`**: luck in three parts, see [sim-accuracy.md](sim-accuracy.md).
+- **`luck.ts`**, **`procs.ts`** and **`chanceProcs.ts`**: luck in three parts, see [sim-accuracy.md](sim-accuracy.md). `chanceProcs.ts` counts procs that come one by one (Windfury Totem,
+  Clearcasting, overloads) against the sim's rate; what one is worth can take a sim without the totem or talent, for your setup always and for the others when they were at least one proc off.
 - **`noise.ts`**: standard errors on sim numbers. Every DPS sim asks for each iteration's DPS
   (`saveAllValues`, `SimDps.values`); two sims are paired iteration by iteration (same seed), so
   `deltaSe` on what-ifs and `noise` (gear, raid buffs, kill length, adds) on each player get the small shared noise, and

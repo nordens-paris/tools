@@ -10,7 +10,7 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
   const l = you.luck;
   const topLuck = top.length ? top.reduce((s, t) => s + t.luck.luckPct, 0) / top.length : 0;
   const z = l.critZ;
-  // How far crit and miss rolls alone move DPS on 95% of kills like this one.
+  // How far crit, miss and proc rolls alone move DPS on 95% of kills like this one.
   const chance = chanceDps(l);
   // Spells can be partially resisted, and full resists count as misses.
   const spells = l.resistPct !== undefined;
@@ -21,7 +21,7 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
   const luck = luckVerdict(l);
   const verdict =
     luck === 'normal'
-      ? { cls: '', text: `Normal luck: RNG changed your DPS by ${fmtSigned(l.luckPct, 1)}%${chance !== undefined ? `, within the ±${fmt(chance)} DPS that crit and miss rolls give by chance alone` : ', well within normal variation'}. The difference to ${G.noun} is about setup and play.` }
+      ? { cls: '', text: `Normal luck: RNG changed your DPS by ${fmtSigned(l.luckPct, 1)}%${chance !== undefined ? `, within the ±${fmt(chance)} DPS that crit, miss and proc rolls give by chance alone` : ', well within normal variation'}. The difference to ${G.noun} is about setup and play.` }
       : luck === 'lucky'
         ? { cls: 'lucky', text: `Lucky parse: good crit/hit${spells ? '/resist' : ''} rolls and procs added about ${fmt(l.luckDps)} DPS (${fmtSigned(l.luckPct, 1)}%).` }
         : { cls: 'unlucky', text: `Unlucky parse: crit/hit${spells ? '/resist' : ''} rolls and procs cost you about ${fmt(-l.luckDps)} DPS (${fmtSigned(l.luckPct, 1)}%). Part of your gap is RNG, not play.` };
@@ -37,7 +37,7 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
         <div>
           <h2>Was it luck?</h2>
           <p className="sub">
-            Your actual crits, {spells ? 'misses, full and partial resists' : 'misses/dodges/parries'} and proc uptimes compared with what the sim expects from your gear, buffs and talents. The sim is re-run as if it had rolled like you, so effects like {knockOn} count too.{top.length ? ` ${G.Noun} averaged ${fmtSigned(topLuck, 1)}% from luck${G.short === 'Top 10' && topLuck > 0 ? ", as you'd expect for the best parses" : ''}.` : ''}
+            Your actual crits, {spells ? 'misses, full and partial resists' : 'misses/dodges/parries'} and procs compared with what the sim expects from your gear, buffs and talents. The sim is re-run as if it had rolled like you, so effects like {knockOn} count too.{top.length ? ` ${G.Noun} averaged ${fmtSigned(topLuck, 1)}% from luck${G.short === 'Top 10' && topLuck > 0 ? ", as you'd expect for the best parses" : ''}.` : ''}
           </p>
         </div>
       </div>
@@ -67,7 +67,7 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
         <div className="luck-stat">
           <span className="eyebrow">
             DPS from luck
-            <Hint text="Crits, misses, resists and procs compared with what the sim expects for your setup, turned into DPS. The best parses usually have +5-15%: they're each player's luckiest kill. 'Chance alone' is how far crit and miss rolls by themselves move DPS on 95% of kills like this one (before knock-on effects and procs)." />
+            <Hint text="Crits, misses, resists and procs compared with what the sim expects for your setup, turned into DPS. The best parses usually have +5-15%: they're each player's luckiest kill. 'Chance alone' is how far crits, misses and the procs counted below by themselves move DPS on 95% of kills like this one (before the crits' knock-on effects and trinket uptimes)." />
           </span>
           <span className={`v ${l.luckDps >= 0 ? 'tone-good' : 'tone-bad'}`}>{fmtSigned(l.luckDps)}</span>
           <span className="muted small">
@@ -115,23 +115,26 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
             <thead>
               <tr>
                 <th>Proc</th>
-                <th>For</th>
+                <th>Gives</th>
                 <th className="num">You got</th>
                 <th className="num">
                   Expected
-                  <Hint text="As many as the sim gives for the ticks or hits you had. Casting less of what gives the proc isn't luck, so it isn't counted here." />
+                  <Hint text="As many as the sim gives for the hits, ticks or casts you had. Hitting or casting less of what gives the proc isn't luck, so it isn't counted here." />
                 </th>
-                <th className="num">DPS from luck</th>
+                <th className="num">
+                  DPS from luck
+                  <Hint text="The procs over or under the expected, each worth its own damage or what your sim loses per proc without it. Left out: procs that came far more or less often than chance can explain, like a totem out of range." />
+                </th>
               </tr>
             </thead>
             <tbody>
               {l.spellProcs.map((p) => (
                 <tr key={p.name}>
                   <td className="strong">{p.name}</td>
-                  <td className="muted">{p.spell}</td>
+                  <td className="muted">{p.gives ?? p.spell}</td>
                   <td className={`num ${p.got - p.expected >= 1 ? 'tone-good' : p.got - p.expected <= -1 ? 'tone-bad' : ''}`}>{fmt(p.got, 1)}</td>
                   <td className="num muted">{fmt(p.expected, 1)}</td>
-                  <td className={`num ${!p.dps ? '' : p.dps > 0 ? 'strong tone-good' : 'strong tone-bad'}`}>{p.dps === undefined ? <span className="muted">in the crits’ knock-on</span> : fmtSigned(p.dps)}</td>
+                  <td className={`num ${!p.dps ? '' : p.dps > 0 ? 'strong tone-good' : 'strong tone-bad'}`}>{p.dps === undefined ? <span className="muted">{p.gives ? 'mana, not counted' : 'in the crits’ knock-on'}</span> : fmtSigned(p.dps)}</td>
                 </tr>
               ))}
             </tbody>
