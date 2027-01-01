@@ -1,10 +1,10 @@
 diff --git a/proto/buffs.proto b/proto/buffs.proto
 --- a/proto/buffs.proto
 +++ b/proto/buffs.proto
-@@ -100,4 +100,8 @@ message Debuffs {
- 	bool vindication = 21;
+@@ -101,4 +101,8 @@ message Debuffs {
  	bool thunderfury = 22;
  	int32 puncture_armor = 23;
+ 	int32 arcanite_dragonlings = 24;
 +
 +	// Parse Mirror: when the other warriors' Sunder Armor landed in a log, in seconds. With sunder_armor set, those
 +	// replace the raid's usual five stacks.

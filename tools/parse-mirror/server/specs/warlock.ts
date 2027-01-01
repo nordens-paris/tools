@@ -9,7 +9,7 @@
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { detectConsumes } from '../data/consumes.ts';
 import { loadJson, spellName } from '../data/db.ts';
-import { INFERNO, withPrepullInfernal } from '../analysis/infernal.ts';
+import { INFERNO, INFERNO_ID, withPrepullInfernal } from '../analysis/infernal.ts';
 import { playerLogEvents } from '../analysis/longBuffs.ts';
 import { talentRank } from '../data/talents.ts';
 import type { SimPlayerSetup } from '../sim/request.ts';
@@ -360,15 +360,16 @@ const warlockSim = {
   aplFile: warlockAplFile,
   aplRewrite: warlockAdds,
   whatIfs: warlockWhatIfs,
-  // The sim has no Inferno: an Infernal's damage is left out of real DPS where the two are compared.
-  unmodeledDamage: [INFERNO],
+  // The Infernal comes when the warlock summoned theirs, or not at all: it costs all their base mana and has a 1-hour cooldown the raid plans around.
+  // One from before the pull goes at -10 s, clear of the rotation's own casts before it.
+  timedCooldowns: [{ spellId: INFERNO_ID, name: INFERNO, castSec: 2, prepullSec: 10, onlyIfUsed: true }],
   // The rotation keeps the assigned curse up itself, and Improved Shadow Bolt's Shadow Vulnerability.
   selfProvided: ['Curse of the Elements', 'Curse of Recklessness', 'Curse of Weakness', 'Shadow Vulnerability'],
   notes: [
     'Talents come from the log; the rotation is one of WoWSims Forever’s five warlock builds, picked from them: Affliction with Wrack (or SM/Ruin without it), Demonology with Searing Pain (Fire Brand) or Shadow Bolt (Shadow Brand), or Destruction.',
     'Your demon, Demon Armor and the curse you kept up (Elements, Recklessness or Weakness) come from the log. Bane of Doom is cast only when the fight lasts long enough for it to tick.',
     'Demonic Sacrifice: WoW Forever’s log almost never shows its buff, so with the talent you’re simmed with the sim build’s sacrifice (the Imp for Affliction and Shadow Brand, the Succubus for Fire Brand), unless your DoT ticks on the kill were about 13% smaller than on your other boss fights in the log with the same consumables: then it wasn’t up.',
-    'WoWSims can’t summon an Infernal, so its damage is left out of your DPS where it’s compared with the sim. What one is worth is measured from the logs of the players you’re compared with.',
+    'Your Infernal comes when you summoned it in the log, or 10 seconds before the pull when it was out from the start. Without one, what it’s worth is measured from the logs of the players you’re compared with.',
   ],
   knockOn: 'Decimation and mana',
   distanceFromTarget: 20,

@@ -920,6 +920,7 @@ export interface BulkDropsSettings {
   combinedGain?: boolean;
   target?: number;
   metric?: PrecisionMetric;
+  hideDowngrades?: boolean;
 }
 export interface BulkEnchantPreset {
   name?: string;
@@ -954,16 +955,24 @@ export interface BulkGearResult {
   pairedErrorToBaseline?: number;
   pairedDiffToBaseline?: number;
   tieGroup?: number;
+  otherMetrics?: BulkMetricResult[];
 }
 export interface BulkGearSetRef {
   name?: string;
   preset?: boolean;
   group?: string;
 }
+export interface BulkMetricResult {
+  metric?: PrecisionMetric;
+  distribution?: DistributionMetrics;
+  pairedErrorToBaseline?: number;
+  pairedDiffToBaseline?: number;
+}
 export interface BulkRankingBlock {
   lane?: number;
   values?: number[];
   error?: ErrorOutcome;
+  otherValues?: string;
 }
 export interface BulkRankingCloseRequest {
   session?: string;
@@ -1221,6 +1230,7 @@ export interface Debuffs {
   vindication?: boolean;
   thunderfury?: boolean;
   punctureArmor?: number;
+  arcaniteDragonlings?: number;
   loggedSunders?: number[];
 }
 export interface DetailedResultsUpdate {

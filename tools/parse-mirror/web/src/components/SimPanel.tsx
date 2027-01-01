@@ -49,6 +49,8 @@ export function SimPanel({ sim, loading, progress, error, onRetry }: Props) {
 
   const base = sim.scenarios[0];
   const you = sim.execution.find((e) => !e.rank);
+  // Biggest gain first; the three swaps together are a total, so last.
+  const swaps = sim.scenarios.slice(1).sort((a, b) => Number(a.key === 'all') - Number(b.key === 'all') || b.deltaVsBaseline - a.deltaVsBaseline);
   const maxGain = Math.max(...sim.scenarios.map((s) => Math.abs(s.deltaVsBaseline)), 1);
 
   return (
@@ -71,11 +73,11 @@ export function SimPanel({ sim, loading, progress, error, onRetry }: Props) {
           </p>
         ) : null}
         <div>
-          {sim.scenarios.slice(1).map((s) => {
+          {swaps.map((s) => {
             const half = s.deltaSe !== undefined ? NOISE_Z * s.deltaSe : undefined;
             const inNoise = half !== undefined && Math.abs(s.deltaVsBaseline) <= half;
             return (
-              <div key={s.key} className={`scenario ${inNoise ? 'in-noise' : ''}`} title={inNoise ? 'Within the sims’ own noise: not a real difference.' : undefined}>
+              <div key={s.key} className={`scenario ${inNoise ? 'in-noise' : ''} ${s.key === 'all' ? 'total' : ''}`} title={inNoise ? 'Within the sims’ own noise: not a real difference.' : undefined}>
                 <div>
                   <div className="strong">{s.label}</div>
                   <div className="muted small">{s.description}</div>

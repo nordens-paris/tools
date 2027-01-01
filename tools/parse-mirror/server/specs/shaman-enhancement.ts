@@ -73,7 +73,7 @@ export const shamanEnhancement: SpecConfig = {
   // Hit rating from the gear, 10 per 1%; the cap follows the weapon's skill. Tidal Focus (Restoration) adds 1% per rank.
   hit: { stat: 'gear', perPct: 10, capPct: 8, weaponSkill: true, talents: [{ name: 'Tidal Focus', pctPerPoint: 1 }] },
   // The sim's Default build, only when the log has no talent tree.
-  talentPresets: [{ name: 'Standard', talents: '053303102-053030310051012251-02' }],
+  talentPresets: [{ name: 'Standard', talents: '053303102-055030110051212151-01' }],
 
   sim: {
     specField: 'enhancementShaman',

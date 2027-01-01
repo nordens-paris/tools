@@ -3,6 +3,7 @@
 import type { ProgressSummary } from '../../shared/types.ts';
 import type { WclClient } from '../wcl/client.ts';
 import { BadRequest } from '../errors.ts';
+import { encounterName } from '../raids.ts';
 import { mayHeal } from '../specs/healers.ts';
 import { HEALER_PARSE_SPECS, isPending, parsesFor } from './characters.ts';
 import { reportZones } from '../wcl/forever.ts';
@@ -29,7 +30,7 @@ export async function progressSummary(client: WclClient, report: string, source:
   for (const p of [...parses].filter((x) => !isPending(x)).sort((a, b) => a.startTime - b.startTime)) {
     if (p.startTime - (lastPull.get(p.encounterID) ?? -Infinity) < 120_000) continue;
     lastPull.set(p.encounterID, p.startTime);
-    const boss = byBoss.get(p.encounterID) ?? { encounterId: p.encounterID, name: p.encounterName, kills: [] };
+    const boss = byBoss.get(p.encounterID) ?? { encounterId: p.encounterID, name: encounterName(p.encounterID, p.encounterName), kills: [] };
     boss.kills.push({
       report: p.reportID,
       fight: p.fightID,

@@ -1,17 +1,19 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 
 import { median as med } from '../../../../server/analysis/stats.ts';
-import type { TankAnalysis, TankMetrics, TankTab } from '../../../../shared/types.ts';
+import type { TankAnalysis, TankMetrics, TankSection, TankTab } from '../../../../shared/types.ts';
 import { abilityIcon, fmt, fmtDate, fmtTime, wclUrl } from '../../format.ts';
 import { SIM_CLASSES } from '../../roleTabs.ts';
 import { DeathBanner, DeathPill } from '../DeathBanner.tsx';
 import { advicePeers } from '../../../../shared/tankPeers.ts';
-import { FixAndFindings } from '../FixFirst.tsx';
+import { FightBar, type FightStat } from '../FightBar.tsx';
+import { FixAndFindings, RoleOverview } from '../FixFirst.tsx';
 import { Hint, Tip } from '../Hint.tsx';
 import { Kpi } from '../SummaryCards.tsx';
-import { RowTable, fmtRow, iconOf, pct, rowTone } from '../healer/HealerTables.tsx';
+import { RowTable, behindOn, fmtRow, iconOf, pct, rowTone } from '../healer/HealerTables.tsx';
 import { TankOpener } from './TankOpener.tsx';
 import { TankSim } from './TankSim.tsx';
+import { PlayerMenu } from '../PlayerMenu.tsx';
 
 /** The peers' median as a percent, and a dash without peers: 0% would say they never did it. */
 const peerPct = (xs: number[]) => (xs.length ? pct(med(xs)) : '–');
@@ -41,7 +43,9 @@ function TankHeader({ analysis: a, picker, onRaid }: { analysis: TankAnalysis; p
         <div className="eyebrow">
           {you.specLabel} · {a.encounter.name}
         </div>
-        <h1>{you.name}</h1>
+        <h1>
+          <PlayerMenu name={you.name} />
+        </h1>
         <div className="report-meta">
           <span className={`pill ${a.kill ? 'ok' : 'bad'}`}>
             {a.kill ? 'Kill' : 'Wipe'} · {fmtTime(a.durationSec)}
@@ -101,6 +105,21 @@ function TankKpis({ analysis: a }: { analysis: TankAnalysis }) {
   );
 }
 
+/** The line above every tab but Overview. */
+function TankBar({ analysis: a, picker }: { analysis: TankAnalysis; picker?: ReactNode }) {
+  const labels: [string, string][] = [['ehp', 'Effective health'], ['crush', 'Crushes per 100'], ['tps', 'Threat']];
+  const stats = labels.flatMap(([key, label]): FightStat[] => {
+    const r = [...a.judged, ...a.context].find((x) => x.key === key);
+    const text = (v: number | null) => (key === 'ehp' && v !== null ? k(v) : fmtRow(r!.format, v));
+    return r ? [{ label, value: text(r.you), theirs: r.median === null ? undefined : `peers ${text(r.median)}`, tone: rowTone(r) }] : [];
+  });
+  return (
+    <FightBar icon={iconOf(a.you.icon)} name={a.you.name} picker={picker} stats={stats}>
+      {a.died ? <DeathPill death={a.died} /> : a.you.died && <span className="pill bad">Died</span>}
+    </FightBar>
+  );
+}
+
 function PeerMatch({ analysis: a, onTab }: { analysis: TankAnalysis; onTab: (t: TankTab) => void }) {
   const g = a.group;
   return (
@@ -141,9 +160,11 @@ function PeerMatch({ analysis: a, onTab }: { analysis: TankAnalysis; onTab: (t: 
         </table>
       )}
       <div className="muted small">Tank parses rank DPS, which rewards damage gear and stances, so they aren't used to pick peers.</div>
-      <button className="ghost small" onClick={() => onTab('Peers')}>
-        See the peers →
-      </button>
+      {a.peers.length > 0 && (
+        <button className="ghost small" onClick={() => onTab('Peers')}>
+          See the peers →
+        </button>
+      )}
     </section>
   );
 }
@@ -247,7 +268,7 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
                 <Hint text="Stats on your items and enchants. Mitigation share = stamina, armor, defense, avoidance and block, out of those plus threat stats (strength, agility, hit, expertise, attack power, spell damage). Bears count agility half each." />
               </h2>
               <p className="sub">
-                {g ? `${pct(g.mitigationLean)} of your gear's stat budget is mitigation (peers ${peerPct(a.peers.map((p) => p.gear?.mitigationLean ?? 0))}).` : ''}
+                {g ? `${pct(g.mitigationLean)} of your gear's stat budget is mitigation${a.peers.length ? ` (peers ${peerPct(a.peers.map((p) => p.gear?.mitigationLean ?? 0))})` : ''}.` : ''}
               </p>
             </div>
           </div>
@@ -256,7 +277,7 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
               <tr>
                 <th>Stat</th>
                 <th className="num">You</th>
-                <th className="num">Peers</th>
+                {a.peers.length > 0 && <th className="num">Peers</th>}
               </tr>
             </thead>
             <tbody>
@@ -266,7 +287,7 @@ function Survivability({ analysis: a }: { analysis: TankAnalysis }) {
                   <tr key={key}>
                     <td>{label}</td>
                     <td className="num mono">{fmt(st[key] ?? 0)}</td>
-                    <td className="num mono">{a.peers.length ? fmt(med(a.peers.map((p) => p.gear?.stats[key] ?? 0))) : '–'}</td>
+                    {a.peers.length > 0 && <td className="num mono">{fmt(med(a.peers.map((p) => p.gear?.stats[key] ?? 0)))}</td>}
                   </tr>
                 ))}
             </tbody>
@@ -318,7 +339,7 @@ function Swings({ analysis: a }: { analysis: TankAnalysis }) {
         ))}
       </div>
       <div className="table-scroll">
-        <table className="t compact">
+        <table className="t compact pin">
           <thead>
             <tr>
               <th>Tank</th>
@@ -356,6 +377,7 @@ function Swings({ analysis: a }: { analysis: TankAnalysis }) {
 
 function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
   const you = a.you;
+  const withPeers = onYours(a).length > 0;
   // Debuffs someone kept up for at least a moment (a single early cast rounds to 0% for everyone).
   const names = [...new Set([...you.bossDebuffs, ...a.peers.flatMap((p) => p.bossDebuffs)].filter((d) => d.uptime >= 0.005).map((d) => d.name))];
   return (
@@ -368,18 +390,19 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
               <p className="sub">Uptime, and more to the point, the share of the swings you took while it was up. {you.className === 'Warrior' ? "Crushing blows can't land while it's up; about 9 in 100 swings without it crush." : 'It pushes crushing blows off the boss’s attack table when your avoidance and block fill it.'}</p>
             </div>
           </div>
-          <table className="t">
+          <div className="table-scroll">
+          <table className="t pin">
             <thead>
               <tr>
                 <th>Buff</th>
                 <th className="num">Uptime</th>
                 <th className="num">Swings covered</th>
-                <th className="num">Peers</th>
+                {withPeers && <th className="num">Peers</th>}
                 <th className="num">
                   Down but ready
                   <Hint text={`Share of the swings you took while it was down though it was off cooldown${you.className === 'Warrior' ? ' and you had the 10 rage for it' : ''}: it could have been up.`} />
                 </th>
-                <th className="num">Peers</th>
+                {withPeers && <th className="num">Peers</th>}
                 {you.mitigation[0].spareSunders !== undefined && (
                   <th className="num">
                     Sunders instead
@@ -400,12 +423,12 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
                   </td>
                   <td className="num mono">{pct(m.uptime)}</td>
                   <td className="num mono strong">{pct(m.swingsCovered)}</td>
-                  <td className="num mono">{peerPct(onYours(a).map((p) => p.mitigation.find((x) => x.name === m.name)?.swingsCovered ?? 0))}</td>
+                  {withPeers && <td className="num mono">{peerPct(onYours(a).map((p) => p.mitigation.find((x) => x.name === m.name)?.swingsCovered ?? 0))}</td>}
                   <td className="num mono strong">{m.ready !== undefined ? pct(m.ready) : '–'}</td>
-                  <td className="num mono">{peerPct(onYours(a).flatMap((p) => p.mitigation.find((x) => x.name === m.name)?.ready ?? []))}</td>
+                  {withPeers && <td className="num mono">{peerPct(onYours(a).flatMap((p) => p.mitigation.find((x) => x.name === m.name)?.ready ?? []))}</td>}
                   {you.mitigation[0].spareSunders !== undefined && (
                     <td className="num mono">
-                      {(m.spareSunders ?? 0).toFixed(1)} <span className="muted">/ {onYours(a).length ? med(onYours(a).map((p) => p.mitigation[0]?.spareSunders ?? 0)).toFixed(1) : '–'}</span>
+                      {(m.spareSunders ?? 0).toFixed(1)} {withPeers && <span className="muted">/ {med(onYours(a).map((p) => p.mitigation[0]?.spareSunders ?? 0)).toFixed(1)}</span>}
                     </td>
                   )}
                   <td className="num mono">{m.crushesUncovered}</td>
@@ -413,6 +436,7 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       )}
       <div className="grid-2">
@@ -428,7 +452,7 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
               <tr>
                 <th>Debuff</th>
                 <th className="num">You</th>
-                <th className="num">Peers</th>
+                {withPeers && <th className="num">Peers</th>}
               </tr>
             </thead>
             <tbody>
@@ -443,7 +467,7 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
                       </span>
                     </td>
                     <td className="num mono">{pct(mine?.uptime ?? 0)}</td>
-                    <td className="num mono">{peerPct(onYours(a).map((p) => p.bossDebuffs.find((d) => d.name === n)?.uptime ?? 0))}</td>
+                    {withPeers && <td className="num mono">{peerPct(onYours(a).map((p) => p.bossDebuffs.find((d) => d.name === n)?.uptime ?? 0))}</td>}
                   </tr>
                 );
               })}
@@ -466,19 +490,19 @@ function Mitigation({ analysis: a }: { analysis: TankAnalysis }) {
                 <tr>
                   <td>Up for the swings you took</td>
                   <td className="num mono strong">{pct(you.tankAuraOnSwings)}</td>
-                  <td className="num mono muted">peers {peerPct(onYours(a).flatMap((p) => (p.tankAuraAssumed ? [] : (p.tankAuraOnSwings ?? []))))}</td>
+                  <td className="num mono muted">{withPeers && 'peers '}{withPeers && peerPct(onYours(a).flatMap((p) => (p.tankAuraAssumed ? [] : (p.tankAuraOnSwings ?? []))))}</td>
                 </tr>
               )}
               <tr>
                 <td>Up over the kill</td>
                 <td className="num mono">{pct(you.tankAuraUptime)}</td>
-                <td className="num mono muted">peers {peerPct(a.peers.flatMap((p) => (p.tankAuraAssumed ? [] : p.tankAuraUptime)))}</td>
+                <td className="num mono muted">{a.peers.length > 0 && 'peers '}{a.peers.length > 0 && peerPct(a.peers.flatMap((p) => (p.tankAuraAssumed ? [] : p.tankAuraUptime)))}</td>
               </tr>
               {you.catFormUptime !== undefined && (
                 <tr>
                   <td>Cat Form over the kill</td>
                   <td className="num mono">{pct(you.catFormUptime)}</td>
-                  <td className="num mono muted">peers {peerPct(a.peers.map((p) => p.catFormUptime ?? 0))}</td>
+                  <td className="num mono muted">{a.peers.length > 0 && 'peers '}{a.peers.length > 0 && peerPct(a.peers.map((p) => p.catFormUptime ?? 0))}</td>
                 </tr>
               )}
             </tbody>
@@ -553,7 +577,8 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
             </p>
           </div>
         </div>
-        <table className="t">
+        <div className="table-scroll">
+        <table className="t pin">
           <thead>
             <tr>
               <th>Tank</th>
@@ -583,6 +608,7 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
             ))}
           </tbody>
         </table>
+        </div>
       </section>
       <section className="panel">
         <div className="panel-head">
@@ -605,7 +631,7 @@ function Threat({ analysis: a }: { analysis: TankAnalysis }) {
                   {shares.length > 0 && <div className="share-bar peer" style={{ width: `${med(shares) * 100}%` }} />}
                 </div>
                 <span className="mono small">
-                  {pct(b.share)} <span className="muted">/ {peerPct(shares)}</span>
+                  {pct(b.share)} {shares.length > 0 && <span className="muted">/ {peerPct(shares)}</span>}
                 </span>
               </div>
             );
@@ -664,7 +690,7 @@ function Cooldowns({ analysis: a }: { analysis: TankAnalysis }) {
             <tr>
               <th>Cooldown</th>
               <th>You</th>
-              <th className="num">Peers</th>
+              {a.peers.length > 0 && <th className="num">Peers</th>}
             </tr>
           </thead>
           <tbody>
@@ -676,9 +702,7 @@ function Cooldowns({ analysis: a }: { analysis: TankAnalysis }) {
                   <td className={mine.length ? 'mono small' : 'muted small'}>
                     {mine.length ? mine.map((c) => `${fmtTime(c.atSec)}${c.hpPct !== undefined ? ` (${pct(c.hpPct)})` : ''}`).join(', ') : 'not used'}
                   </td>
-                  <td className="num mono">
-                    {a.peers.length ? `${a.peers.filter((p) => p.cooldowns.some((c) => c.name === n)).length}/${a.peers.length}` : '–'}
-                  </td>
+                  {a.peers.length > 0 && <td className="num mono">{`${a.peers.filter((p) => p.cooldowns.some((c) => c.name === n)).length}/${a.peers.length}`}</td>}
                 </tr>
               );
             })}
@@ -727,7 +751,7 @@ function PeerTable({ analysis: a }: { analysis: TankAnalysis }) {
         </div>
       </div>
       <div className="table-scroll">
-        <table className="t">
+        <table className="t pin">
           <thead>
             <tr>
               <th>Tank</th>
@@ -786,42 +810,63 @@ function PeerTable({ analysis: a }: { analysis: TankAnalysis }) {
   );
 }
 
-export function TankPage({ analysis: a, tab, onTab, onRaid, picker }: { analysis: TankAnalysis; tab: TankTab; onTab: (t: TankTab) => void; onRaid?: () => void; picker?: ReactNode }) {
+const sectionId = (s: string) => `tank-${s.toLowerCase()}`;
+
+/** `section`: what the address asks for, when that's a part of Survival. */
+export function TankPage({ analysis: a, tab, section, onTab, onRaid, picker }: { analysis: TankAnalysis; tab: TankTab; section?: string; onTab: (t: TankTab | TankSection) => void; onRaid?: () => void; picker?: ReactNode }) {
+  useEffect(() => {
+    if (tab === 'Survival' && section) document.getElementById(sectionId(section))?.scrollIntoView();
+  }, [tab, section]);
   return (
     <>
-      <TankHeader analysis={a} picker={picker} onRaid={onRaid} />
-      <DeathBanner
-        death={a.died}
-        durationSec={a.durationSec}
-        counts="Your share of the boss's melee and the other numbers here count the whole kill, so the time you were dead weighs on them."
-      />
-      <TankKpis analysis={a} />
+      {tab !== 'Overview' && <TankBar analysis={a} picker={picker} />}
       {tab === 'Overview' && (
         <>
-          <div className="grid-2">
-            <FixAndFindings
-              findings={a.findings}
-              warnings={a.warnings}
-              alone={!a.peers.length || (!advicePeers(a.peers).length && `Too few peers tanked ${a.you.tanked} to compare with, so nothing is ranked.`)}
-              sub="What makes you harder to kill and easier to tank behind, judged on what's in your hands."
-              onTab={onTab}
-            />
-            <PeerMatch analysis={a} onTab={onTab} />
-          </div>
-          <RowTable title="Compared with peers" subtitle="Gear choices, mitigation, threat and cooldowns: things in your hands." rows={a.judged} peers={a.peers} byTone />
+          <TankHeader analysis={a} picker={picker} onRaid={onRaid} />
+          <DeathBanner
+            death={a.died}
+            durationSec={a.durationSec}
+            counts="Your share of the boss's melee and the other numbers here count the whole kill, so the time you were dead weighs on them."
+          />
+          <TankKpis analysis={a} />
+          <RoleOverview
+            findings={a.findings}
+            look={
+              <FixAndFindings
+                findings={a.findings}
+                warnings={a.warnings}
+                alone={!a.peers.length || (!advicePeers(a.peers).length && `Too few peers tanked ${a.you.tanked} to compare with, so nothing is ranked.`)}
+                behind={behindOn(a.judged)}
+                sub="What makes you harder to kill and easier to tank behind, judged on what's in your hands."
+                onTab={onTab}
+              />
+            }
+            peers={<PeerMatch analysis={a} onTab={onTab} />}
+            numbers={<RowTable title="Compared with peers" subtitle="Gear choices, mitigation, threat and cooldowns: things in your hands." rows={a.judged} peers={a.peers} byTone />}
+          />
           <RowTable title="Context" subtitle="These depend on the boss, your raid and your role, so they explain differences but aren't judged." rows={a.context} peers={a.peers} />
         </>
       )}
-      {tab === 'Survivability' && <Survivability analysis={a} />}
-      {tab === 'Swings' && <Swings analysis={a} />}
-      {tab === 'Mitigation' && <Mitigation analysis={a} />}
+      {tab === 'Survival' && (
+        <>
+          <Survivability analysis={a} />
+          <div className="stack tank-section" id={sectionId('Swings')}>
+            <Swings analysis={a} />
+          </div>
+          <div className="stack tank-section" id={sectionId('Mitigation')}>
+            <Mitigation analysis={a} />
+          </div>
+          <div className="stack tank-section" id={sectionId('Cooldowns')}>
+            <Cooldowns analysis={a} />
+          </div>
+        </>
+      )}
       {tab === 'Threat' && (
         <>
           <Threat analysis={a} />
           <TankOpener analysis={a} />
         </>
       )}
-      {tab === 'Cooldowns' && <Cooldowns analysis={a} />}
       {tab === 'Sim' && SIM_CLASSES.has(a.you.className) && <TankSim analysis={a} />}
       {tab === 'Peers' && <PeerTable analysis={a} />}
     </>

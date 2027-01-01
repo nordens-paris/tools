@@ -199,6 +199,12 @@ test('no potion is a finding only for someone who ran low', () => {
   assert.deepEqual([potions({ cooldowns: [] }), potions({ cooldowns: [], mana: mana({ lowest: 0.6 }) })], [true, undefined]);
 });
 
+test('tank preheals are compared only when there are enough of them', () => {
+  const pre = (preheals: number, prehealEffective: number) => ({ tankPreheal: { preheals, reactive: 1, prehealEffective } }) as Partial<HealerMetrics>;
+  const shown = (you: Partial<HealerMetrics>, peers: Partial<HealerMetrics>) => judgedRows(usual(you), peersOf(peers)).some((r) => r.key === 'preheal');
+  assert.deepEqual([shown(pre(1, 0.08), pre(1, 1)), shown(pre(13, 0.5), pre(1, 1)), shown(pre(13, 0.5), pre(7, 0.2))], [false, false, true]);
+});
+
 test('a first potion too late for a second', () => {
   const at = (atSec: number, extra: Partial<HealerMetrics> = {}) => titles({ cooldowns: [{ name: 'Mana potion', atSec, manaPct: 0.3 }], ...extra });
   assert.deepEqual(at(100), ['First mana potion at 1:40: before 1:10 there was time for two']);

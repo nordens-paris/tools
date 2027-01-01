@@ -170,10 +170,10 @@ need to change.
    hit, talents, raid buffs, kill time). The texts follow the group ("top players" / "players a step
    ahead"). For casters "Time not casting" only uses the avoidable time, and only what's above
    the group's median of their own avoidable time (at least 2 % of the fight).
-   A warlock's missing Infernal has its own file, `infernal.ts`: its DPS is measured from the group's kills, since the sim
-   can't summon one. Only when the group had one and you didn't, one more request looks for your other Infernos in the
+   A warlock's missing Infernal has its own file, `infernal.ts`: its DPS is measured from the group's kills. The sims cast it only when
+   the log did (`timedCooldowns`). Only when the group had one and you didn't, one more request looks for your other Infernos in the
    report (its cooldown is an hour).
-5. `raid.ts`, `guild.ts` and `progress.ts` make the cheap overviews. `raid.ts` (one player's raid)
+5. `raid.ts`, `guild.ts` and `progress.ts` make the cheap overviews. A log named after one of its raids is titled with all of them (`raidTitle`). `raid.ts` (one player's raid)
    and `guild.ts` (the whole raid) use the same calls: per boss the damage and debuff tables, and one event request
    over the whole log (`fetchRaidLog`: combatant info, deaths, potions, raid buffs and flasks, a page or two), so
    they're shared through the cache. `raid.ts` adds the player's buff table per kill, rankings and parses. Consumables,
@@ -368,7 +368,7 @@ gave the same numbers; only rankings (rank ±1) were fresher than the server's c
 3. **`metrics.ts`** computes: who the tank tanked (the enemy that hit them most) and the role (main ≥ 40 %
    of its hits), effective health (armor is the median from the hits, because combatant info only has it from
    the pull; without a Stoneshield potion's armor or a healer's armor proc (Ancestral Fortitude, Inspiration), and for druids only from hits in bear form), defense from gear (`data/wowsims/tank-stats.json`, extracted from WoWSims' database) plus
-   talents and resilience (`resilienceCritTaken` is the rating), the outcomes of the hits (hitType: 0 miss,
+   talents, the outcomes of the hits (hitType: 0 miss,
    1 hit, 2 crit, 4 block, 7 dodge, 8 parry, 15 crushing), mitigation coverage, threat, cooldowns,
    taunts and how much the boss hit non-tanks.
    - Mitigation that was ready (`mitigationReady`): down, past its cooldown (`mitigationUse` in `specs/tanks.ts`) and, for Shield
@@ -549,21 +549,33 @@ least three do; the findings and what-ifs follow it. Tested in `tests/abilityCom
   Cooldowns, Consumes, Gear (incl. hit), Sim (luck, what-ifs, where the difference comes from), Players.
 - `fixFirst.ts` picks the three Fix first cards and their order, by DPS, and what's named under them.
 - `FightNote.tsx` is the note above the DPS gap: most of it is damage on adds, or the boss has phases.
-- `findingGroups.ts` merges findings of one kind (`group` on a finding) for the overview; `fix` on a finding is its
+- `findingGroups.ts` merges findings of one kind (`group` on a finding) for the overview and counts them for its tab (`toLookAt`); `fix` on a finding is its
   short wording for a Fix first card. The healer and tank pages use the same panels through `FixAndFindings`.
 - `useWidth.ts` measures an element, for charts whose layout or labels depend on the room they have.
 - Dark is the default theme, set in `web/public/boot.js` before the page draws. Light is kept in `sessionStorage`, so
   each new visit starts dark.
-- `components/tank/` is the tank page (Overview, Survivability, Swings, Mitigation, Threat with
-  the opener in `TankOpener.tsx`, Cooldowns, Sim in `TankSim.tsx`, Peers) and the tank parts of
+- `components/tank/` is the tank page (Overview, Survival, Threat with
+  the opener in `TankOpener.tsx`, Sim in `TankSim.tsx`, Peers) and the tank parts of
   the raid pages; `/api/analyze` answers with `kind: 'tank'` for tanks. The tank sim starts when the Sim
   tab opens, and is remembered per analysis. `tankEvening.ts` finds what the kills of a raid opened so far have in common, for the raid page;
   the other kills would cost about 100 requests each.
 - `components/healer/` is the healer page (Overview, Mana, Spells, Overheal, Response, Deaths, Peers)
   and the healer parts of the raid pages. `/api/analyze` answers with `kind: 'healer'` for healers. `healerEvening.ts` is what the opened kills'
   advice has in common, by `habit`; `EveningPanel.tsx` shows it for healers and tanks.
-- `DeathBanner.tsx` marks the player's own death under the header of all three pages, on every tab, and as a pill in
-  the header. `shared/death.ts` (`ownDeathOf`) finds it: the first death on the kill and the first cast after it (a
+- `RoleOverview` in `FixFirst.tsx` lays out Overview on the healer and tank pages: with nothing to fix, the findings card is one line and the
+  numbers move up beside the peers. `RowTable` in `HealerTables.tsx` shows just your numbers when there are no peers, and `roleTabs.ts`
+  leaves out the Peers tab.
+- Survival on the tank page was four tabs (`TankSection`, `IN_SURVIVAL` in `roleTabs.ts`). Findings and old links still name them, and the
+  page scrolls to that part.
+- `FightBar.tsx` is the one line above every tab but Overview on all three pages (`DpsBar.tsx` fills it for DPS); the full header and
+  tiles are on Overview only. The parse on the DPS page (`ParseBadge.tsx`) is an optional lookup in `analyze.ts`: a rate limit leaves it out.
+- `Progress.tsx` opens a kill by finding the character in that log by name (`playerIn` in `fightNav.ts`), since a player's ID differs
+  per log; it's looked up on click only, and a failed lookup links to Warcraft Logs instead.
+- `fightNav.ts` has the report's fights and players (fetched once per visit) for the two menus on a fight page: `BossPicker.tsx` with its
+  arrows, and `PlayerMenu.tsx`, which is the name in the heading and gets the route through `FightNavContext`. Switching player drops pasted
+  logs (`refs`), which were picked for the first one's spec. `raidSort.ts` is the order of the whole-raid table.
+- `DeathBanner.tsx` marks the player's own death under the header on Overview of all three pages, and as a pill in
+  the header and the line above the other tabs. `shared/death.ts` (`ownDeathOf`) finds it: the first death on the kill and the first cast after it (a
   resurrection). A hunter who acts again within 10 s had feigned it, and a priest's second death within 16 s is the
   end of Spirit of Redemption, the real one. DPS analyses carry it as `diedAtSec`/`backAtSec` on the fight
   (`collect.ts`), which takes the time dead out of idle time, casts per minute and cast efficiency (`buildMetrics` does
@@ -613,3 +625,5 @@ A visitor is an address: the last one in `X-Forwarded-For` that isn't a proxy of
 (`TRUSTED_PROXIES` in `server/http/limits.ts`), as Render has Cloudflare in front of every site.
 Errors that would hit every other lookup too (rate limits, a blocked address, no answer) are a `WclOutage`
 (`server/wcl/fetchCore.ts`), which searches over many logs let through instead of skipping the log; the API marks them `outage`.
+`web/src/pageError.ts` turns a failed page's error into what `ErrorPanel.tsx` says and offers. It knows the Warcraft Logs
+errors by their wording (`client.ts`, `v2.ts`, `wclBrowser.ts`), so change the two together.

@@ -2,7 +2,7 @@ import type { RaidBoss, RaidSummary } from '../../../shared/types.ts';
 import { median } from '../../../server/analysis/stats.ts';
 import { specIcon } from '../brand.ts';
 import { downloadCsv } from '../csv.ts';
-import { fmt, fmtDate, fmtSigned, fmtTime, itemIcon, wclReportUrl, wclUrl } from '../format.ts';
+import { fmt, fmtDate, fmtParse, fmtSigned, fmtTime, fmtTimeDiff, itemIcon, wclReportUrl, wclUrl } from '../format.ts';
 import { missingBasics, missingConsumes } from '../recap.ts';
 import { Hint } from './Hint.tsx';
 import { BossArrow, BossCell, BossRow, GearChips, PlayerName, classIcon, upClass } from './RaidChecks.tsx';
@@ -150,7 +150,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
           <div className="kpi">
             <span className="eyebrow">Median parse</span>
             <span className={`kpi-value ${ranked.length ? pctClass(median(ranked)) : ''}`}>
-              {ranked.length ? fmt(median(ranked)) : '–'}
+              {ranked.length ? fmtParse(median(ranked)) : '–'}
               {deltas.length > 0 && <span className={`delta ${median(deltas) >= 0 ? 'good' : 'bad'}`}>{fmtSigned(median(deltas))}</span>}
             </span>
             <span className="kpi-sub">{ranked.length ? `${ranked.length} ranked kills${deltas.length ? ' · change vs your previous kill of each boss' : ''}` : 'No parses on Warcraft Logs yet'}</span>
@@ -240,7 +240,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
                 <tbody>
                   {bosses.map((b) => {
                     const pct = b.topMedianDps ? (b.dps / b.topMedianDps) * 100 : undefined;
-                    const delta = b.percentile !== undefined && b.previous ? b.percentile - b.previous.percentile : undefined;
+                    const delta = b.percentile !== undefined && b.previous ? Math.floor(b.percentile) - Math.floor(b.previous.percentile) : undefined;
                     // A player who tanked or healed only some kills (a Protection paladin off-tanking)
                     // isn't a tank for the raid as a whole, but those kills have their analysis.
                     const why =
@@ -254,7 +254,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
                       <BossRow key={b.fight} onOpen={open} why={why}>
                         <BossCell name={b.name} log={wclUrl(raid.report, b.fight, player.source)} onOpen={open} why={why}>
                           {fmtTime(b.durationSec)}
-                          {b.topMedianDurationSec !== undefined && ` · ${fmtSigned(b.durationSec - b.topMedianDurationSec)}s vs top 10`}
+                          {b.topMedianDurationSec !== undefined && ` · ${fmtTimeDiff(b.durationSec - b.topMedianDurationSec)} vs top 10`}
                           {diedEarly(b) && <span className="tone-bad"> · died at {fmtTime(b.diedAtSec!)}</span>}
                         </BossCell>
                         <td className="num mono strong">{fmt(b.dps)}</td>
@@ -276,10 +276,10 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
                         </td>
                         <td
                           className="num"
-                          title={[b.previous && `Previous kill: ${fmt(b.previous.percentile)} (${date(b.previous.startTime)})`, b.bestPercentile !== undefined && `Best this tier: ${fmt(b.bestPercentile)}`].filter(Boolean).join('\n')}
+                          title={[b.previous && `Previous kill: ${fmtParse(b.previous.percentile)} (${date(b.previous.startTime)})`, b.bestPercentile !== undefined && `Best this tier: ${fmtParse(b.bestPercentile)}`].filter(Boolean).join('\n')}
                         >
-                          <span className={`mono strong ${b.percentile !== undefined ? pctClass(b.percentile) : 'muted'}`}>{b.percentile !== undefined ? fmt(b.percentile) : '–'}</span>
-                          {delta !== undefined && Math.round(delta) !== 0 && <span className={`trend ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? '▲' : '▼'}{fmt(Math.abs(delta))}</span>}
+                          <span className={`mono strong ${b.percentile !== undefined ? pctClass(b.percentile) : 'muted'}`}>{b.percentile !== undefined ? fmtParse(b.percentile) : '–'}</span>
+                          {delta !== undefined && delta !== 0 && <span className={`trend ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? '▲' : '▼'}{fmt(Math.abs(delta))}</span>}
                         </td>
                         <ConsumesCell boss={b} dps={player.dps} />
                         <BossArrow why={why} />

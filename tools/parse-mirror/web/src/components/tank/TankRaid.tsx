@@ -4,7 +4,7 @@ import type { RaidSummary, TankRaidRow, TankRaidSummary } from '../../../../shar
 import { raidTanks } from '../../roles.ts';
 import { fmt, fmtTime, medianOf as median, wclUrl } from '../../format.ts';
 import { Hint } from '../Hint.tsx';
-import { BossArrow, BossCell, BossRow } from '../RaidChecks.tsx';
+import { BossArrow, BossCell, BossRow, bossWord } from '../RaidChecks.tsx';
 import { HealerKeyNote, useRolesAllowed } from '../healer/HealerRaid.tsx';
 import { iconOf, pct } from '../healer/HealerTables.tsx';
 
@@ -162,7 +162,7 @@ export function TankRaidPanel({ report, onFight }: { report: string; onFight: (f
           <p className="sub">Each tank on each boss: effective health, crushing blows, active mitigation and threat. Open a cell for the full comparison with tanks from well-run raids.</p>
         </div>
         {data && (
-          <div className="segmented" role="group" aria-label="Tank view">
+          <div className="segmented views" role="group" aria-label="Tank view">
             {VIEWS.map((v) => (
               <button key={v.key} aria-pressed={view === v.key} onClick={() => setView(v.key)}>
                 {v.label}
@@ -189,7 +189,7 @@ export function TankRaidPanel({ report, onFight }: { report: string; onFight: (f
                 <th>Tank</th>
                 {data.bosses.map((b) => (
                   <th key={b.fight} className="num" title={b.name}>
-                    {b.name.split(' ').at(-1)}
+                    {bossWord(b.name)}
                   </th>
                 ))}
               </tr>

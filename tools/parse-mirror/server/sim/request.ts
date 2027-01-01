@@ -40,7 +40,7 @@ export interface SimPlayerSetup {
   /** When timed cooldowns happened in the log, in seconds (undefined = not used). */
   timing: {
     /** prepull: not used in the pull, but its aura was up at the pull (cast before it). */
-    cooldowns: { spellId: number; atSec?: number; keepCondition?: boolean; prepull?: boolean; stanceSwap?: boolean }[];
+    cooldowns: { spellId: number; atSec?: number; keepCondition?: boolean; prepull?: boolean; stanceSwap?: boolean; castSec?: number; prepullSec?: number }[];
     /** spec.sim.cooldownDelay: when the player first used one of its cooldowns. */
     otherCooldownsSec?: number;
   };
@@ -81,6 +81,7 @@ export function environmentOf(raw: PlayerFightRaw, spec: SpecConfig) {
     durationSec: raw.fight.durationSec,
     weaponTotems,
     freeMana: raw.freeMana,
+    dragonlings: raw.raidDragonlings,
     baseStats: raw.combatant ? { strength: Number(raw.combatant.strength ?? 0), agility: Number(raw.combatant.agility ?? 0) } : undefined,
   });
 }
@@ -96,6 +97,7 @@ export function environmentInRaidOf(raw: PlayerFightRaw, yours: PlayerFightRaw, 
     durationSec: yours.fight.durationSec,
     weaponTotems,
     freeMana: yours.freeMana,
+    dragonlings: yours.raidDragonlings,
     baseStats: raw.combatant ? { strength: Number(raw.combatant.strength ?? 0), agility: Number(raw.combatant.agility ?? 0) } : undefined,
   });
 }
@@ -172,7 +174,7 @@ export function setupFromRaw(raw: PlayerFightRaw, spec: SpecConfig): SimPlayerSe
         const atSec = raw.fight.cooldowns.find((u) => u.name === c.name)?.times[0] ?? (c.pet && raw.fight.pets?.some((p) => p.summon === c.pet) ? 0 : undefined);
         // Its aura up from the pull with no use in it: cast before the pull.
         const prepull = atSec === undefined && !!c.prepullAura && !!raw.fight.buffs.find((b) => b.name === c.prepullAura)?.bands?.some(([from]) => from <= 1);
-        return { spellId: c.spellId, atSec, keepCondition: c.keepCondition, ...(prepull ? { prepull } : {}), ...(c.stanceSwap ? { stanceSwap: true } : {}) };
+        return { spellId: c.spellId, atSec, keepCondition: c.keepCondition, ...(prepull ? { prepull } : {}), ...(c.stanceSwap ? { stanceSwap: true } : {}), ...(c.castSec ? { castSec: c.castSec } : {}), ...(c.prepullSec ? { prepullSec: c.prepullSec } : {}) };
       }),
       otherCooldownsSec: firstUse(raw, spec.sim.cooldownDelay?.cooldowns ?? []),
     },
@@ -382,6 +384,9 @@ export function rotationAdds(spec: SpecConfig, player: SimPlayerSetup): 'aoe' | 
   return /"(multidot|strictMultidot)"/.test(used) ? 'dots' : 'none';
 }
 
+/** A cooldown out at the pull that the sim casts some seconds before it (timedCooldowns.prepullSec). */
+const beforePull = (c: SimPlayerSetup['timing']['cooldowns'][number]) => c.atSec === 0 && !!c.prepullSec;
+
 /** The player's rotation: the APL file with the spec's switches and the player's timed cooldowns. Exported for tests. */
 export function loadRotation(spec: SpecConfig, player: SimPlayerSetup, fight: AplFight = {}) {
   const { aplFile, timing, skipSpells = [], gear } = player;
@@ -415,11 +420,13 @@ export function loadRotation(spec: SpecConfig, player: SimPlayerSetup, fight: Ap
   // Use cooldowns when the player did. Without an APL action for it, WoWSims would use it on pull.
   const timed: { spellId: { spellId: number; tag?: number }; atSec?: number; keepCondition?: boolean; prepull?: boolean; stanceSwap?: boolean }[] = timing.cooldowns.map((c) => ({
     spellId: { spellId: c.spellId },
-    atSec: c.atSec,
+    // Cast before the pull (below), so not in it; else from the start of the cast.
+    atSec: beforePull(c) || c.atSec === undefined ? undefined : Math.max(0, c.atSec - (c.castSec ?? 0)),
     keepCondition: c.keepCondition,
     prepull: c.prepull,
     stanceSwap: c.stanceSwap,
   }));
+  const ahead = timing.cooldowns.filter(beforePull).map((c): AplPrepull => ({ action: { castSpell: { spellId: { spellId: c.spellId } } }, doAtValue: { const: { val: `-${c.prepullSec}s` } } }));
   const home = simStance(player.specOptions);
   let droppedStanceCast = false;
   for (const t of timed) {
@@ -465,6 +472,7 @@ export function loadRotation(spec: SpecConfig, player: SimPlayerSetup, fight: Ap
       apl.priorityList.unshift(item);
     }
   }
+  if (ahead.length) apl.prepullActions = [...ahead, ...(apl.prepullActions ?? [])];
   // A sequence goes through its casts once, each when its time has come.
   if (player.castAt) {
     for (const item of apl.priorityList) if (castsSpell(item.action, player.castAt.spellId)) item.hide = true;

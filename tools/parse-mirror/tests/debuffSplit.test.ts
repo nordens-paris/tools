@@ -15,6 +15,16 @@ import { tankSimSpecs } from '../server/specs/tank-sim.ts';
 const spec = (className: string, specName: string) => specs.find((s) => s.className === className && s.specName === specName)!;
 const fury = spec('Warrior', 'Fury');
 const aura = (id: number, name: string, ...bands: [number, number][]) => ({ id, name, uses: 1, uptimePct: bands.reduce((s, [a, b]) => s + b - a, 0), bands });
+test("other raiders' Arcanite Dragonlings go to the sim as how many there were", () => {
+  const env = buildEnvironment([], [], { durationSec: 100, dragonlings: 2 });
+  assert.equal(env.debuffs.arcaniteDragonlings, 2);
+  assert.deepEqual(env.detected, ['Arcanite Dragonling ×2 (from other raiders)']);
+  assert.equal(buildEnvironment([], [], { durationSec: 100 }).debuffs.arcaniteDragonlings, undefined);
+  // A group that had one is worth something to a raid without.
+  const { env: theirs, added } = withTopRaidBuffs(buildEnvironment([], []), [env, env, env]);
+  assert.deepEqual([theirs.debuffs.arcaniteDragonlings, added], [2, ['Arcanite Dragonling']]);
+});
+
 /** A 100 s kill. */
 const envOf = (...debuffs: ReturnType<typeof aura>[]) => buildEnvironment([], debuffs, { durationSec: 100 });
 const sunder = (...bands: [number, number][]) => aura(11597, 'Sunder Armor', ...bands);

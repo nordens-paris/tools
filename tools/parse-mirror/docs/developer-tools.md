@@ -7,7 +7,7 @@ runs cost nothing from the Warcraft Logs budget.
 tests and build on every change (`.github/workflows/ci.yml`).
 
 One-off scripts live in `scripts/dev/` and run from there. That folder belongs to the private repo only
-and isn't copied to the guild's: `buff-list.ts`, `cd-timing.ts`, `ci-stats.ts`, `dump-request.ts`, `healer-analyze.ts`, `parse-probe.ts`, `party-probe.ts`, `pet-probe.ts`, `rage-probe.ts`, `raw-hits.ts`, `resist-check.ts`, `role-sweep.ts`, `sb-auras.ts`, `sb-gap.ts`, `sb-hits.ts`, `seal-procs.ts`, `show-detected.ts`, `show-env.ts`, `sim-timing-page.ts`, `sim-timing.ts`, `sim-vs-log.ts`, `target-probe.ts`, `temp-enchants.ts`, `totem-probe.ts`, `try-analysis.ts`, `unknown-ids.ts`, `wasm-timing.mjs`, `white-hits.ts`.
+and isn't copied to the guild's: `buff-list.ts`, `cd-timing.ts`, `ci-keys.ts`, `ci-probe.ts`, `ci-stats.ts`, `dump-request.ts`, `gap-check.ts`, `healer-analyze.ts`, `names-probe.ts`, `parse-probe.ts`, `party-probe.ts`, `pet-probe.ts`, `rage-probe.ts`, `raw-hits.ts`, `resist-check.ts`, `role-sweep.ts`, `sb-auras.ts`, `sb-gap.ts`, `sb-hits.ts`, `seal-procs.ts`, `show-detected.ts`, `show-env.ts`, `sim-one.ts`, `sim-timing-page.ts`, `sim-timing.ts`, `sim-vs-log.ts`, `target-probe.ts`, `temp-enchants.ts`, `totem-probe.ts`, `try-analysis.ts`, `unknown-ids.ts`, `wasm-timing.mjs`, `white-hits.ts`.
 
 Scripts that work across many players (`sim-vs-log`, `crit-unbiased`, `audit-auras`,
 `cd-timing`, `show-env`) pick a spec with `SPEC=<key>` (e.g. `SPEC=warlock-destruction`,
@@ -23,6 +23,9 @@ Scripts that work across many players (`sim-vs-log`, `crit-unbiased`, `audit-aur
 | `screenshots.ts [url] [--only=landing,healer,...]` | Takes the README screenshots with the example logs (needs `npm run dev` and Chrome/Edge). `--only` takes some groups: landing, warlock, warrior, peers, hunter, healer, tank, raid |
 | `extract-wowsims-data.mjs <clone> [--only=file,file]` | Fetches names, icons, talent trees, procs, APLs and tank stats into `data/wowsims/` (`npm run extract-wowsims`); `--only` writes only the named files. SIML rotations are translated with `bin/wowsimcli` (or `WOWSIMS_CLI`), so the CLI must be built |
 | `prefetch-guild-logs.ts [--logs=12]` (`npm run prefetch-logs`) | Puts the guild's latest finished raids in `data/guild-logs`, so their raid pages cost no calls after a release. Only fetches what this computer doesn't have: about 2 calls a kill. Older logs leave the folder |
+| `gen-sim-types.mjs` | Writes the types of WoWSims' requests (`server/sim/proto/wowsims.ts`) from its `.proto` files, so the typecheck fails when a field is renamed. Run by `update-wowsims` |
+| `talent-map.mjs` | Maps Warcraft Logs' talent IDs to WoWSims' talents. Run by `update-wowsims` |
+| `package-windows.mjs <tag>` | Builds the Windows package for a release ([operations.md](operations.md)) |
 | `check-threat.ts <clone>` (`npm run check-threat -- <clone>`) | Checks the tank threat values in `server/specs/tanks.ts` against the WoWSims source |
 
 ## Everyday tools

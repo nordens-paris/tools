@@ -28,7 +28,7 @@ export interface GroupWords {
   Noun: string;
 }
 
-const TAB_OF_AREA: Record<string, string> = { Rotation: 'Rotation', Cooldowns: 'Cooldowns', Consumes: 'Consumes', Gear: 'Gear', Talents: 'Gear', Buffs: 'Sim', Fight: 'Overview' };
+export const TAB_OF_AREA: Record<string, string> = { Rotation: 'Rotation', Cooldowns: 'Cooldowns', Consumes: 'Consumes', Gear: 'Gear', Talents: 'Gear', Buffs: 'Sim', Fight: 'Overview' };
 
 /** What's worth less than this share of your DPS isn't one of the first things to fix. */
 export const MIN_FIX_SHARE = 0.02;

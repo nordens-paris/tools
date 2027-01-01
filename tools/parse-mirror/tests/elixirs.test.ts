@@ -4,6 +4,8 @@ import { test } from 'node:test';
 
 import { missingElixirs } from '../server/analysis/elixirs.ts';
 import { consumesAt, othersUsed, potionsUsed } from '../server/analysis/raidAudit.ts';
+import { detectConsumes } from '../server/data/consumes.ts';
+import { consumablesSpec, type SimPlayerSetup } from '../server/sim/request.ts';
 
 const MONGOOSE = 13452;
 const OWL = 250337;
@@ -86,6 +88,15 @@ test('every healer is asked for a weapon oil, melee are not', () => {
   // 2625: Lesser Mana Oil.
   for (const icon of ['Priest-Holy', 'Priest-Discipline', 'Paladin-Holy', 'Druid-Restoration', 'Shaman-Restoration']) assert.deepEqual([weapon(icon), weapon(icon, 2625)], [false, true], icon);
   assert.equal(weapon('Shaman-Enhancement'), undefined);
+});
+
+test("a mage's scroll on the staff goes to the sim as a weapon imbue", () => {
+  for (const [enchant, name, id] of [[8708, 'Scroll of Imbue Striking', 277486], [8712, 'Scroll of Imbue Quickening', 277495]] as const) {
+    const { list, flags } = detectConsumes({ buffs: [], casts: [], mhTempEnchant: enchant });
+    assert.deepEqual(list.map((c) => [c.category, c.name]), [['Weapon (MH)', name]]);
+    const spec = consumablesSpec({ consumes: list, flags } as unknown as SimPlayerSetup);
+    assert.deepEqual([spec.mhWeaponImbueId, spec.mhImbueId], [id, undefined]);
+  }
 });
 
 test('potions by what they are for', () => {

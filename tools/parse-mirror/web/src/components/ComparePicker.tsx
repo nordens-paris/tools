@@ -26,31 +26,51 @@ function reportCodes(text: string): string[] {
  */
 export function ComparePicker({
   analysis,
+  menu = false,
   loading,
   onChange,
 }: {
   analysis: AnalysisResult;
+  /** Only the menu, for the line above the tabs. */
+  menu?: boolean;
   loading: boolean;
   onChange: (vs: CompareMode, refs?: string[]) => void;
 }) {
   const group: ComparisonGroup = analysis.comparison;
   const [refText, setRefText] = useState((group.refs ?? []).join(' '));
   const refs = [...new Set(reportCodes(refText).filter((c) => c !== analysis.you.report))].slice(0, MAX_REFS);
+  const pick = (mode: CompareMode) => group.mode !== mode && onChange(mode, mode === 'reference' && refs.length ? refs : group.refs);
+  const select = (
+    <label className="compare-menu">
+      <span className="eyebrow">{menu ? 'vs' : 'Compare with'}</span>
+      <select value={group.mode} disabled={loading} onChange={(e) => pick(e.target.value as CompareMode)} aria-label="Compare with" title={group.description}>
+        {MODES.map(({ mode, label }) => (
+          <option key={mode} value={mode}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  if (menu) return select;
   return (
     <section className="compare-picker">
-      <span className="eyebrow">Compare with</span>
+      {/* On a phone the menu stands in for the four buttons. */}
+      {select}
+      <span className="eyebrow wide-only">Compare with</span>
       <div className="segmented" role="group" aria-label="Compare with">
         {MODES.map(({ mode, label }) => (
           <button
             key={mode}
             aria-pressed={group.mode === mode}
             disabled={loading}
-            onClick={() => group.mode !== mode && onChange(mode, mode === 'reference' && refs.length ? refs : group.refs)}
+            onClick={() => pick(mode)}
           >
             {label}
           </button>
         ))}
       </div>
+      {group.got && <span className="pill warn">{group.got} of 10</span>}
       <span className="muted small">
         {group.fallback ? `${group.fallback} ` : ''}
         {group.description}

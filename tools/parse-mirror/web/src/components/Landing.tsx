@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
-import type { GuildRaid } from '../../../shared/types.ts';
-import { getGuildRaids, parseLogUrl } from '../api.ts';
+import { parseLogUrl } from '../api.ts';
 import { APP_NAME, EXAMPLES, GUILD_NAME, HEALERS, SUPPORTED, TANKS, specIcon } from '../brand.ts';
 import { recentCharacters } from '../characters.ts';
-import { fmtDate, specLabel } from '../format.ts';
+import { specLabel } from '../format.ts';
 import { game } from '../game.ts';
-import { lastOpened, parseRoute, routeUrl, type Route } from '../route.ts';
+import { lastOpened, parseRoute, type Route } from '../route.ts';
+import { GuildRaids } from './GuildRaids.tsx';
 import { LogSearch } from './LogSearch.tsx';
 
 const FEATURES = [
@@ -32,17 +32,9 @@ export function Landing({ onAnalyze, onRaid, onGuild, onCharacter, onOpen, loadi
   const specs = [...SUPPORTED, ...HEALERS, ...TANKS];
   const [key, setKey] = useState(0);
   const [initialUrl, setInitialUrl] = useState('');
-  const [raids, setRaids] = useState<GuildRaid[]>([]);
-  useEffect(() => {
-    let gone = false;
-    // Only links: without an answer the page is as good without them.
-    getGuildRaids().then((r) => !gone && setRaids(r), () => {});
-    return () => {
-      gone = true;
-    };
-  }, []);
   const last = lastOpened();
   const recent = recentCharacters();
+  const returning = !!last || recent.length > 0;
   const openLast = () => onOpen(parseRoute(new URL(last!.url, window.location.origin).search));
 
   const runExample = ({ url }: (typeof EXAMPLES)[number]) => {
@@ -61,6 +53,11 @@ export function Landing({ onAnalyze, onRaid, onGuild, onCharacter, onOpen, loadi
       </div>
       <p className="lede">Type your character's name or paste a Warcraft Logs link. See what better players of your spec do differently, and what it's worth in DPS.</p>
       <LogSearch key={key} variant="hero" onAnalyze={onAnalyze} onRaid={onRaid} onGuild={onGuild} onCharacter={onCharacter} loading={loading} initialUrl={initialUrl} />
+      {last && (
+        <button className="continue" onClick={openLast} disabled={loading}>
+          <span className="muted">Continue</span> <span className="continue-label">{last.label}</span> →
+        </button>
+      )}
       {recent.length > 0 && (
         <div className="examples">
           <span className="examples-label">Recent raids of:</span>
@@ -71,49 +68,17 @@ export function Landing({ onAnalyze, onRaid, onGuild, onCharacter, onOpen, loadi
           ))}
         </div>
       )}
-      <div className="muted small">
-        Works with {game.name} raid logs: Hyjal Summit, Barrow Deeps and Onyxia. Preview: the sim still changes often.
-      </div>
-      {last && (
-        <button className="ghost continue" onClick={openLast} disabled={loading}>
-          Continue: {last.label} →
-        </button>
+      {!returning && (
+        <div className="examples">
+          <span className="examples-label">Try a boss:</span>
+          {EXAMPLES.map((ex) => (
+            <button key={ex.label} className="example" onClick={() => runExample(ex)} disabled={loading}>
+              <img src={ex.icon} alt="" />
+              {ex.label}
+            </button>
+          ))}
+        </div>
       )}
-      {raids.length > 0 && (
-        <nav className="guild-raids" aria-label={`${GUILD_NAME}'s latest raids`}>
-          <div className="eyebrow">{GUILD_NAME}'s latest raids</div>
-          <div className="guild-raid-list">
-            {raids.map((r) => (
-              <a
-                key={r.report}
-                className="guild-raid"
-                href={routeUrl({ view: 'guild', report: r.report })}
-                title={r.title}
-                onClick={(e) => {
-                  // A new tab or window is the browser's to open.
-                  if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-                  e.preventDefault();
-                  if (!loading) onGuild(r.report);
-                }}
-              >
-                <strong>{r.zones.join(' + ')}</strong>
-                <span className="muted small">
-                  {fmtDate(r.startTime)} · {r.kills} boss {r.kills === 1 ? 'kill' : 'kills'}
-                </span>
-              </a>
-            ))}
-          </div>
-        </nav>
-      )}
-      <div className="examples">
-        <span className="examples-label">Try a boss:</span>
-        {EXAMPLES.map((ex) => (
-          <button key={ex.label} className="example" onClick={() => runExample(ex)} disabled={loading}>
-            <img src={ex.icon} alt="" />
-            {ex.label}
-          </button>
-        ))}
-      </div>
       {loading && (
         <div className="loading">
           <div className="spinner" />
@@ -123,6 +88,10 @@ export function Landing({ onAnalyze, onRaid, onGuild, onCharacter, onOpen, loadi
           </div>
         </div>
       )}
+      <GuildRaids onGuild={onGuild} loading={loading} />
+      <div className="muted small">
+        Works with {game.name} raid logs: Hyjal Summit, Barrow Deeps and Onyxia. Preview: the sim still changes often.
+      </div>
       <div className="features">
         {FEATURES.map((f) => (
           <div key={f.title} className="feature">

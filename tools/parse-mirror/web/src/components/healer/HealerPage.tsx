@@ -5,11 +5,13 @@ import type { HealerAnalysis, HealerTab } from '../../../../shared/types.ts';
 import { fmt, fmtDate, fmtTime, wclUrl } from '../../format.ts';
 import { Tip } from '../Hint.tsx';
 import { DeathBanner, DeathPill } from '../DeathBanner.tsx';
-import { FixAndFindings } from '../FixFirst.tsx';
+import { FightBar, type FightStat } from '../FightBar.tsx';
+import { FixAndFindings, RoleOverview } from '../FixFirst.tsx';
 import { Kpi } from '../SummaryCards.tsx';
 import { CooldownList, ManaChart, ManaSources, OverhealBars } from './HealerCharts.tsx';
 import { HealerScorePanel } from './HealerScore.tsx';
-import { DeathList, PeerTable, RowTable, SpellTable, fmtRow, iconOf, pct, rowTone } from './HealerTables.tsx';
+import { DeathList, PeerTable, RowTable, SpellTable, behindOn, fmtRow, iconOf, pct, rowTone } from './HealerTables.tsx';
+import { PlayerMenu } from '../PlayerMenu.tsx';
 
 const ROLE: Record<HealerAnalysis['you']['role'], string> = { tank: 'Tank healer', mixed: 'Tanks and raid', raid: 'Raid healer' };
 const MATCH: Record<HealerAnalysis['group']['match'], { label: string; pill: string }> = {
@@ -31,7 +33,9 @@ function HealerHeader({ analysis: a, picker, onRaid }: { analysis: HealerAnalysi
         <div className="eyebrow">
           {you.specLabel} · {a.encounter.name}
         </div>
-        <h1>{you.name}</h1>
+        <h1>
+          <PlayerMenu name={you.name} />
+        </h1>
         <div className="report-meta">
           <span className={`pill ${a.kill ? 'ok' : 'bad'}`}>
             {a.kill ? 'Kill' : 'Wipe'} · {fmtTime(a.durationSec)}
@@ -104,6 +108,20 @@ function HealerKpis({ analysis: a }: { analysis: HealerAnalysis }) {
   );
 }
 
+/** The line above every tab but Overview. */
+function HealerBar({ analysis: a, picker }: { analysis: HealerAnalysis; picker?: ReactNode }) {
+  const labels: [string, string][] = [['hpm', 'Heal per mana'], ['ownOverheal', 'Overheal by choice'], ['hps', 'HPS']];
+  const stats = labels.flatMap(([key, label]): FightStat[] => {
+    const r = [...a.judged, ...a.context].find((x) => x.key === key);
+    return r ? [{ label, value: fmtRow(r.format, r.you), theirs: r.median === null ? undefined : `peers ${fmtRow(r.format, r.median)}`, tone: rowTone(r) }] : [];
+  });
+  return (
+    <FightBar icon={iconOf(a.you.icon)} name={a.you.name} picker={picker} stats={stats}>
+      <DeathPill death={a.died} />
+    </FightBar>
+  );
+}
+
 /** How the peers were picked, and how close their raids are to yours. */
 function PeerMatch({ analysis: a, onTab }: { analysis: HealerAnalysis; onTab: (t: HealerTab) => void }) {
   const g = a.group;
@@ -159,9 +177,11 @@ function PeerMatch({ analysis: a, onTab }: { analysis: HealerAnalysis; onTab: (t
           so those aren't judged.
         </div>
       )}
-      <button className="ghost small" onClick={() => onTab('Peers')}>
-        See the peers →
-      </button>
+      {a.peers.length > 0 && (
+        <button className="ghost small" onClick={() => onTab('Peers')}>
+          See the peers →
+        </button>
+      )}
     </section>
   );
 }
@@ -183,27 +203,32 @@ export function HealerPage({
 }) {
   return (
     <>
-      <HealerHeader analysis={a} picker={picker} onRaid={onRaid} />
-      <DeathBanner
-        death={a.died}
-        durationSec={a.durationSec}
-        counts="Healing per second and your share of the raid's healing count the whole kill, so the time you were dead weighs on them. Idle time, casting time, reaction and the healer score leave it out."
-      />
-      <HealerKpis analysis={a} />
+      {tab !== 'Overview' && <HealerBar analysis={a} picker={picker} />}
       {tab === 'Overview' && (
         <>
+          <HealerHeader analysis={a} picker={picker} onRaid={onRaid} />
+          <DeathBanner
+            death={a.died}
+            durationSec={a.durationSec}
+            counts="Healing per second and your share of the raid's healing count the whole kill, so the time you were dead weighs on them. Idle time, casting time, reaction and the healer score leave it out."
+          />
+          <HealerKpis analysis={a} />
           <HealerScorePanel analysis={a} />
-          <div className="grid-2">
-            <FixAndFindings
-              findings={a.findings}
-              warnings={a.warnings}
-              alone={!a.peers.length}
-              sub="What costs you most, leaving out what your raid decides."
-              onTab={onTab}
-            />
-            <PeerMatch analysis={a} onTab={onTab} />
-          </div>
-          <RowTable title="Compared with peers" subtitle="Things in your hands, whatever the raid around you." rows={a.judged} peers={a.peers} byTone />
+          <RoleOverview
+            findings={a.findings}
+            look={
+              <FixAndFindings
+                findings={a.findings}
+                warnings={a.warnings}
+                alone={!a.peers.length}
+                behind={behindOn(a.judged)}
+                sub="What costs you most, leaving out what your raid decides."
+                onTab={onTab}
+              />
+            }
+            peers={<PeerMatch analysis={a} onTab={onTab} />}
+            numbers={<RowTable title="Compared with peers" subtitle="Things in your hands, whatever the raid around you." rows={a.judged} peers={a.peers} byTone />}
+          />
           <RowTable
             title="Context"
             subtitle="These depend on your raid (how many healers, how much damage), so they explain differences but aren't judged."

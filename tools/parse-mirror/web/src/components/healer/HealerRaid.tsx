@@ -9,7 +9,7 @@ import { scoreRef, shownScore } from '../../healerHistory.ts';
 import { raidHealers } from '../../roles.ts';
 import { fmt, fmtTime, medianOf as median, wclUrl } from '../../format.ts';
 import { Hint } from '../Hint.tsx';
-import { BossArrow, BossCell, BossRow } from '../RaidChecks.tsx';
+import { BossArrow, BossCell, BossRow, bossWord } from '../RaidChecks.tsx';
 import { ConsumesCell, pctClass } from '../RaidOverview.tsx';
 import { iconOf, pct } from './HealerTables.tsx';
 
@@ -243,7 +243,7 @@ export function HealerRaidPanel({ report, onFight }: { report: string; onFight: 
           <p className="sub">Each healer on each boss: healer score (colored like a parse), efficiency, overheal they chose, mana and potions. Open a cell for the full comparison.</p>
         </div>
         {data && (
-          <div className="segmented" role="group" aria-label="Healer view">
+          <div className="segmented views" role="group" aria-label="Healer view">
             {/* The split needs each spec's usual share from the score's pool, and is off with its checks (splitChecks). */}
             {VIEWS.filter((v) => v.key !== 'split' || splitChecksOn(scoreRef)).map((v) => (
               <button key={v.key} aria-pressed={view === v.key} onClick={() => setView(v.key)}>
@@ -300,7 +300,7 @@ export function HealerRaidPanel({ report, onFight }: { report: string; onFight: 
                     className={`num ${splits.get(b.fight)?.uneven ? 'tone-bad' : ''}`}
                     title={`${b.name}: ${b.healers} healers, ${fmt(b.dtpsPerHealer)} damage/s each; deaths: ${b.deaths.window} with time to save, ${b.deaths.fast} fast, ${b.deaths.burst} burst${splits.get(b.fight)?.uneven ? `. Uneven healing split: top healer ${splits.get(b.fight)!.spread.toFixed(1)}× the lowest (other raids stay under ${splits.get(b.fight)!.threshold!.toFixed(1)}×)` : ''}`}
                   >
-                    {b.name.split(' ').at(-1)}
+                    {bossWord(b.name)}
                     {splits.get(b.fight)?.uneven ? ' !' : ''}
                     {b.kill === false && <div className="muted small">wipe</div>}
                   </th>

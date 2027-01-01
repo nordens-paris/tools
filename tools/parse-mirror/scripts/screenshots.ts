@@ -25,8 +25,8 @@ const WARLOCK = 'r=3HBhDn19wpJMdrc6&f=1&s=32'; // Dotty Mcnutty, Affliction, Ban
 const WARRIOR = 'r=3HBhDn19wpJMdrc6&f=1&s=1'; // Prime Prime, Fury, Bandalar
 const RAID = 'r=3HBhDn19wpJMdrc6';
 const HEALER = 'r=3HBhDn19wpJMdrc6&f=1&s=11'; // Sancta Lux, Holy Paladin, Bandalar (an even healing split: no hint about anyone holding back)
-const TANK = 'r=3HBhDn19wpJMdrc6&f=21&s=17'; // Dark Fade, Protection Warrior, Ancient of Decay (main tank)
-const BEAR = 'r=3HBhDn19wpJMdrc6&f=37&s=3'; // Bigbad Justen, bear, Gharalis the Abyssal (main tank: the opener is judged)
+// 30 December 2026: the tanks of the 10th have no peers any more.
+const TANK = 'r=zMbqxBpFh7CQgf2X&f=50&s=16'; // Dark Fade, Protection Warrior, Nythus (main tank, peers with a close match)
 const HUNTER = 'r=3HBhDn19wpJMdrc6&f=37&s=18'; // Smed Forever, Marksmanship, Gharalis the Abyssal
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -132,8 +132,10 @@ const shots: Record<string, () => Promise<void>> = {
   },
   async warrior() {
     log('Warrior kill: cooldowns and consumables');
-    await open(`${WARRIOR}&tab=Cooldowns`);
+    // The key numbers waitForSims looks for are on the Overview only.
+    await open(WARRIOR);
     await waitForSims();
+    await tab('Cooldowns');
     await panel('13-cooldowns.png', 'Cooldown timing');
     await tab('Consumes');
     await click('every player');
@@ -170,19 +172,18 @@ const shots: Record<string, () => Promise<void>> = {
     await panel('24-healer-deaths.png', 'Deaths');
   },
   async tank() {
-    log('Tank: Protection Warrior on Ancient of Decay');
+    log('Tank: Protection Warrior on Nythus');
     await open(TANK);
     await page.waitForSelector('.kpis', { timeout: 300_000 });
     await view('26-tank.png', 1400);
-    await tab('Swings');
+    await tab('Survival');
     await panel('27-tank-swings.png', 'How the boss');
     await tab('Threat');
     await panel('28-tank-threat.png', 'Threat');
     await tab('Sim');
     await page.waitForSelector('.setup-notes', { timeout: 600_000 });
     await panel('31-tank-sim.png', 'Threat next to what your gear can do');
-    await open(`${BEAR}&tab=Threat`);
-    await page.waitForFunction(() => [...document.querySelectorAll('h2')].some((h) => h.textContent === 'Your opener'), { timeout: 300_000 });
+    await tab('Threat');
     await panel('30-tank-opener.png', 'Your opener');
   },
   async raid() {
@@ -197,8 +198,7 @@ const shots: Record<string, () => Promise<void>> = {
     await open(RAID);
     await page.waitForFunction(() => document.body.innerText.includes('Everyone, every boss'), { timeout: 300_000 });
     await view('18-guild.png', 1000);
-    // Debuffs and gear check sit side by side; shoot the row they share.
-    await row('19-debuffs-gear.png', 'Debuffs on the boss');
+    await span('19-debuffs-gear.png', 'Debuffs on the boss', 'Gear check');
     await click('Show healers');
     await page.waitForFunction(() => document.body.innerText.includes('Overheal by choice'), { timeout: 300_000 });
     // Without the hints about who may have held back: public docs don't name anyone for that.
@@ -215,17 +215,19 @@ const shots: Record<string, () => Promise<void>> = {
   },
 };
 
-/** Screenshot of the grid row holding the panel whose heading starts with `heading`. */
-async function row(file: string, heading: string) {
-  const el = await page.evaluateHandle((h) => {
-    const head = [...document.querySelectorAll('h2')].find((x) => x.textContent?.trim().startsWith(h));
-    return head?.closest('.grid-2') ?? null;
-  }, heading);
-  const handle = el.asElement() as ElementHandle<Element> | null;
-  if (!handle) throw new Error(`No row with "${heading}"`);
+/** Screenshot from the panel whose heading starts with `first` down to the one that starts with `last`. */
+async function span(file: string, first: string, last: string) {
   await page.addStyleTag({ content: 'header.top { visibility: hidden !important; }' }).then((tag) => tag.evaluate((t) => t.setAttribute('data-shot', '1')));
-  await handle.scrollIntoView();
-  await handle.screenshot({ path: path.join(OUT, file) });
+  const clip = await page.evaluate(
+    (...headings) => {
+      const [a, b] = headings.map((h) => [...document.querySelectorAll('h2')].find((x) => x.textContent?.trim().startsWith(h))?.closest('section, details')?.getBoundingClientRect());
+      return a && b && { x: a.left + window.scrollX, y: a.top + window.scrollY, width: a.width, height: b.bottom - a.top };
+    },
+    first,
+    last,
+  );
+  if (!clip) throw new Error(`No panels "${first}" and "${last}"`);
+  await page.screenshot({ path: path.join(OUT, file), clip, captureBeyondViewport: true });
   await page.evaluate(() => document.querySelectorAll('style[data-shot]').forEach((t) => t.remove()));
   log(file);
 }

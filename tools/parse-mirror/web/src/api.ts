@@ -24,6 +24,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly needsKey = false,
+    readonly status?: number,
   ) {
     super(message);
   }
@@ -39,7 +40,7 @@ async function request<T>(url: string, body?: unknown): Promise<T> {
       : { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
   );
   const data = await res.json().catch(() => ({ error: `Server error (${res.status})` }));
-  if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, !!data.needsKey);
+  if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, !!data.needsKey, res.status);
   return data as T;
 }
 

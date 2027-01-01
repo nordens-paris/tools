@@ -254,3 +254,6 @@ name visitors use to `.env`: `PUBLIC_HOST=parses.example.com` (several with comm
 npm run dev                          # in one terminal
 npx tsx scripts/screenshots.ts       # in another; needs Chrome or Edge
 ```
+
+Look at every picture afterwards. A tank or healer page whose peers are gone from the rankings has no comparison to show; pick a
+newer kill at the top of the script.

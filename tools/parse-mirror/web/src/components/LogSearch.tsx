@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import type { GuildRef } from '../../../shared/types.ts';
 import { getReport, parseLogUrl, type ReportInfo } from '../api.ts';
 import { characterInLink, guildCharacters, matchNames, nameInLink } from '../characters.ts';
+import { fmtTime } from '../format.ts';
 import { MIN_NAME, NameSearch } from './NameSearch.tsx';
 
 interface Props {
@@ -35,6 +37,9 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
   /** Where names are looked up, when it isn't our own guild. */
   const [guild, setGuild] = useState<GuildRef>();
   const [picked, setPicked] = useState(false);
+  /** The top bar's field on a narrow screen, where a button opens it. */
+  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
 
   // A lookup that's still running when the page or the text changes mustn't open anything.
   const asked = useRef(0);
@@ -130,7 +135,7 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
         <option value={WHOLE_RAID}>Whole raid · {kills.length} boss kills</option>
         {report.fights.map((f) => (
           <option key={f.id} value={f.id}>
-            {f.name} {f.kill ? '(kill)' : '(wipe)'} · {Math.round(f.durationSec)}s
+            {f.name} {f.kill ? '(kill)' : '(wipe)'} · {fmtTime(f.durationSec)}
           </option>
         ))}
       </select>
@@ -171,9 +176,31 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
 
   if (variant === 'compact') {
     return (
-      <div className="top-search-wrap">
+      <div
+        className={`top-search-wrap ${open ? 'open' : ''}`}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setOpen(false);
+        }}
+      >
+        <button
+          type="button"
+          className="ghost icon search-btn"
+          aria-expanded={open}
+          aria-label={open ? 'Close search' : 'Search'}
+          title="Find a character or open a log"
+          onClick={() => {
+            // Shown before it's focused: a phone only brings up its keyboard from the tap itself.
+            flushSync(() => setOpen(!open));
+            if (!open) field.current?.focus();
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5" />
+            <path d="m15.5 15.5 5 5" />
+          </svg>
+        </button>
         <form className="top-search" onSubmit={submit}>
-          <input value={url} onChange={(e) => type(e.target.value)} placeholder="Name or log link…" spellCheck={false} aria-label="Character name or Warcraft Logs link" />
+          <input ref={field} value={url} onChange={(e) => type(e.target.value)} placeholder="Name or log link…" spellCheck={false} aria-label="Character name or Warcraft Logs link" />
           <button type="submit" disabled={loading || !url}>
             Analyze
           </button>
@@ -191,7 +218,7 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
         <input
           value={url}
           onChange={(e) => type(e.target.value)}
-          placeholder="Type your character's name, or paste a Warcraft Logs link"
+          placeholder="Character name or log link"
           spellCheck={false}
           aria-label="Character name or Warcraft Logs link"
           autoFocus

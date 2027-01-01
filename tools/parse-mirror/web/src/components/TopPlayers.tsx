@@ -1,5 +1,5 @@
 import type { AnalysisResult } from '../../../shared/types.ts';
-import { fmt, specLabel, wclUrl } from '../format.ts';
+import { fmt, fmtTime, specLabel, wclUrl } from '../format.ts';
 import { Tip } from './Hint.tsx';
 
 export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
@@ -55,14 +55,21 @@ export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
                 <td className={`num ${p.hit && p.hit.pct < p.hit.capPct - 0.5 ? 'muted' : ''}`} title={p.hit ? `${p.hit.fromRating.toFixed(1)}% from rating${p.hit.extras.length ? `, ${p.hit.extras.join(', ')}` : ''}; cap ${p.hit.capPct}%` : undefined}>
                   {p.hit ? `${fmt(p.hit.pct, 1)}%` : '–'}
                 </td>
-                <td className="num">{fmt(p.durationSec)}s</td>
+                <td className="num">{fmtTime(p.durationSec)}</td>
                 <td className="num">{fmt(p.activePct)}%</td>
                 <td className="num">{p.gear.length ? fmt(p.avgItemLevel, 1) : '–'}</td>
                 <td>
-                  <span className="mono small">{p.talentSplit.join('/')}</span>{' '}
-                  <span className={`pill ${p.talentSource === 'log' ? 'acc' : ''}`} title={p.talents}>
-                    {p.talentSource === 'log' ? 'log' : 'standard'}
+                  <span className="mono small" title={p.talents}>
+                    {p.talentSplit.join('/')}
                   </span>
+                  {p.talentSource !== 'log' && (
+                    <>
+                      {' '}
+                      <span className="pill" title="The log doesn’t have their talents, so this is the spec’s usual build.">
+                        standard build
+                      </span>
+                    </>
+                  )}
                 </td>
                 <td>{p.race}</td>
                 <td className="num">

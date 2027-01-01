@@ -218,7 +218,7 @@ function UptimeTable({ guild, rows, label, on }: { guild: GuildSummary; rows: Ra
 const ISSUE_ORDER: GearIssue['kind'][] = ['hit', 'enchant', 'socket', 'gem'];
 /** "Hit 6.0% of 8%" -> "Hit 6.0%/8%"; socket and gem issues are TBC's (WoW Forever has none). */
 const shortIssue = (i: GearIssue) =>
-  i.kind === 'hit' ? i.text.replace(/% of /, '/') : i.kind === 'enchant' ? 'enchant' : i.text.replace(/^.*: /, '').replace(/ (empty )?sockets?$/, ' socket').replace(/ gems?$/, '');
+  i.kind === 'hit' ? i.text.replace(/% of /, '/') : i.kind === 'enchant' ? i.slot : i.text.replace(/^.*: /, '').replace(/ (empty )?sockets?$/, ' socket').replace(/ gems?$/, '');
 
 /** One player's gear problems as small chips with the item's icon. */
 export function GearChips({ issues }: { issues: GearIssue[] }) {
@@ -226,8 +226,10 @@ export function GearChips({ issues }: { issues: GearIssue[] }) {
     <div className="chips">
       {[...issues]
         .sort((a, b) => ISSUE_ORDER.indexOf(a.kind) - ISSUE_ORDER.indexOf(b.kind))
-        .map((issue, i) => (
-          <span key={i} className={`chip issue issue-${issue.kind}`} title={issue.item ? `${issue.text} (${issue.item.name})` : issue.text}>
+        .map((issue, i, all) => (
+          <Fragment key={i}>
+          {issue.kind === 'enchant' && all[i - 1]?.kind !== 'enchant' && <span className="chips-label">No enchant:</span>}
+          <span className={`chip issue issue-${issue.kind}`} title={issue.item ? `${issue.text} (${issue.item.name})` : issue.text}>
             {issue.item && (
               <a href={wowheadItem(issue.item.id)} target="_blank" rel="noreferrer">
                 <img className={`ic sm ${QUALITY_CLASS[issue.item.quality]}`} src={itemIcon(issue.item.icon)} alt={issue.item.name} />
@@ -235,6 +237,7 @@ export function GearChips({ issues }: { issues: GearIssue[] }) {
             )}
             {shortIssue(issue)}
           </span>
+          </Fragment>
         ))}
     </div>
   );

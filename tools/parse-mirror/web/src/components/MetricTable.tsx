@@ -40,6 +40,16 @@ export function MetricTable({ title, subtitle, rows, top, byGap }: Props) {
           <span>
             <i className="sw" style={{ background: 'var(--accent)', borderRadius: '50%' }} /> You
           </span>
+          {top.length > 0 && (
+            <>
+              <span>
+                <i className="sw" style={{ background: 'var(--bad)', borderRadius: '50%' }} /> behind
+              </span>
+              <span>
+                <i className="sw" style={{ background: 'var(--ok)', borderRadius: '50%' }} /> ahead
+              </span>
+            </>
+          )}
         </div>
       </div>
       <div className={`metric-table ${gap ? 'with-gap' : ''}`}>
@@ -84,6 +94,9 @@ function MetricRowView({ row, top, gap }: { row: MetricRow; top: PlayerFight[]; 
       : diff > 0 === row.higherIsBetter
         ? 'good'
         : 'bad';
+  const gapTone = diff < 0 && row.median >= 1 && (row.you < row.min || diff < -0.3 * row.median) ? 'bad' : fmt(diff, digits) !== fmt(0, digits) && diff > 0 ? 'good' : undefined;
+  // Next to a Gap column the dot says what it says.
+  const dot = gap ? (gapTone ?? 'neutral') : tone;
   const tooltip = top.map((p, i) => `#${p.rank ?? i + 1} ${p.name}: ${row.top[i] === null ? '–' : fmt(row.top[i]!, digits)}`).join('\n');
 
   return (
@@ -100,11 +113,11 @@ function MetricRowView({ row, top, gap }: { row: MetricRow; top: PlayerFight[]; 
         {alone ? '–' : fmt(row.median, digits)}
         {!alone && row.unit && <span className="unit">{row.unit}</span>}
       </div>
-      {gap && <div className={`num strong ${diff < 0 && row.median >= 1 && (row.you < row.min || diff < -0.3 * row.median) ? 'tone-bad' : fmt(diff, digits) !== fmt(0, digits) && diff > 0 ? 'tone-good' : 'muted'}`}>{fmtSigned(diff, digits)}</div>}
+      {gap && <div className={`num strong ${gapTone ? `tone-${gapTone}` : 'muted'}`}>{fmtSigned(diff, digits)}</div>}
       <div className="rangebar" title={tooltip}>
         {!alone && <div className="range" style={{ left: pos(row.min), width: `calc(${pos(row.max)} - ${pos(row.min)})` }} />}
         {!alone && <div className="median-tick" style={{ left: pos(row.median) }} />}
-        <div className={`you-dot tone-${tone}`} style={{ left: pos(row.you) }} />
+        <div className={`you-dot tone-${dot}`} style={{ left: pos(row.you) }} />
       </div>
     </div>
   );

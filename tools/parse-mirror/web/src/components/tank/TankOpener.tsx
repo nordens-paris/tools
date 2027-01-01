@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 
 import type { TankAnalysis, TankMetrics, TankOpenerAction, TankOpenerVerdict, TankSunders } from '../../../../shared/types.ts';
-import { abilityIcon, fmt } from '../../format.ts';
+import { abilityIcon, fmt, fmtSigned } from '../../format.ts';
 import { Hint } from '../Hint.tsx';
 
 const OUTCOME_CLASS: Partial<Record<TankOpenerAction['outcome'], string>> = {
@@ -123,10 +123,10 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
         </div>
         <div className="luck-stat">
           <span className="eyebrow">
-            Bad luck cost
-            <Hint text="Threat per second lost to attacks avoided beyond your usual rate, and to fewer crits than your usual rate, at what each ability usually does. Negative: good luck." />
+            Luck in the opener
+            <Hint text="Threat per second from more or fewer attacks avoided and crits than your usual rate, at what each ability usually does. Plus: good luck." />
           </span>
-          <span className={`v ${luck >= 30 ? 'tone-bad' : luck <= -30 ? 'tone-good' : ''}`}>{luck >= 0 ? fmt(luck) : `−${fmt(-luck)}`}</span>
+          <span className={`v ${luck >= 30 ? 'tone-bad' : luck <= -30 ? 'tone-good' : ''}`}>{fmtSigned(-luck)}</span>
           <span className="muted small">
             Avoided {o.avoided}/{o.attacks} (≈{o.expectedAvoided.toFixed(1)}) · crits {o.crits}/{o.landed} (≈{o.expectedCrits.toFixed(1)})
           </span>
@@ -198,7 +198,7 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
       <div className="muted small">Greyed: before your first attack. In red: what an avoided attack usually does when it lands. "Buff": damage from a buff on you (Thorns, Blessing of Sanctuary), not one of your attacks.</div>
       {a.peers.length > 0 && (
         <div className="table-scroll">
-          <table className="t compact">
+          <table className="t compact pin">
             <thead>
               <tr>
                 <th>Tank</th>
@@ -207,8 +207,8 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
                   <Hint text="Threat per second over the first 10 s of the kill." />
                 </th>
                 <th className="num">
-                  From 1st attack
-                  <Hint text="Threat per second over 10 s from their first attack, with usual luck." />
+                  With usual luck
+                  <Hint text="Threat per second over 10 s from their first attack, with good and bad luck taken out." />
                 </th>
                 <th className="num">1st attack</th>
                 <th className="num">Boss swing</th>
@@ -244,7 +244,7 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
                       {ro.gcds}/{ro.possibleGcds}
                     </td>
                     {o.sunders && <td className="num mono nowrap">{ro.sunders ? `${ro.sunders.fiveSec === undefined ? 'never' : sec(ro.sunders.fiveSec)} (${ro.sunders.own})` : '–'}</td>}
-                    <td className="small">{openedWith(r.m) || '–'}</td>
+                    <td className="small opened-with">{openedWith(r.m) || '–'}</td>
                   </tr>
                 );
               })}

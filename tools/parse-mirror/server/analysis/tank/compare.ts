@@ -96,7 +96,7 @@ function contextRows(you: TankMetrics, peers: TankMetrics[], spec: Pick<TankSpec
     row('swings', 'Boss swings taken', you, peers, (t) => t.swings.total, 'int'),
     row('near', 'Times under 20% health (survived)', you, peers, (t) => t.nearDeaths, 'int'),
     ...(spec.coversCrits ? [] : [{ ...swingRow('crits', 'Crits per 100 swings', you, swungAt(you, peers), (s) => s.crit, 100, 'dec', false, 'A boss crits a tank 5.6% of the time, less 0.04% for each point of defense over 300. 440 defense is out of reach in current gear and nothing you press surely stops them, so armor and health carry you through.'), higherIsBetter: undefined }]),
-    ...(you.role === 'off' ? [] : [row('luck', 'Threat per second bad luck cost in the opener', you, peers, onlyOnTarget(you, (t) => t.opener.luckThreat / t.opener.windowSec), 'num', undefined, 'From attacks avoided beyond your usual rate and fewer crits than usual, over the first 10 s from your first attack. Below zero: good luck.')]),
+    ...(you.role === 'off' ? [] : [row('luck', 'Threat per second from luck in the opener', you, peers, onlyOnTarget(you, (t) => -t.opener.luckThreat / t.opener.windowSec), 'signed', undefined, 'From more or fewer attacks avoided and crits than your usual rate, over the first 10 s from your first attack. Plus: good luck.')]),
     row('auraTime', 'Time in your tanking stance or form', you, peers, (t) => (t.tankAuraAssumed ? null : t.tankAuraUptime), 'pct'),
     row('cat', 'Time in Cat Form', you, peers, (t) => t.catFormUptime, 'pct'),
   ];
@@ -446,7 +446,7 @@ export function tankFindings(you: TankMetrics, peers: TankMetrics[], spec: TankS
     const extraThreat = yourTps >= tps;
     out.push({
       severity: 'medium',
-      tab: 'Survivability',
+      tab: 'Survival',
       title: `Effective health ${Math.round(you.survivability.effectiveHealth / 1000)}k, peers ${Math.round(ehp / 1000)}k`,
       detail: extraThreat
         ? `Your threat (${Math.round(yourTps)} TPS) is at least the peers' (${Math.round(tps)}), so there's room to swap some threat gear for stamina, armor or defense.`
@@ -546,7 +546,7 @@ export async function analyzeTank(client: WclReader, report: string, fightId: nu
   const warnings: string[] = [];
   if (!model.data.fight.kill) warnings.push('This fight was a wipe; peers are compared on kills, so expect differences.');
 
-  log(`Finding ${spec.label}s in well-run raids like yours`);
+  log(`Finding ${spec.plural} in well-run raids like yours`);
   const tankCount = model.tanks.filter((t) => !!tankSpecFor(model.icon(t))).length || 1;
   const found = await findTankPeers(
     client,
@@ -571,11 +571,11 @@ export async function analyzeTank(client: WclReader, report: string, fightId: nu
     const own = await sameKillPeers(client, report, fightId, fights, model, source, spec, tankCount);
     if (own.length) {
       peers.push(...own);
-      const why = group.raidsChecked ? `No ${spec.label}s were found in clean raids like yours on this boss` : 'Warcraft Logs has no raid rankings for this boss yet';
+      const why = group.match === 'none' ? group.description.slice(0, -1) : `No ${spec.plural} were found in clean raids like yours on this boss`;
       group = {
         ...group,
         match: 'raid',
-        description: `${why}, so you're compared with the other ${spec.label}${own.length > 1 ? 's' : ''} in this kill, whatever their role: the same raid and fight, but ${own.length} tank${own.length > 1 ? 's' : ''} is a small group.`,
+        description: `${why}, so you're compared with the other ${own.length > 1 ? spec.plural : spec.label} in this kill, whatever their role: the same raid and fight, but ${own.length} tank${own.length > 1 ? 's' : ''} is a small group.`,
         peers: own.map((p) => p.peer),
       };
     }

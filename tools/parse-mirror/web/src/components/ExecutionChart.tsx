@@ -123,7 +123,7 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
           The sims fit this kill poorly: {G.noun} did {fmt(fit * 100)}% of what theirs say. That is scaled away, but how much of the gap is gear and how much is play is less certain than usual.
         </p>
       )}
-      <div className="gap-tiles">
+      <div className={`gap-tiles ${count ?? ''}`}>
         {shown.map((part) => {
           const v = avg(part.key);
           const half = noise.parts[part.key].half;

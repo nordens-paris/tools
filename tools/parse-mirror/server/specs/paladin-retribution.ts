@@ -85,7 +85,7 @@ export const paladinRetribution: SpecConfig = {
   // The sim's builds, only when the log has no talent tree.
   talentPresets: [
     { name: 'Unsealed Wrath', talents: '050050002-503-05233011201301351' },
-    { name: 'Holy Shock', talents: '05025210221001--0523330110130035' },
+    { name: 'Holy Shock', talents: '05025210220121--0523300121130133' },
   ],
 
   sim: {
