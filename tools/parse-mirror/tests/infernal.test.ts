@@ -2,15 +2,46 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { infernalFindings, infernalWorth, infernoUses, withPrepullInfernal } from '../server/analysis/infernal.ts';
+import type { PlayerFightRaw } from '../server/analysis/collect.ts';
+import { loadRotation, type SimPlayerSetup } from '../server/sim/request.ts';
+import { withGroupCooldowns } from '../server/sim/whatIfs.ts';
+import { warlockAffliction } from '../server/specs/warlock.ts';
 import type { WclFightsResponse } from '../server/wcl/types.ts';
 import type { PlayerFight } from '../shared/types.ts';
+
+/** The sim's casts of Inferno: before the pull at a time, and in the rotation under a condition. */
+const simCasts = (atSec?: number) => {
+  const { castSec, prepullSec, spellId } = warlockAffliction.sim.timedCooldowns![0];
+  const setup = { aplFile: 'warlock-aff-wrack.apl.json', gear: [], talents: '', specOptions: {}, timing: { cooldowns: [{ spellId, atSec, castSec, prepullSec }] } } as unknown as SimPlayerSetup;
+  const rot = loadRotation(warlockAffliction, setup);
+  const ours = (x: { action: { castSpell?: { spellId: { spellId?: number } } } }) => x.action.castSpell?.spellId.spellId === 1122;
+  return { before: (rot.prepullActions ?? []).filter(ours).map((p) => p.doAtValue), inFight: rot.priorityList.filter(ours).map((i) => JSON.stringify(i.action.condition)) };
+};
+
+test('the sim summons the Infernal when the warlock did, and never without one in the log', () => {
+  assert.deepEqual(simCasts(), { before: [], inFight: ['{"const":{"val":"false"}}'] });
+  // Out from the pull: cast before it, and not again.
+  assert.deepEqual(simCasts(0), { before: [{ const: { val: '-10s' } }], inFight: ['{"const":{"val":"false"}}'] });
+  // The log has the end of its 2 s cast.
+  const mid = simCasts(57.6);
+  assert.deepEqual(mid.before, []);
+  assert.match(mid.inFight[0], /"OpGe".*"55\.6s"/);
+});
+
+test('the cooldown what-if moves an Infernal you used, and leaves one you did not to its own finding', () => {
+  const kill = (at?: number) =>
+    ({ fight: { durationSec: 200, talents: '', casts: [], buffs: [], pets: [], bossDebuffs: [], cooldowns: at === undefined ? [] : [{ name: 'Inferno', times: [at] }] }, consumes: { list: [], flags: {} }, ownAuras: [] }) as unknown as PlayerFightRaw;
+  const group = [kill(0), kill(0), kill(0)];
+  assert.deepEqual(withGroupCooldowns(kill(60), group, warlockAffliction)?.changes, ['Inferno: 1:00 → before the pull']);
+  assert.equal(withGroupCooldowns(kill(), group, warlockAffliction), undefined);
+});
 
 /** A warlock's kill; with `damage`, an Infernal that did it, cast at `at` (undefined: before the pull), and its `landing`. */
 const lock = (durationSec: number, dps: number, damage?: number, at?: number, landing = 0) =>
   ({
     durationSec,
     dps,
-    simComparableDps: dps - ((damage ?? 0) + landing) / durationSec,
+    abilityDamage: landing ? [{ name: 'Inferno', damage: landing, addDamage: 0, hits: 1, targets: 1 }] : [],
     pets: damage ? [{ name: '지옥불정령', kind: 'guardian', summon: 'Inferno', damage, sharePct: 0, abilities: [] }] : [],
     cooldowns: at === undefined ? [] : [{ name: 'Inferno', times: [at] }],
   }) as unknown as PlayerFight;
@@ -25,6 +56,10 @@ test('an Infernal is worth its damage per second out, over your kill, less its c
   // It obeys for 5 minutes: a longer kill gets no more out of it.
   assert.ok(Math.abs(infernalWorth(lock(600, 0), top)!.gross - 60) < 1e-9);
   assert.equal(infernalWorth(lock(210, 840), [lock(120, 1200)]), undefined);
+  // Summoned before the pull, as most of them did: no casting time lost in the fight.
+  const early = infernalWorth(lock(210, 840), [lock(120, 1200, 12_000, 0), lock(120, 1200, 12_000, 0)])!;
+  assert.deepEqual([early.cost, Math.round(early.net)], [0, 100]);
+  assert.match(infernalFindings(lock(210, 840), [lock(120, 1200, 12_000, 0)], 'top players')[0].detail, /about 100 DPS, summoned before the pull/);
   // Its landing counts once, whatever the kill's length.
   const landed = infernalWorth(lock(210, 840), [lock(120, 1200, 13_200, 10, 4_200)])!;
   assert.ok(Math.abs(landed.gross - (4_200 + 120 * 200) / 210) < 1e-6);

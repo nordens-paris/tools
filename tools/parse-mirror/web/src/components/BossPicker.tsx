@@ -1,41 +1,37 @@
-import { useEffect, useState } from 'react';
-
-import { getReport, type ReportInfo } from '../api.ts';
+import type { ReportInfo } from '../api.ts';
+import { fightsOf, useReport } from '../fightNav.ts';
 import { fmtTime } from '../format.ts';
 
-// One lookup per report per visit; switching bosses doesn't fetch the fight list again.
-const reports = new Map<string, Promise<ReportInfo>>();
+type Fight = ReportInfo['fights'][number];
 
-/** Switches the analysis to another boss in the same report, for the same player. */
+/** Switches the analysis to another boss in the same report, for the same player: a menu, and arrows to the ones next to it. */
 export function BossPicker({ report, fight, source, loading, onChange }: { report: string; fight: number; source: number; loading: boolean; onChange: (fight: number) => void }) {
-  const [info, setInfo] = useState<ReportInfo>();
+  const { kills, wipes } = fightsOf(useReport(report), source, fight);
+  const all = [...kills, ...wipes];
+  if (all.length < 2) return null;
+  const at = all.findIndex((f) => f.id === fight);
 
-  useEffect(() => {
-    let live = true;
-    if (!reports.has(report)) reports.set(report, getReport(report).catch((err) => { reports.delete(report); throw err; }));
-    reports.get(report)!.then((r) => live && setInfo(r)).catch(() => undefined);
-    return () => { live = false; };
-  }, [report]);
-
-  const mine = info?.players.find((p) => p.id === source)?.fights ?? [];
-  const fights = info?.fights.filter((f) => mine.includes(f.id) || f.id === fight) ?? [];
-  // Wipes are listed after the kills, so a long progress night doesn't bury them.
-  const kills = fights.filter((f) => f.kill);
-  const wipes = fights.filter((f) => !f.kill);
-  if (fights.length < 2) return null;
-
-  const option = (f: ReportInfo['fights'][number]) => (
+  const option = (f: Fight) => (
     <option key={f.id} value={f.id}>
       {f.name} · {fmtTime(f.durationSec)}
     </option>
   );
+  const arrow = (to: Fight | undefined, label: string, sign: string) => (
+    <button className="boss-step" disabled={loading || !to} onClick={() => to && onChange(to.id)} aria-label={to ? `${label}: ${to.name}` : label} title={to && `${label}: ${to.name}${to.kill ? '' : ' (wipe)'}`}>
+      {sign}
+    </button>
+  );
   return (
-    <label className="boss-picker">
+    <div className="boss-picker">
       <span className="eyebrow">Boss</span>
-      <select value={fight} disabled={loading} onChange={(e) => onChange(Number(e.target.value))} aria-label="Boss fight">
-        <optgroup label="Kills">{kills.map(option)}</optgroup>
-        {wipes.length > 0 && <optgroup label="Wipes">{wipes.map(option)}</optgroup>}
-      </select>
-    </label>
+      <div className="boss-steps">
+        {arrow(all[at - 1], 'Previous boss', '‹')}
+        <select value={fight} disabled={loading} onChange={(e) => onChange(Number(e.target.value))} aria-label="Boss fight">
+          <optgroup label="Kills">{kills.map(option)}</optgroup>
+          {wipes.length > 0 && <optgroup label="Wipes">{wipes.map(option)}</optgroup>}
+        </select>
+        {arrow(all[at + 1], 'Next boss', '›')}
+      </div>
+    </div>
   );
 }

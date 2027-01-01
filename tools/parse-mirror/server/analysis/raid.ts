@@ -10,6 +10,7 @@ import { mayTank } from '../specs/tanks.ts';
 import { specForIcon } from '../specs/index.ts';
 import type { SpecConfig } from '../specs/types.ts';
 import type { WclClient } from '../wcl/client.ts';
+import { raidTitle } from '../raids.ts';
 import { isPlayer } from '../wcl/types.ts';
 import { dpsSpecFor } from './analyze.ts';
 import { isPending, optionalParses, parseOf, percentileOf } from './characters.ts';
@@ -142,7 +143,7 @@ export async function raidSummary(client: WclClient, report: string, source: num
   const latestInfo = latest?.infos.find((i) => i.sourceID === source);
   const summary: RaidSummary = {
     report,
-    title: fights.title,
+    title: raidTitle(fights.title, fights.fights.filter((f) => f.boss && f.kill).map((f) => f.boss)),
     startTime: fights.start,
     ...(lookups.failed ? { parsesFailed: lookups.failed } : {}),
     player: {

@@ -45,6 +45,8 @@ export interface TankSpec {
   rivalAura?: string;
   className: string;
   label: string;
+  /** More than one of them, in a sentence. */
+  plural: string;
   wcl: { classId: number; specId: number };
   /**
    * The stance/form/aura that marks someone as tanking, and its threat multiplier. `kept`: a buff or form taken before
@@ -104,6 +106,7 @@ export const tankSpecs: TankSpec[] = [
     icons: ['Warrior-Protection'],
     className: 'Warrior',
     label: 'Protection Warrior',
+    plural: 'Protection Warriors',
     wcl: { classId: 11, specId: 3 },
     // Defensive Stance Passive (7376): +80% threat, with 10% less damage taken and done.
     tankAura: { name: ['Defensive Stance'], mult: 1.8, src: 'core/spelldata/spells_auto_gen.go', check: 'SpellID: 7376, Index: 2, Type: dbcenums.E_APPLY_AURA, Aura: dbcenums.A_MOD_THREAT, BasePoints: 80' },
@@ -145,6 +148,7 @@ export const tankSpecs: TankSpec[] = [
     icons: ['Paladin-Protection', 'Paladin-Justicar'],
     className: 'Paladin',
     label: 'Protection Paladin',
+    plural: 'Protection Paladins',
     wcl: { classId: 6, specId: 2 },
     // Righteous Fury (25780): +80% threat on all schools (Misc 127) and +90% more on Holy (Misc 2), so Holy is ×3.42.
     // Improved Righteous Fury is damage taken in Forever, not threat.
@@ -190,6 +194,7 @@ export const tankSpecs: TankSpec[] = [
     rivalAura: 'Cat Form',
     className: 'Druid',
     label: 'Feral Tank (Bear)',
+    plural: 'bear tanks',
     wcl: { classId: 2, specId: 3 },
     // Bear Form (Passive2) 21178: +115% threat in Bear Form and Dire Bear Form. Feral Instinct is no threat in Forever.
     // Warcraft Logs shows a form taken before the pull nowhere in it, so Dire Bear Form comes from the report before it.

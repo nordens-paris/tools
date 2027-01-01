@@ -85,6 +85,13 @@ requests with the same random seed gave the same DPS to one decimal on 56 of 60 
 within 0.05% (Shadowform isn't cast twice), one Affliction kill 0.75% lower (Amplify Curse's cooldown starts when it's used up) and one Arms kill 0.3% (within noise). The version is shown at the bottom of
 the page.
 
+From 1.0.164 to 1.0.184 (1 January 2027), the same requests and seed on 96 kills, six per spec: no change for Frost, Fury, Assassination, Feral and most of
+Affliction, Shadow and Retribution. Fire −0.4 to −0.9% (Ignite loses what a target's level adds to its damage), hunters up to −0.6% and now and then +0.1% (their
+base stats, measured again), Arcane −0.1 to −0.2%, Elemental and Balance 0 to −0.2%, Subtlety with Death Mark +0.2 to +0.3%, Enhancement within ±0.4% (noise). Arms, Combat, Demonology and
+Destruction had no stored kill to compare. Eight tank kills: the same threat for warriors and the bear, −0.1% for the paladin. New in the sim and used here: Inferno (a warlock's
+Infernal), other raiders' Arcanite Dragonlings, and the scrolls that put Striking or Quickening on a mage's staff. The rogue and Elemental rotations changed too
+(Elemental casts Chain Lightning on one target only when it's off cooldown).
+
 The patch `timed-adds.patch` adds a target AI (preset 99990, "Timed Add") that spawns and dies at
 the times in its target inputs, so a sim can fight a log's adds; see [Adds](#adds) under The raids. `logged-hits.patch` gives a
 player rage and Enrage at the times in the log, `logged-fears.patch` takes them out while a boss has them feared, `logged-sunders.patch` has other warriors' Sunder Armor land when it did,
@@ -448,7 +455,7 @@ read by `server/analysis/phases.ts`), and the damage was measured from players' 
 Unstable Dream's speed has no buff in the log. It was found in the players' own times (December 2026): melee swings and Auto Shots come 1.20 times as fast
 in it, and so does every cast measured, from Scorch to Chain Heal, with the spells' global cooldown (1.45 to 1.20 s). A warrior's stays at 1.5 s.
 In Dreamless Waking all of it is back to usual. In the sim it is attack and cast speed on each player (`raid_speed` in `damage-windows.patch`). A hunter's pet speeds
-up with its owner there and in the logs; a warlock's Infernal doesn't in the logs, and the sim has none.
+up with its owner there and in the logs; a warlock's Infernal doesn't in either.
 
 No event marks the start of Gharalis' immune phase, so it runs from the player's last real hit on him to Unstable Possession. Kathris is a second
 boss for that time only (`phaseTurns` in `severalBosses.ts`), from the player's first hit on her: only one of the two can be damaged at a time, so the sim switches to her, with her own

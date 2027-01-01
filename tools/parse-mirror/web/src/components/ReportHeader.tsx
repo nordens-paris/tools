@@ -6,6 +6,7 @@ import { specIcon } from '../brand.ts';
 import { DeathPill } from './DeathBanner.tsx';
 import { fmtDate, fmtTime, specLabel, wclUrl } from '../format.ts';
 import { Tip } from './Hint.tsx';
+import { PlayerMenu } from './PlayerMenu.tsx';
 
 export function ReportHeader({ analysis: a, picker, onRaid }: { analysis: AnalysisResult; picker?: ReactNode; onRaid?: () => void }) {
   const you = a.you;
@@ -17,7 +18,7 @@ export function ReportHeader({ analysis: a, picker, onRaid }: { analysis: Analys
           {specLabel(a.spec.specName)} {a.spec.className} · {a.encounter.name}
         </div>
         <h1>
-          {you.name}
+          <PlayerMenu name={you.name} />
           {you.server && <span className="server">{you.server}</span>}
         </h1>
         <div className="report-meta">

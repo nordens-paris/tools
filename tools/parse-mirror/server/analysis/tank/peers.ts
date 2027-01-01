@@ -116,7 +116,7 @@ export async function findTankPeers(
     const pool = poolOf().filter(fits);
     // Closest share of the boss first (a 90% main tank compares best with another one).
     pool.sort((a, b) => Math.abs(a.swingShare - q.swingShare) - Math.abs(b.swingShare - q.swingShare));
-    log(`Checked ${raidsChecked} raids: ${pool.length} ${q.spec.label}s in ${tier.match} matches`);
+    log(`Checked ${raidsChecked} raids: ${pool.length} ${q.spec.plural} in ${tier.match} matches`);
     const chosen = pool.slice(0, CONSIDER);
     chosen.forEach((c) => tried.add(`${c.name}:${c.raid.reportID}`));
     const got = await Promise.all(chosen.map((c) => fetchTankFightLite(client, c.raid.reportID, c.raid.fightID, c.name).then((d) => ({ c, d })).catch(unlessOutage(undefined))));
@@ -144,11 +144,17 @@ export async function findTankPeers(
 
   const match: TankPeerGroup['match'] = !picked.length ? 'none' : picked.some((p) => p.tier === 'role') ? 'role' : picked.some((p) => p.tier === 'loose') ? 'loose' : 'close';
   const roleText = q.role === 'main' ? 'main tanks' : q.role === 'off' ? 'off-tanks' : 'add tanks';
+  const { plural } = q.spec;
+  const Plural = plural[0].toUpperCase() + plural.slice(1);
   const description = {
-    close: `${q.spec.label}s, ${roleText} like you, from clean, well-run raids with ${q.tanks} tank${q.tanks === 1 ? '' : 's'} and a similar kill time, who didn't die.`,
-    loose: `${q.spec.label}s, ${roleText} like you, from clean raids with about as many tanks. No closer matches were found.`,
-    role: `No ${q.spec.label} ${roleText} were found in clean raids like yours, so these are ${q.spec.label}s in other roles.`,
-    none: `No ${q.spec.label}s were found in clean raids like yours on this boss.`,
+    close: `${Plural}, ${roleText} like you, from clean, well-run raids with ${q.tanks} tank${q.tanks === 1 ? '' : 's'} and a similar kill time, who didn't die.`,
+    loose: `${Plural}, ${roleText} like you, from clean raids with about as many tanks. No closer matches were found.`,
+    role: `No ${plural} were found as ${roleText} in clean raids like yours, so these are ${plural} in other roles.`,
+    none: raidsChecked
+      ? `No ${plural} were found in clean raids like yours on this boss.`
+      : raids.length
+        ? 'None of the clean raids ranked on this boss had about as many tanks as yours and a similar kill time.'
+        : 'Warcraft Logs has no raid rankings for this boss yet.',
   }[match];
   return { group: { match, description, you, peers: picked.map(({ tier: _tier, ...p }) => p), raidsChecked }, fights };
 }

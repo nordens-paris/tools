@@ -1,18 +1,18 @@
-// A warlock's Infernal (Inferno): the sim can't summon one, so what it's worth is measured from the group's kills.
+// A warlock's Infernal (Inferno). The sim casts it when the log did (spec.sim.timedCooldowns); what one you didn't summon is worth is measured from the group's kills.
 import type { CooldownUse, Finding, PlayerFight } from '../../shared/types.ts';
 import type { WclReader } from '../wcl/reader.ts';
 import type { WclActor, WclFightsResponse } from '../wcl/types.ts';
 import { median } from './stats.ts';
 
 export const INFERNO = 'Inferno';
-const INFERNO_ID = 1122;
+export const INFERNO_ID = 1122;
 /** The Infernal's NPC ID, the same in every log language. */
 const INFERNAL_NPC = 89;
 const COOLDOWN_SEC = 3600;
 /** The Infernal obeys for 5 minutes. */
 const LASTS_SEC = 300;
 /**
- * What it costs in casting time: the 2 s cast, and about two Life Taps (1.5 s each) for its mana, all of a warlock's
+ * What it costs in casting time in the fight (before the pull it's next to nothing: the sims lose 0 to 5 DPS): the 2 s cast, and about two Life Taps (1.5 s each) for its mana, all of a warlock's
  * base mana (1,373; a Life Tap gives 700-900 with raid gear).
  */
 const COST_SEC = 5;
@@ -58,7 +58,7 @@ export async function infernoUses(client: Pick<WclReader, 'events'>, report: str
 
 /**
  * What an Infernal would have added to your DPS: its landing (logged as the warlock's own Inferno) and its damage per
- * second out, the group's medians, over your kill from when they summon it, less the casting time it costs you.
+ * second out, the group's medians, over your kill from when they summon it, less the casting time it costs you in the fight.
  */
 export function infernalWorth(you: PlayerFight, top: PlayerFight[]) {
   const users = top.flatMap((p) => {
@@ -66,15 +66,14 @@ export function infernalWorth(you: PlayerFight, top: PlayerFight[]) {
     const at = castAt(p) ?? 0;
     const out = Math.min(LASTS_SEC, p.durationSec - at);
     if (!pet || out <= 0) return [];
-    // Everything of Inferno's is what's left out of the DPS the sims are compared with (spec.sim.unmodeledDamage).
-    const total = Math.max(pet.damage, (p.dps - p.simComparableDps - (p.oldChiliDps ?? 0)) * p.durationSec);
-    return [{ at, landing: total - pet.damage, perSec: pet.damage / out, dps: total / p.durationSec }];
+    const landing = p.abilityDamage?.find((a) => a.name === INFERNO)?.damage ?? 0;
+    return [{ at, landing, perSec: pet.damage / out, dps: (landing + pet.damage) / p.durationSec }];
   });
   if (!users.length || !you.durationSec) return undefined;
   const at = median(users.map((u) => u.at));
   const out = Math.max(0, Math.min(LASTS_SEC, you.durationSec - at));
   const gross = out ? (median(users.map((u) => u.landing)) + median(users.map((u) => u.perSec)) * out) / you.durationSec : 0;
-  const cost = (COST_SEC / you.durationSec) * you.dps;
+  const cost = at > 0 ? (COST_SEC / you.durationSec) * you.dps : 0;
   return { users: users.length, at, theirs: median(users.map((u) => u.dps)), gross, cost, net: gross - cost };
 }
 
@@ -114,7 +113,7 @@ export function infernalFindings(you: PlayerFight, top: PlayerFight[], group: st
         severity: 'info',
         area: 'Cooldowns',
         title: 'You saved your Infernal',
-        detail: `${did} here. You used yours ${on(after)} ${minutes(-after.beforePullSec)} after this pull, so with its 1-hour cooldown it's one or the other. Here it would have been worth about ${dps} DPS, after the casting time it costs you.`,
+        detail: `${did} here. You used yours ${on(after)} ${minutes(-after.beforePullSec)} after this pull, so with its 1-hour cooldown it's one or the other. Here it would have been worth about ${dps} DPS${worth.cost ? ', after the casting time it costs you' : ''}.`,
       },
     ];
   }
@@ -126,8 +125,8 @@ export function infernalFindings(you: PlayerFight, top: PlayerFight[], group: st
       area: 'Cooldowns',
       title: 'No Infernal',
       detail:
-        `${did}. On your kill that's about ${Math.round(worth.gross)} DPS, or ${dps} after the casting time it costs you (a 2 s cast, and Life Taps for its mana). ` +
-        'Measured from their logs: the sim can’t summon one. ' +
+        `${did}. On your kill that's about ${Math.round(worth.gross)} DPS${worth.cost ? `, or ${dps} after the casting time it costs you (a 2 s cast, and Life Taps for its mana)` : ', summoned before the pull as most of them did'}. ` +
+        'Measured from their logs. ' +
         'It has a 1-hour cooldown, and you used none within an hour of this pull. ' +
         'It takes an Infernal Stone and works outdoors only.',
       fix: {

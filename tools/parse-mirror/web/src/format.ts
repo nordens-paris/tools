@@ -13,6 +13,9 @@ export const fmtSigned = (n: number, digits = 0) => {
   return (shown === 0 ? '±' : n > 0 ? '+' : '−') + fmt(Math.abs(n), digits);
 };
 
+/** A parse, rounded down as Warcraft Logs does, so the number never says more than its colour (94.6 is a purple 94). */
+export const fmtParse = (percentile: number) => fmt(Math.floor(percentile));
+
 /** Spec names as Warcraft Logs writes them in icons ("BeastMastery"), spaced for reading. */
 export const specLabel = (specName: string) => specName.replace(/([a-z])([A-Z])/g, '$1 $2');
 
@@ -22,6 +25,12 @@ export const fmtDate = (epochMs: number) => new Date(epochMs).toLocaleDateString
 export const fmtTime = (sec: number) => {
   const total = Math.round(sec);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+
+/** A difference in time: "+1:37". */
+export const fmtTimeDiff = (sec: number) => {
+  const total = Math.round(sec);
+  return (total === 0 ? '±' : total > 0 ? '+' : '−') + fmtTime(Math.abs(total));
 };
 
 /** A boss as people say it: "Bandalar, Summit Guardian" -> "Bandalar", "Gharalis the Abyssal" -> "Gharalis" (not "Priestess of"). */

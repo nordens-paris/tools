@@ -5,6 +5,7 @@ import type { HealerHistory, HealerKillScores } from '../../../shared/types.ts';
 import { scoreInputs } from '../../../shared/healerScore.ts';
 import type { WclReader } from '../../wcl/reader.ts';
 import { BadRequest } from '../../errors.ts';
+import { encounterName } from '../../raids.ts';
 import { HEALER_PARSE_SPECS, parsesFor } from '../characters.ts';
 import { reportZones } from '../../wcl/forever.ts';
 import { fetchHealerFight } from './data.ts';
@@ -26,7 +27,7 @@ export async function healerHistory(client: WclReader, report: string, source: n
   for (const p of [...parses].sort((a, b) => a.startTime - b.startTime)) {
     if (p.startTime < from || p.startTime > until || !HEALER_PARSE_SPECS.includes(p.spec) || p.startTime - (lastPull.get(p.encounterID) ?? -Infinity) < 120_000) continue;
     lastPull.set(p.encounterID, p.startTime);
-    kills.push({ report: p.reportID, fight: p.fightID, encounterId: p.encounterID, name: p.encounterName, startTime: p.startTime });
+    kills.push({ report: p.reportID, fight: p.fightID, encounterId: p.encounterID, name: encounterName(p.encounterID, p.encounterName), startTime: p.startTime });
   }
   return { name: actor.name, server: actor.server, region, from, until, kills };
 }

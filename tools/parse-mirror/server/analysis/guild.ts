@@ -7,6 +7,7 @@ import { mayHeal } from '../specs/healers.ts';
 import { mayTank } from '../specs/tanks.ts';
 import { mayBeDps, specForIcon } from '../specs/index.ts';
 import type { WclClient } from '../wcl/client.ts';
+import { raidTitle } from '../raids.ts';
 import { isPlayer } from '../wcl/types.ts';
 import { raidPercentiles } from './characters.ts';
 import { NOT_DPS, consumesAt, fetchRaidLog, gearIssues, killEvents, latestPull, othersUsed, potionsUsed, raidBuffCoverage, raidBuffRows, raidDeaths, raidDebuffs, raidDps, shoutDetails, withKillSpecs } from './raidAudit.ts';
@@ -65,7 +66,7 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
 
   return {
     report,
-    title: fights.title,
+    title: raidTitle(fights.title, fights.fights.filter((f) => f.boss && f.kill).map((f) => f.boss)),
     startTime: fights.start,
     ...(parses.failed ? { parsesFailed: parses.failed } : {}),
     bosses: kills.map((f, i) => ({ fight: f.id, encounterId: f.boss, name: f.name, durationSec: (f.end_time - f.start_time) / 1000, deaths: raidDeaths(perBoss[i].events, f, players) })),

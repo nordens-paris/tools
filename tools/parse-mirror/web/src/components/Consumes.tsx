@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { CONSUME_CATEGORIES, type AnalysisResult, type ConsumeCategory } from '../../../shared/types.ts';
+import { consumeStatus, type ConsumeStatus } from '../consumeStatus.ts';
 import { anyIcon } from '../format.ts';
 import { useGroup } from '../group.ts';
 import { Tip } from './Hint.tsx';
@@ -10,16 +11,15 @@ function ConsumeIcon({ icon }: { icon?: string }) {
   return <img className="consume-icon" src={anyIcon(icon)} alt="" onError={(e) => (e.currentTarget.style.display = 'none')} />;
 }
 
-type Status = 'missing' | 'different' | 'same' | 'extra' | 'none';
-
-const STATUS: Record<Status, { label: string; pill: string }> = {
+const STATUS: Record<ConsumeStatus, { label: string; pill: string }> = {
   missing: { label: 'Missing', pill: 'bad' },
+  partly: { label: 'Partly', pill: 'warn' },
   different: { label: 'Different choice', pill: 'warn' },
   same: { label: 'Same as theirs', pill: 'ok' },
   extra: { label: 'They rarely use', pill: '' },
   none: { label: '—', pill: '' },
 };
-const ORDER: Status[] = ['missing', 'different', 'same', 'extra', 'none'];
+const ORDER: ConsumeStatus[] = ['missing', 'partly', 'different', 'same', 'extra', 'none'];
 // Every alcohol (Kreeg's Stout Beatdown...) shares one row.
 const otherKey = (name: string) => (name.startsWith('Alcohol') ? 'Alcohol' : name);
 
@@ -44,26 +44,19 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
     const choices = new Map<string, number>();
     for (const p of top) for (const c of p.consumes.filter(match)) choices.set(c.name, (choices.get(c.name) ?? 0) + 1);
     const sorted = [...choices].sort((a, b) => b[1] - a[1]);
-    const common = n > 0 && users >= Math.ceil(n * 0.6);
-    // Your pick counts as "same" if a fair share of the top players use that exact item.
-    const shared = mine.some((m) => (choices.get(m.name) ?? 0) >= Math.max(2, n * 0.4) || m.name === sorted[0]?.[0]);
-    let status: Status = 'none';
+    const found = consumeStatus(mine.map((m) => m.name), choices, users, n);
     // A scroll on a pet that isn't in the log may still have been used, so it's never "missing".
     const petScroll = label.startsWith('Pet: ');
-    if (!mine.length && common && !petScroll) status = 'missing';
-    else if (mine.length && shared) status = 'same';
-    else if (mine.length && common) status = 'different';
-    // With nobody to compare with, nothing is rare.
-    else if (mine.length && n) status = 'extra';
+    const { status, missing } = !petScroll ? found : { status: found.status === 'missing' ? 'none' : found.status === 'partly' ? 'same' : found.status, missing: [] } as typeof found;
     // Everyone compared counts as using it: how many were actually seen on this boss.
     const seen = petScroll ? users - top.flatMap((p) => p.consumes.filter(match)).filter((c) => c.assumed).length : undefined;
-    return { cat: label, mine, users, sorted, status, seen };
+    return { cat: label, mine, users, sorted, status, missing, seen };
   })
     .filter((r) => r.mine.length || r.users)
     .sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
 
-  const theirs = G.short === 'Top 10' ? `Top ${n}` : G.short === 'Ref' ? 'Other logs' : 'Peers';
-  const issues = rows.filter((r) => r.status === 'missing' || r.status === 'different').length;
+  const theirs = G.short === 'Top 10' ? 'Top 10' : G.short === 'Ref' ? 'Other logs' : 'Peers';
+  const issues = rows.filter((r) => r.status === 'missing' || r.status === 'partly' || r.status === 'different').length;
 
   return (
     <>
@@ -105,6 +98,14 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
                 ) : (
                   <span className="missing">None</span>
                 )}
+                {r.missing.map(([name, count]) => (
+                  <span key={name} className="chip lacking">
+                    Missing: {name}
+                    <b>
+                      {count}/{n}
+                    </b>
+                  </span>
+                ))}
               </div>
               <div className="chips" data-label={theirs}>
                 {r.sorted.slice(0, 3).map(([name, count]) => (

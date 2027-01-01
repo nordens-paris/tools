@@ -257,7 +257,11 @@ export async function findHealerPeers(client: WclReader, q: HealerPeerQuery, log
     assignment: assignmentText(q.spec.label, role, alike, picked.length),
     otherBoss: '',
     raid: '',
-    none: `No consistent ${q.spec.label}s were found in clean raids like yours on this boss.`,
+    none: raidsChecked
+      ? `No consistent ${q.spec.label}s were found in clean raids like yours on this boss.`
+      : raids.length
+        ? 'None of the clean raids ranked on this boss had about as many healers as yours and as much damage per healer.'
+        : 'Warcraft Logs has no raid rankings for this boss yet.',
   }[match];
   const unchecked = picked.some((p) => !p.consistency)
     ? ' Warcraft Logs hasn’t worked out parses for this tier yet, so whether they parse well isn’t checked (– in the table).'

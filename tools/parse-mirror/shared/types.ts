@@ -382,6 +382,8 @@ export interface AnalysisResult {
   };
   findings: Finding[];
   warnings: string[];
+  /** Your parse on this kill, when Warcraft Logs lists it; no percentile while it hasn't been worked out yet. */
+  parse?: { percentile?: number };
   /** A DPS player who tanked: their share of the bosses' melee damage, in percent. */
   tanked?: { bossMeleePct: number };
 }
@@ -974,7 +976,7 @@ export interface HealerRow {
   you: number | null;
   median: number | null;
   peers: (number | null)[];
-  format: 'pct' | 'num' | 'sec' | 'int' | 'dec';
+  format: 'pct' | 'num' | 'sec' | 'int' | 'dec' | 'signed';
   /** Unset for context rows: shown, never judged. */
   higherIsBetter?: boolean;
   /** How far chance alone can move the number on one kill: a gap to the peers within it is about level. */
@@ -1321,7 +1323,9 @@ export interface TankFightSummary {
   tanks: TankMetrics[];
 }
 
-export type TankTab = 'Overview' | 'Survivability' | 'Swings' | 'Mitigation' | 'Threat' | 'Cooldowns' | 'Sim' | 'Peers';
+export type TankTab = 'Overview' | 'Survival' | 'Threat' | 'Sim' | 'Peers';
+/** A part of the Survival tab that a finding, or a link from when it was a tab of its own, opens it at. */
+export type TankSection = 'Swings' | 'Mitigation' | 'Cooldowns';
 
 /** The opener next to the peers': fine, or held back mostly by a later start, bad luck or the rotation. */
 export interface TankOpenerVerdict {
@@ -1395,7 +1399,7 @@ export interface TankSimResult {
 
 export interface TankFinding {
   severity: Severity;
-  tab: TankTab;
+  tab: TankTab | TankSection;
   title: string;
   detail: string;
 }

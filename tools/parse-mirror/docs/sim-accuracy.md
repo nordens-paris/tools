@@ -493,8 +493,13 @@ they're gone (see [forever.md](forever.md#the-sim)):
 - **Warlock:** Fel Armor and Demonic Sacrifice aren't logged; Fel Armor is assumed, and Demonic Sacrifice
   is up the whole fight when it's talented (an Infernal doesn't end it). Improved Shadow Bolt
   is measured as a share of the player's own shadow hits (89–93 % for top players against 80–84 % in time),
-  because WoWSims uses it as a chance per hit. Infernal damage isn't counted in execution (`unmodeledDamage`; the
-  Forever port had dropped it, so until v0.9.11 an Infernal raised a warlock's execution).
+  because WoWSims uses it as a chance per hit.
+- **A warlock's Infernal** is in the sim since WoWSims 1.0.184: cast when the log did, or 10 s before the pull when it was out from the start (at 5 s it pushed out the
+  rotation's own Shadow Bolt before the pull). On 23 kills its damage was a median of 1.0 times the log's (0.8 to 1.1), and the sims fit those warlocks a little better than with the
+  Infernal left out of both: DPS against the sim spread by 8.1 points instead of 8.4, around the same 102%. Until then its damage was left out of their DPS.
+- **Other raiders' Arcanite Dragonlings** put Flame Buffet on the boss (80 more fire damage taken a stack). The sim takes how many there were (from the log's pets, at
+  most 5, and only when the boss had the debuff, spell 9658) and has them all summoned at the pull. On two Fire mage kills one was worth 2 to 6%, two 6 to 12%; for a warlock without fire spells, nothing. They're rare:
+  one of the stored caster kills had one.
 - **Pets** are recognized by icon, not name (a Korean log's Infernal has a Korean name, which
   used to turn Demonic Sacrifice off in the sim: −18 %).
 - **Mage and priest:** Mage Armor, Shadowform and Inner Fire are assumed (self-buffs aren't logged).
@@ -521,10 +526,10 @@ and a gap shorter than about 10 s isn't seen. By chance alone a player would loo
 
 ## Known limits
 
-- The sim doesn't summon Infernals. What one is worth is measured from the logs of the players you're compared with
+- What an Infernal you didn't summon is worth is measured from the logs of the players you're compared with
   (`server/analysis/infernal.ts`): its landing, and the median of their Infernals' damage per second out, over your kill from when they
   summon it (5 minutes at most), less 5 s of your own DPS for the 2 s cast and about two Life Taps (Inferno costs all of
-  a warlock's base mana). On Hyjal's top kills after the hotfix of 16 December 2026 an Infernal did a median of about
+  a warlock's base mana) when most of them summoned it in the fight; before the pull it costs next to nothing. On Hyjal's top kills after the hotfix of 16 December 2026 an Infernal did a median of about
   110 DPS, its landing not counted, on Bandalar (17 of 74 warlocks brought one) and 97–117 on the other bosses with more than one.
   Nobody used one on five of the 13 bosses: with a 1-hour cooldown it's one or two bosses a night.
 - Adds are simmed from the player's own hits (forever.md, Adds); a boss that can't be hit for a while is only simmed on Gharalis (forever.md, Boss phases), and

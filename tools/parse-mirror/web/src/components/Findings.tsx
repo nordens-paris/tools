@@ -8,14 +8,14 @@ const ICON: Record<Severity, string> = { high: '!!', medium: '!', low: '·', inf
 /**
  * Every finding, with those of one kind merged. What explains the numbers without being your play is folded away.
  * `area` is a DPS area or a healer or tank tab. `shown`: titles already in Fix first, left out here.
- * `alone`: there was nobody to compare with, or why the peers there are can't be.
+ * `behind`: how many numbers in the table below are behind, for when no finding is. `link`: what a finding's label opens, if anything. `alone`: there was nobody to compare with, or why the peers there are can't be.
  */
-export function Findings({ findings, warnings, alone, shown = [] }: { findings: AnyFinding[]; warnings: string[]; alone?: boolean | string; shown?: string[] }) {
+export function Findings({ findings, warnings, alone, behind = 0, shown = [], link }: { findings: AnyFinding[]; warnings: string[]; alone?: boolean | string; behind?: number; shown?: string[]; link?: (area: string) => (() => void) | undefined }) {
   const G = useGroup();
   const groups = groupFindings(findings.filter((f) => !shown.includes(f.title)));
   const actionable = groups.filter((g) => g.severity !== 'info');
   const context = groups.filter((g) => g.severity === 'info');
-  const total = actionable.reduce((n, g) => n + g.count, 0);
+  const total = actionable.length;
   const merged = actionable.some((g) => g.count > 1);
 
   return (
@@ -25,20 +25,24 @@ export function Findings({ findings, warnings, alone, shown = [] }: { findings: 
           <h2>What to look at</h2>
           <p className="sub">
             {total
-              ? `${total} finding${total === 1 ? '' : 's'}${merged ? ` in ${actionable.length} group${actionable.length === 1 ? '' : 's'}` : ''}, biggest first.`
+              ? `${total} ${shown.length ? 'more after Fix first' : `thing${total === 1 ? '' : 's'} to look at`}, biggest first.`
               : shown.length
                 ? 'Nothing more than what’s in Fix first.'
                 : alone
                   ? alone === true
                     ? 'Nobody to compare with on this kill, so nothing is ranked.'
                     : alone
-                  : `Nothing stands out against ${G.noun}.`}
+                  : behind
+                    ? `Nothing big enough to fix first. ${behind} number${behind === 1 ? ' is' : 's are'} a little behind, below.`
+                    : `Nothing stands out against ${G.noun}.`}
           </p>
         </div>
       </div>
       {actionable.length > 0 && (
         <ul className="findings">
-          {actionable.map((f) => (
+          {actionable.map((f) => {
+            const open = link?.(f.area);
+            return (
             <li key={f.title} className={`finding sev-${f.severity}`}>
               <div className="finding-icon" title={LABEL[f.severity]}>
                 {merged ? f.count : ICON[f.severity]}
@@ -46,12 +50,19 @@ export function Findings({ findings, warnings, alone, shown = [] }: { findings: 
               <div>
                 <div className="finding-title">
                   {f.title}
-                  <span className="pill">{f.area}</span>
+                  {open ? (
+                    <button className="pill" onClick={open}>
+                      {f.area} →
+                    </button>
+                  ) : (
+                    <span className="pill">{f.area}</span>
+                  )}
                 </div>
                 <div className="finding-detail">{f.detail}</div>
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {context.length > 0 && (

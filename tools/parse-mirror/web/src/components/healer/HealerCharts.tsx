@@ -204,6 +204,9 @@ const CAUSES = [
 /** Overheal as a share of everything you put out, split by cause; peers below. */
 export function OverhealBars({ analysis: a }: { analysis: HealerAnalysis }) {
   const rows = [{ name: `${a.you.name} (you)`, m: a.you }, ...a.peers.map((p) => ({ name: p.name, m: p as HealerMetrics }))];
+  /** How much of a bar a cause takes, in %; slivers aren't drawn. */
+  const width = (m: HealerMetrics, c: (typeof CAUSES)[number]) => m.overheal[c.key] * m.overhealPct * 100;
+  const causes = CAUSES.filter((c) => rows.some(({ m }) => width(m, c) > 0.2));
   return (
     <section className="panel">
       <div className="panel-head">
@@ -215,7 +218,7 @@ export function OverhealBars({ analysis: a }: { analysis: HealerAnalysis }) {
           </p>
         </div>
         <div className="legend">
-          {CAUSES.map((c) => (
+          {causes.map((c) => (
             <Tip key={c.key} text={c.hint}>
               <i className={`sw ${c.cls}`} /> {c.label}
             </Tip>
@@ -227,8 +230,8 @@ export function OverhealBars({ analysis: a }: { analysis: HealerAnalysis }) {
           <div className="ov-row" key={name}>
             <span className="small">{name}</span>
             <div className="ov-track">
-              {CAUSES.map((c) => {
-                const w = m.overheal[c.key] * m.overhealPct * 100;
+              {causes.map((c) => {
+                const w = width(m, c);
                 return w > 0.2 ? <div key={c.key} className={`ov-seg ${c.cls}`} style={{ width: `${w}%` }} title={`${c.label}: ${pct(m.overheal[c.key] * m.overhealPct)} of all healing`} /> : null;
               })}
             </div>

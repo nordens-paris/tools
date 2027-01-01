@@ -39,6 +39,12 @@ test('a kill in several logs is listed once, in the guild’s own', async () => 
   ]);
 });
 
+test('a boss the v2 API names after an NPC goes by its name in the logs', async () => {
+  const named = { ...kill(1, 3342, 10), name: 'Elder Minderel' };
+  const r = await characterRaids(fake({ a: log({ kills: [named, { ...kill(2, 3337, 30), name: 'Bandalar, Summit Guardian' }] }) }), 1, GUILD);
+  assert.deepEqual(r.raids[0].kills.map((k) => k.name), ["The Restoration of Ala'ro", 'Bandalar, Summit Guardian']);
+});
+
 test('the same boss another week is its own kill; dungeon runs and others’ kills are left out', async () => {
   const other = { id: 2, name: 'Dark Fade', server: 'Normal', icon: 'Mage' };
   const r = await characterRaids(

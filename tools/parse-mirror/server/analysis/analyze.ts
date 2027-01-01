@@ -12,7 +12,7 @@ import type { WclClient } from '../wcl/client.ts';
 import { rotationAdds, setupFromRaw, unsimmedGear } from '../sim/request.ts';
 import { rankingZoneOf, talentPointsOf } from '../wcl/forever.ts';
 import type { WclActor, WclFight, WclFightsResponse, WclRanking } from '../wcl/types.ts';
-import { isPending, parseOf, parsesFor } from './characters.ts';
+import { isPending, optionalParses, parseOf, parsesFor, percentileOf } from './characters.ts';
 import { collectPlayerFight, findFight, type PlayerFightRaw } from './collect.ts';
 import { addNames } from './adds.ts';
 import { buildFindings, PROCS } from './findings.ts';
@@ -102,6 +102,12 @@ export async function analyze(
   // Awaited only after the group is collected: a failure before then (a rate limit) would be an unhandled
   // rejection, which stops the server. The await below still throws it.
   youPromise.catch(() => {});
+  // Optional: a page without it is still right, so a rate limit only leaves it out. Never rejects.
+  const parsePromise = fight.kill
+    ? optionalParses()
+        .of(client, actor.name, actor.server, rankingZoneOf(fight) ?? fights.zone, 'dps', report)
+        .then((parses) => parseOf(parses, fights, fight))
+    : undefined;
   const tankedPromise = bossMeleeShares(client, report, fight).then((share) => share(source)).catch(() => 0);
   // Until Warcraft Logs ranks a boss, `auto` falls back to other logs of it, then to your own sim.
   const order: ComparisonGroup['mode'][] = mode === 'auto' ? ['top', 'reference', 'baseline'] : [mode];
@@ -226,6 +232,7 @@ export async function analyze(
     warnings.push("The log has no talent tree for you, so the sim uses the standard build with your tree split.");
   }
 
+  const parse = await parsePromise;
   const result: AnalysisResult = {
     id: crypto.randomUUID(),
     comparison: group,
@@ -238,6 +245,7 @@ export async function analyze(
     metrics,
     findings,
     warnings,
+    ...(parse ? { parse: { percentile: percentileOf(parse) } } : {}),
     ...(tanked ? { tanked: { bossMeleePct: Math.round(tankedShare * 100) } } : {}),
   };
   return { result, spec, you, top };

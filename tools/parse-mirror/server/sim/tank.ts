@@ -154,6 +154,8 @@ export async function runTankSims(
   const raws = await Promise.all(
     simInput.players.map((p) =>
       collect(client, className, p).catch((err) => {
+        // Without you there's nothing to sim: say what went wrong, not that your gear is missing.
+        if (p.you) throw err;
         warnings.push(`Skipped ${p.name}: ${(err as Error).message}`);
         return undefined;
       }),

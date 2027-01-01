@@ -23,7 +23,7 @@ import { addsInPhases, damageWindows, executeShare, lostControl, type LostContro
 import { WINDFURY_HITS, WINDFURY_TOTEM, raidTotems, windfuryBands, windfuryUptime } from './totems.ts';
 import { iconByTalents } from '../specs/trees.ts';
 import { castLabel, type ProcSpell, type SpecConfig } from '../specs/types.ts';
-import { SIM_DEBUFF_IDS, type WeaponTotemHits } from '../sim/environment.ts';
+import { DRAGONLING_BUFFET, SIM_DEBUFF_IDS, type WeaponTotemHits } from '../sim/environment.ts';
 import { armoryRace } from '../armory/race.ts';
 import type { WclClient } from '../wcl/client.ts';
 import { debuffsOnFilter } from '../wcl/fetchCore.ts';
@@ -115,6 +115,8 @@ export interface PlayerFightRaw {
   resourceAtPull?: number;
   /** Mana a boss mechanic paid for (FREE_MANA_DEBUFFS): the sim gets it as MP5. */
   freeMana?: { name: string; uptimePct: number; mana: number; mp5: number; hastePct: number };
+  /** Other raiders' Arcanite Dragonlings, when their Flame Buffet was on the boss (at most the sim's 5). Older stored analyses have none. */
+  raidDragonlings?: number;
   /** The adds the player hit, as their sims fight them (adds.ts). Older stored analyses have none. */
   adds?: SimAdd[];
   /** Bosses the player hit at the same time as the first, as more targets for their sims (severalBosses.ts). */
@@ -433,12 +435,15 @@ function petsOf(
       e.subentries.forEach((s) => outcomes.push(onBoss(outcomeOf(summon, s), s.actor, s.guid)));
       continue;
     }
-    // Guardians the sim can't summon (an Infernal) are left out of real DPS anyway.
+    // Guardians the sim can't summon are left out of real DPS anyway.
     if (unmodeled.includes(spellName(e.guid, e.name))) continue;
     e.subentries.forEach((s, i) => outcomes.push(onBoss({ ...outcomeOf(`Pet: ${abilities[i]}`, s), pet: true }, s.actor, s.guid)));
   }
   return { pets: pets.sort((a, b) => b.damage - a.damage), outcomes, totems };
 }
+
+/** An Arcanite Dragonling's NPC ID, the same in every log language. */
+const DRAGONLING_NPC = 12473;
 
 const SCROLL_MS = 30 * 60_000;
 // The combatant info can come just before the pull.
@@ -1068,6 +1073,11 @@ async function collectFight(
     })
     .sort((a, b) => b.uptimePct - a.uptimePct);
 
+  // The player's own comes with their trinket in the sim.
+  const dragonlings = bossDebuffs.some((d) => d.id === DRAGONLING_BUFFET && d.uptimePct > 0)
+    ? (fights.friendlyPets ?? []).filter((p) => p.guid === DRAGONLING_NPC && p.petOwner !== source && p.fights.some((f) => f.id === fightId)).length
+    : 0;
+
   const { casts, castsByName } = castCounts(castEvents, damage.entries, spec, source, alive / 60);
 
   const procRolls = chanceRolls({ procs: spec.chanceProcs, damageEvents, source, landed: (e) => LANDED_HIT.has(hitTypeOf(e)) });
@@ -1153,7 +1163,7 @@ async function collectFight(
     hasPet,
     petIcons: ownPets.map((p) => p.icon.replace(/^.*\//, '').replace(/\.jpg$/, '')),
     ownAuras: [...new Set(ownAuras.filter(Boolean))],
-    // Without what the sim can't do: an Infernal's landing is logged as the warlock's own Inferno.
+    // Without what the sim can't do.
     outcomes: outcomesOf(damage.entries.filter((e) => !unmodeledNames.includes(spellName(e.guid, e.name))), pets.outcomes, spec, source, onBoss, resistsOf),
     encounterId: fight.boss,
     encounterName: fight.name,
@@ -1172,6 +1182,7 @@ async function collectFight(
     ...(hits.length ? { hits } : {}),
     ...(feared.length ? { feared } : {}),
     ...(freeMana ? { freeMana } : {}),
+    ...(dragonlings ? { raidDragonlings: Math.min(5, dragonlings) } : {}),
     fight: {
       name: actor.name,
       server: extra.server ?? actor.server,
@@ -1187,7 +1198,7 @@ async function collectFight(
       ...(death ? { diedAtSec: death.atSec, ...(death.backAtSec !== undefined ? { backAtSec: death.backAtSec } : {}), ...(death.again ? { diedAgain: death.again } : {}) } : {}),
       totalDamage,
       dps: durationSec ? totalDamage / durationSec : 0,
-      // All damage, adds included, as Warcraft Logs ranks it, less what the sim can't model (e.g. an Infernal, or the Chili of before its hotfix).
+      // All damage, adds included, as Warcraft Logs ranks it, less what the sim can't model (the Chili of before its hotfix).
       // Charmed raid members stay in: the player spent the time on them, and the sim spends it on the boss.
       simComparableDps: durationSec && totalDamage ? (totalDamage - unmodeled - oldChili) / durationSec : 0,
       ...(oldChili && durationSec ? { oldChiliDps: oldChili / durationSec } : {}),

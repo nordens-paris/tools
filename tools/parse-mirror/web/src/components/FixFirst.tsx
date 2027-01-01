@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { AnalysisResult, SimResult } from '../../../shared/types.ts';
 import type { AnyFinding } from '../findingGroups.ts';
 import { fixes, type FixItem } from '../fixFirst.ts';
@@ -103,14 +104,36 @@ function FixFirstList<T extends string>({ items, sub, onTab }: { items: { title:
   );
 }
 
+/** Overview of the healer and tank pages. With nothing to fix, the findings card is one line, so the numbers take its place next to the peers. */
+export function RoleOverview({ findings, look, peers, numbers }: { findings: Pick<AnyFinding, 'severity'>[]; look: ReactNode; peers: ReactNode; numbers: ReactNode }) {
+  const quiet = findings.every((f) => f.severity === 'info');
+  return quiet ? (
+    <>
+      {look}
+      <div className="grid-2">
+        {numbers}
+        {peers}
+      </div>
+    </>
+  ) : (
+    <>
+      <div className="grid-2">
+        {look}
+        {peers}
+      </div>
+      {numbers}
+    </>
+  );
+}
+
 /** Fix first with the findings it doesn't cover under it (healer and tank pages), so nothing is said twice. */
-export function FixAndFindings<T extends string>({ findings, warnings, alone, sub, onTab }: { findings: (Omit<AnyFinding, 'area'> & { tab: T })[]; warnings: string[]; alone: boolean | string; sub: string; onTab: (tab: T) => void }) {
+export function FixAndFindings<T extends string>({ findings, warnings, alone, behind, sub, onTab }: { findings: (Omit<AnyFinding, 'area'> & { tab: T })[]; warnings: string[]; alone: boolean | string; behind: number; sub: string; onTab: (tab: T) => void }) {
   const items = findings.filter((f) => f.severity === 'high' || f.severity === 'medium').slice(0, 3);
   const more = findings.length > items.length || warnings.length > 0 || !items.length;
   return (
     <div className="stack">
       <FixFirstList items={items} sub={sub} onTab={onTab} />
-      {more && <Findings findings={findings.map((f) => ({ ...f, area: f.tab }))} warnings={warnings} alone={alone} shown={items.map((f) => f.title)} />}
+      {more && <Findings findings={findings.map((f) => ({ ...f, area: f.tab }))} warnings={warnings} alone={alone} behind={behind} shown={items.map((f) => f.title)} link={(area) => (area === 'Overview' ? undefined : () => onTab(area as T))} />}
     </div>
   );
 }

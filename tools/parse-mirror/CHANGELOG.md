@@ -9,6 +9,73 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.45 (1 January 2027) · Windows package
+
+- **WoWSims 1.0.184.** Most specs sim the same as before. Fire Mages sim 0.4 to 0.9% lower, hunters up to 0.6% lower, and Arcane, Elemental and Balance up to 0.2% lower.
+- **A warlock's Infernal is in the sim.** It's summoned when yours was, or just before the pull if it was already out. Its damage now counts as Cooldowns & weaves in the DPS gap, where it used to be left out.
+- **"Summon your Infernal" shows more DPS** when the top 10 summoned theirs before the pull. The casting time was always subtracted, also when it cost them nothing in the fight.
+- **Arcanite Dragonlings:** Flame Buffet from other raiders' Dragonlings is in the sims as a boss debuff.
+- **Tidier front page.** Continue sits right under the search field, the guild's raids are a list, and the example kills only show on your first visit.
+- **Open a kill from Progress over time.** Click a dot, or the latest parse, to compare that kill here. The lines use the whole width and show their first and last date.
+- **The number on the Overview tab** is how many things there are to look at, with findings of one kind counted once.
+- **Smaller things:** a log with more than one raid is titled with all of them (Hyjal Summit + Onyxia), the dots in Casts per minute have the same colour as the gap next to them,
+  and talents are only marked when they're the standard build.
+- **New pictures in the README,** and the docs are brought up to date.
+
+## v0.9.44 (1 January 2027)
+
+- **Fewer tank tabs.** Five instead of eight: Survivability, Swings, Mitigation and Cooldowns are now one tab, Survival, with everything they had. Old links still open the right part.
+- **The DPS Overview fits a tablet.** "What the top 10 do differently" was wider than the screen on windows between a phone and a computer in size.
+
+## v0.9.43 (1 January 2027)
+
+- **Next and previous boss.** Arrows beside the boss menu go to the boss before or after.
+- **Switch player without leaving the fight.** The player's name is now a menu with everyone else on that boss: DPS, tanks and healers. It keeps the boss, and the tab if the other player has it.
+- **Sort the whole-raid table.** Click a boss to see who did best there, or who misses most in the consumable views. Click Player for alphabetical order, and again to turn it round. Export CSV follows the order.
+
+## v0.9.42 (1 January 2027)
+
+- **A page that fails is no longer a dead end.** It says in plain words what happened and, when Warcraft Logs has had enough of us, when it opens again. You can try again, go back to your last page or open one of the
+  guild's latest raids. It asks for your own API key only when that would help.
+- **Raid buffs and debuffs at full width.** On the whole-raid page they sit one above the other, so on a normal computer screen every boss shows at once.
+- **Gear no longer calls one player's item "most popular".** When no two of the players you're compared with wear the same item in a slot, it's folded under "No common choice", with what each of them wears.
+
+## v0.9.41 (1 January 2027)
+
+- **No empty comparisons for tanks and healers.** When nobody could be found to compare you with, every number had an empty "Peers" column and a dot that looked like a top score. Now you see just your own numbers,
+  and the Peers tab is left out.
+- **"Nothing stands out" no longer sits above red rows.** When nothing is big enough to fix first, What to look at says how many numbers are a little behind, and the comparison moves up beside who you're compared with.
+- **The boss's swings are easier to tell apart:** warm colours for what hurt (crit, crushing, hit) and cool ones for what you blocked or avoided, also for colour-blind players.
+
+## v0.9.40 (1 January 2027)
+
+- **Every tab starts with its own content.** The header, the key numbers and the comparison buttons are on Overview only. The other tabs, for DPS, healers and tanks, have one line with your most important
+  numbers, where you can still switch boss and, for DPS, who you're compared with. On a phone that saves most of a screen of scrolling per tab. If you died, the line says when; the full note is on Overview.
+  A tab always opens at its top.
+- **Your parse is on the fight page**, in its colour next to your DPS. It's the same number as on your own raid page.
+- **Consumables can be "Partly" right.** Sharing one elixir with the top 10 said "Same as theirs" even when most of them had a second one. Now the row names what's missing and counts as something to look at.
+- **Search on phones and tablets:** a search icon in the top bar, where there was no search before.
+- **Class names and parses are easier to read:** lighter Shaman and Warlock in the dark theme, and darker colours in the light one.
+
+## v0.9.39 (1 January 2027)
+
+From a review of every page, on a computer and on a phone.
+
+- **Raid page:** the median comes right after the name, and bosses have short names, so all of them fit on a computer screen. A new DPS view shows DPS per kill, and is used by itself when Warcraft
+  Logs gave no parses.
+- **On a phone** the recap, tank Mitigation, tank Threat and the raid's healer and tank tables no longer make the page wider than the screen. In wide tables the name stays in place while you scroll, and the
+  edge fades when there's more to see. Ability names no longer run into their bars.
+- **Parses are rounded down**, like on Warcraft Logs, so the number and its colour always agree: 94.6 is a purple 94, not a purple 95. Some parses read one lower than before.
+- **Bosses are called the same on every page**, by their name in the logs: Sylvestris and Stormwraith, Priestess of the Eclipse, The Restoration of Ala'ro and Torment of the Sayaad.
+- **Labels in "What to look at"** open the tab they're about.
+- **Healers:** "Tank preheals that landed usefully" is only compared when you and at least three peers have five or more on the kill. One heal could mark you as behind before. The overheal chart only explains
+  the causes that are in it.
+- **Tanks:** "Bad luck cost −259" is now "Luck in the opener +259", so a plus is good luck. The opener table's column without luck is called "With usual luck".
+- **No peers, or no sim:** the page says why. With no peers it tells whether the boss has no rankings yet, no clean raid was like yours, or nobody of your spec was found in them. The tank sim shows
+  the real error when your log couldn't be fetched, where it used to say your gear was missing.
+- **Smaller things:** sim swaps are listed with the biggest gain first and the three together last, missing enchants name the slot, kill lengths are in minutes and seconds,
+  and when fewer than ten top players could be compared, that is said once, next to the choice of who to compare with.
+
 ## v0.9.38 (1 January 2027) · Windows package
 
 - **More of what was Play is now Luck.** Procs that come by chance are counted one by one against what the sim gives for the same hits or casts, for you and for the top players. Getting more of

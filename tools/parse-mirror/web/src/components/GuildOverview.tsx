@@ -2,10 +2,11 @@ import { useState, type ReactNode } from 'react';
 
 import type { GuildFight, GuildSummary } from '../../../shared/types.ts';
 import { downloadCsv } from '../csv.ts';
-import { bossName, fmt, fmtDate, itemIcon, medianOf as median, wclReportUrl, wclUrl } from '../format.ts';
+import { fmt, fmtDate, fmtParse, itemIcon, medianOf as median, wclReportUrl, wclUrl } from '../format.ts';
+import { clicked, sortRaid, type RaidSort } from '../raidSort.ts';
 import { lowDebuffs, missingBasics, missingConsumes as missing } from '../recap.ts';
 import { Hint } from './Hint.tsx';
-import { DebuffsPanel, GearPanel, PlayerName, RaidBuffsPanel } from './RaidChecks.tsx';
+import { DebuffsPanel, GearPanel, PlayerName, RaidBuffsPanel, bossWord } from './RaidChecks.tsx';
 import { pctClass } from './RaidOverview.tsx';
 import { RaidRecap } from './RaidRecap.tsx';
 import { HealerRaidPanel } from './healer/HealerRaid.tsx';
@@ -17,6 +18,7 @@ type Used = NonNullable<GuildFight['consumes']>['used'][number];
 // What the grid shows per kill.
 const VIEWS = {
   parse: 'Parse',
+  dps: 'DPS',
   all: 'All consumes',
   flask: 'Flask & elixirs',
   food: 'Food',
@@ -53,11 +55,42 @@ function cellState(view: View, c: GuildFight, p: Player): 'bad' | 'half' | '' {
 /** Everyone in a raid on every boss kill: parse or consumes per kill, plus the officer checks. `recap`: the Recap tab instead. */
 export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildSummary; recap: boolean; onRaid: (source: number) => void; onFight: (fight: number, source: number) => void }) {
   const [showAll, setShowAll] = useState(false);
-  const [view, setView] = useState<View>('parse');
+  const [picked, setView] = useState<View>();
+  const [sort, setSort] = useState<RaidSort>();
+  // Without parses (Warcraft Logs couldn't give them) the Parse view is all dashes, so DPS is shown until one is picked.
+  const view = picked ?? (guild.players.some((p) => Object.values(p.fights).some((f) => f.percentile !== undefined)) ? 'parse' : 'dps');
+  /** Parse and DPS are a number per kill, the rest are icons. */
+  const numbers = view === 'parse' || view === 'dps';
   const shown = guild.players.filter((p) => showAll || p.dps);
   const medianOf = (p: Player) => median(Object.values(p.fights).flatMap((f) => (f.percentile !== undefined ? [f.percentile] : [])));
-  const rows = shown.map((p) => ({ p, med: medianOf(p), missed: Object.values(p.fights).reduce((n, f) => n + (missing(f).length ? 1 : 0), 0) }));
-  if (!showAll) rows.sort((a, b) => (b.med ?? -1) - (a.med ?? -1));
+  const medianDps = (p: Player) => median(Object.values(p.fights).map((f) => f.dps));
+  const inOrder = shown.map((p) => ({ p, med: medianOf(p), dps: medianDps(p), missed: Object.values(p.fights).reduce((n, f) => n + (missing(f).length ? 1 : 0), 0) }));
+  if (!showAll) inOrder.sort((a, b) => (view === 'dps' ? (b.dps ?? -1) - (a.dps ?? -1) : (b.med ?? -1) - (a.med ?? -1)));
+  /** Kills with what this view shows, out of the player's kills. */
+  const okKills = (p: Player) => {
+    const kills = Object.values(p.fights);
+    return { ok: kills.filter((c) => iconsFor(view, c).length > 0 && cellState(view, c, p) !== 'bad').length, of: kills.length };
+  };
+  // Numbers: the best first. Consumes: whoever misses most first.
+  const sortValue = (r: (typeof inOrder)[number], by: 'total' | number) => {
+    if (numbers) return !r.p.dps ? undefined : by === 'total' ? (view === 'dps' ? r.dps : r.med) : view === 'dps' ? r.p.fights[by]?.dps : r.p.fights[by]?.percentile;
+    if (by === 'total') return 1 - okKills(r.p).ok / Math.max(1, okKills(r.p).of);
+    const c = r.p.fights[by];
+    return c && { bad: 2, half: 1, '': 0 }[cellState(view, c, r.p)];
+  };
+  const rows = sort ? sortRaid(inOrder, sort, (r) => r.p.name, sortValue) : inOrder;
+  /** A heading that sorts by its column. */
+  const sortable = (by: RaidSort['by'], label: string, more: { className?: string; title?: string } = {}) => {
+    const down = (by === 'name') === !!sort?.flip;
+    return (
+      <th key={by} {...more} aria-sort={sort?.by !== by ? undefined : down ? 'descending' : 'ascending'}>
+        <button className="sort" onClick={() => setSort(clicked(sort, by))} title={`${more.title ? `${more.title}: sort` : 'Sort'} by ${by === 'name' ? 'name' : numbers ? (by === 'total' ? 'median' : VIEWS[view]) : 'what’s missing'}`}>
+          {label}
+          {sort?.by === by && <span aria-hidden>{down ? ' ↓' : ' ↑'}</span>}
+        </button>
+      </th>
+    );
+  };
 
   const dps = guild.players.filter((p) => p.dps);
   const raidMedian = median(dps.flatMap((p) => Object.values(p.fights).flatMap((f) => (f.percentile !== undefined ? [f.percentile] : []))));
@@ -90,7 +123,7 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
   const tooltip = (p: Player, bossName: string, c: GuildFight) => {
     const miss = missing(c);
     return [
-      `${p.name} on ${bossName}: ${fmt(c.dps)} DPS${c.percentile !== undefined ? `, parse ${fmt(c.percentile)}` : ''}`,
+      `${p.name} on ${bossName}: ${fmt(c.dps)} DPS${c.percentile !== undefined ? `, parse ${fmtParse(c.percentile)}` : ''}`,
       c.consumes ? `Buffs: ${names(c.consumes.used) || 'none'}` : 'Out of range at the pull',
       `Potions: ${names(c.potions) || 'none'}`,
       miss.length ? `Missing: ${miss.join(', ')}` : '',
@@ -131,7 +164,7 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
       <section className="kpis four">
         <div className="kpi">
           <span className="eyebrow">Median DPS parse</span>
-          <span className={`kpi-value ${raidMedian !== undefined ? pctClass(raidMedian) : ''}`}>{raidMedian !== undefined ? fmt(raidMedian) : '–'}</span>
+          <span className={`kpi-value ${raidMedian !== undefined ? pctClass(raidMedian) : ''}`}>{raidMedian !== undefined ? fmtParse(raidMedian) : '–'}</span>
           <span className="kpi-sub">Over every DPS player and boss</span>
         </div>
         <div className="kpi">
@@ -171,16 +204,16 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
           <div>
             <h2>Everyone, every boss</h2>
             <p className="sub">
-              {view === 'parse' ? (
+              {numbers ? (
                 <>
-                  Parse per kill. <span className="miss-dot inline" /> missing flask, food or oil; <span className="miss-dot inline half" /> only an elixir for their spec.
+                  {view === 'parse' ? 'Parse' : 'DPS'} per kill. <span className="miss-dot inline" /> missing flask, food or oil; <span className="miss-dot inline half" /> only an elixir for their spec.
                 </>
               ) : (
                 <>
                   What each player had at the pull (potions: drunk during the kill, or just before it while the buff was up at the pull). <span className="cell-bad-swatch" /> missing; <span className="cell-half-swatch" /> only an elixir for their spec missing.
                 </>
               )}{' '}
-              Hover a cell for details; click a name for their raid{view === 'parse' ? ', a cell for the full comparison' : ''}.
+              Hover a cell for details; click a name for their raid{numbers ? ', a cell for the full comparison' : ''}, a heading to sort.
             </p>
           </div>
           <div className="head-actions">
@@ -197,25 +230,17 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
           </div>
         </div>
         <div className="table-scroll">
-          <table className={`t guild ${view === 'parse' ? 'parse-grid' : 'consumes-view'}`}>
+          <table className={`t guild ${numbers ? 'parse-grid' : 'consumes-view'} ${view === 'dps' ? 'dps-grid' : ''}`}>
             <thead>
               <tr>
-                <th>Player</th>
-                {guild.bosses.map((b) => (
-                  <th key={b.fight} className="num boss-col" title={b.name}>
-                    {bossName(b.name)}
-                  </th>
-                ))}
-                <th className="num">{view === 'parse' ? 'Median' : 'Kills'}</th>
+                {sortable('name', 'Player')}
+                {sortable('total', numbers ? 'Median' : 'Kills', { className: 'num' })}
+                {guild.bosses.map((b) => sortable(b.fight, bossWord(b.name), { className: 'num boss-col', title: b.name }))}
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ p, med }) => {
-                const kills = guild.bosses.filter((b) => p.fights[b.fight]);
-                const okKills = kills.filter((b) => {
-                  const c = p.fights[b.fight];
-                  return iconsFor(view, c).length > 0 && cellState(view, c, p) !== 'bad';
-                }).length;
+              {rows.map(({ p, med, dps }) => {
+                const kills = okKills(p);
                 return (
                   <tr key={p.source}>
                     <td className="strong">
@@ -223,11 +248,20 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
                         <PlayerName p={p} />
                       </button>
                     </td>
+                    {numbers ? (
+                      <td className={`num mono strong med ${!p.dps || (view === 'parse' && med === undefined) ? 'muted' : view === 'parse' ? pctClass(med!) : ''}`}>
+                        <span className="cell">{!p.dps ? '–' : view === 'dps' ? fmt(dps ?? 0) : med !== undefined ? fmtParse(med) : '–'}</span>
+                      </td>
+                    ) : (
+                      <td className={`num mono ${kills.ok < kills.of ? 'muted' : 'up-ok'}`}>
+                        {kills.ok}/{kills.of}
+                      </td>
+                    )}
                     {guild.bosses.map((b) => {
                       const c = p.fights[b.fight];
                       if (!c) return <td key={b.fight} className="num muted">·</td>;
                       const title = tooltip(p, b.name, c);
-                      if (view !== 'parse') {
+                      if (!numbers) {
                         const icons = iconsFor(view, c);
                         const state = cellState(view, c, p);
                         return (
@@ -245,9 +279,9 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
                         );
                       }
                       const miss = missing(c);
-                      const label = c.percentile !== undefined && p.dps ? fmt(c.percentile) : '–';
+                      const label = !p.dps ? '–' : view === 'dps' ? fmt(c.dps) : c.percentile !== undefined ? fmtParse(c.percentile) : '–';
                       return (
-                        <td key={b.fight} className={`num mono ${p.dps && c.percentile !== undefined ? pctClass(c.percentile) : 'muted'}`} title={title}>
+                        <td key={b.fight} className={`num mono ${label === '–' ? 'muted' : view === 'parse' ? pctClass(c.percentile!) : ''}`} title={title}>
                           {p.supported ? (
                             <button className="link cell" onClick={() => onFight(b.fight, p.source)}>
                               {label}
@@ -261,13 +295,6 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
                         </td>
                       );
                     })}
-                    {view === 'parse' ? (
-                      <td className={`num mono strong ${med !== undefined && p.dps ? pctClass(med) : 'muted'}`}><span className="cell">{med !== undefined && p.dps ? fmt(med) : '–'}</span></td>
-                    ) : (
-                      <td className={`num mono ${okKills < kills.length ? 'muted' : 'up-ok'}`}>
-                        {okKills}/{kills.length}
-                      </td>
-                    )}
                   </tr>
                 );
               })}
@@ -276,7 +303,7 @@ export function GuildOverview({ guild, recap, onRaid, onFight }: { guild: GuildS
         </div>
       </section>
 
-      <div className="grid-2 raid-checks">
+      <div className="stack raid-checks">
         <RaidBuffsPanel guild={guild} />
         <DebuffsPanel guild={guild} />
       </div>

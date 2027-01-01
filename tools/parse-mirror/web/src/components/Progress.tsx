@@ -1,7 +1,10 @@
+import { useState } from 'react';
+
 import type { ProgressSummary } from '../../../shared/types.ts';
 import { specIcon } from '../brand.ts';
 import { downloadCsv } from '../csv.ts';
-import { fmt, fmtSigned, wclUrl } from '../format.ts';
+import { playerIn, reportInfo } from '../fightNav.ts';
+import { fmt, fmtParse, fmtSigned, fmtTime, wclUrl } from '../format.ts';
 import { Hint } from './Hint.tsx';
 import { classIcon } from './RaidChecks.tsx';
 import { pctClass } from './RaidOverview.tsx';
@@ -17,28 +20,53 @@ function change(kills: Kill[]) {
 
 const date = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
-/** Parse per kill, oldest to newest: a dot in its parse colour per kill, hover for the details. */
-function Sparkline({ kills, unit }: { kills: Kill[]; unit: string }) {
-  const w = 220;
+const details = (k: Kill, unit: string) => `${date(k.startTime)}: parse ${fmtParse(k.percentile)}, ${fmt(k.dps)} ${unit}, ${fmtTime(k.durationSec)}${k.itemLevel ? `, ilvl ${fmt(k.itemLevel)}` : ''}`;
+
+/** Parse per kill, oldest to newest, as wide as its column: a dot in its parse colour per kill, which opens it. */
+function Sparkline({ kills, unit, onOpen }: { kills: Kill[]; unit: string; onOpen: (k: Kill) => void }) {
   const h = 36;
-  const x = (i: number) => (kills.length === 1 ? w / 2 : 5 + (i / (kills.length - 1)) * (w - 10));
+  // In percent, so the line follows the column and the dots stay round.
+  const x = (i: number) => `${kills.length === 1 ? 50 : 2 + (i / (kills.length - 1)) * 96}%`;
   const y = (p: number) => h - 5 - (p / 100) * (h - 10);
-  const last = kills.at(-1)!;
+  const last = kills.length - 1;
   return (
-    <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Parses from ${fmt(kills[0].percentile)} to ${fmt(last.percentile)}`}>
-      <line x1="0" x2={w} y1={y(50)} y2={y(50)} className="spark-mid" />
-      {kills.length > 1 && <polyline points={kills.map((k, i) => `${x(i)},${y(k.percentile)}`).join(' ')} className="spark-line" />}
-      {kills.map((k, i) => (
-        <circle key={i} cx={x(i)} cy={y(k.percentile)} r={i === kills.length - 1 ? 4 : 3} className={`${pctClass(k.percentile)} ${i === kills.length - 1 ? 'last' : ''}`}>
-          <title>{`${date(k.startTime)}: parse ${fmt(k.percentile)}, ${fmt(k.dps)} ${unit}, ${fmt(k.durationSec)} s${k.itemLevel ? `, ilvl ${fmt(k.itemLevel)}` : ''}`}</title>
-        </circle>
-      ))}
-    </svg>
+    <div className="spark-wide">
+      <svg className="spark" width="100%" height={h} role="group" aria-label={`Parses from ${fmtParse(kills[0].percentile)} to ${fmtParse(kills[last].percentile)}`}>
+        <line x1="0" x2="100%" y1={y(50)} y2={y(50)} className="spark-mid" />
+        {kills.slice(1).map((k, i) => (
+          <line key={i} x1={x(i)} y1={y(kills[i].percentile)} x2={x(i + 1)} y2={y(k.percentile)} className="spark-line" />
+        ))}
+        {kills.map((k, i) => (
+          <g
+            key={i}
+            role="button"
+            tabIndex={0}
+            aria-label={`Open the kill on ${details(k, unit)}`}
+            className={pctClass(k.percentile)}
+            onClick={() => onOpen(k)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              e.preventDefault();
+              onOpen(k);
+            }}
+          >
+            <title>{`${details(k, unit)}. Click to open it.`}</title>
+            {/* Easier to hit than the dot itself. */}
+            <circle cx={x(i)} cy={y(k.percentile)} r="12" className="spark-hit" />
+            <circle cx={x(i)} cy={y(k.percentile)} r={i === last ? 5 : 4} className={i === last ? 'last' : ''} />
+          </g>
+        ))}
+      </svg>
+      <div className={`spark-dates ${last ? '' : 'one'}`}>
+        <span>{date(kills[0].startTime)}</span>
+        {last > 0 && <span>{date(kills[last].startTime)}</span>}
+      </div>
+    </div>
   );
 }
 
 /** One character's parses on each boss of the raid tier over time. */
-export function Progress({ progress }: { progress: ProgressSummary }) {
+export function Progress({ progress, onFight }: { progress: ProgressSummary; onFight: (report: string, fight: number, source: number) => void }) {
   const { player, bosses } = progress;
   const unit = progress.metric.toUpperCase();
   const [className, specName = ''] = player.icon.split('-');
@@ -47,6 +75,24 @@ export function Progress({ progress }: { progress: ProgressSummary }) {
   const latest = bosses.map((b) => b.kills.at(-1)!).filter(Boolean);
   const kills = bosses.reduce((n, b) => n + b.kills.length, 0);
   const withIlvl = bosses.flatMap((b) => b.kills).filter((k) => k.itemLevel).sort((a, b) => a.startTime - b.startTime);
+
+  // The character has another ID in every log: looked up when a kill is opened.
+  const [opening, setOpening] = useState(false);
+  const [failed, setFailed] = useState<{ kill: Kill; why: string }>();
+  const open = async (kill: Kill) => {
+    if (opening) return;
+    setOpening(true);
+    setFailed(undefined);
+    try {
+      const source = kill.report === progress.report ? player.source : playerIn(await reportInfo(kill.report), kill.fight, player.name, player.icon);
+      if (source === undefined) setFailed({ kill, why: `${player.name} isn’t in that log under this name.` });
+      else return onFight(kill.report, kill.fight, source);
+    } catch (err) {
+      setFailed({ kill, why: (err as Error).message });
+    } finally {
+      setOpening(false);
+    }
+  };
 
   const exportCsv = () =>
     downloadCsv(`${player.name}-progress.csv`, [
@@ -112,11 +158,19 @@ export function Progress({ progress }: { progress: ProgressSummary }) {
             <div className="panel-head">
               <div>
                 <h2>Every boss</h2>
-                <p className="sub">Parse on each kill, oldest to newest, in Warcraft Logs colours (the dashed line is the 50th percentile). Hover a dot for the kill; click the latest parse to open that log.</p>
+                <p className="sub">Parse on each kill, oldest to newest, in Warcraft Logs colours (the dashed line is the 50th percentile). Hover a dot for the kill; click it to compare that kill here.</p>
+                {failed && (
+                  <p className="warn-text" role="alert">
+                    Couldn’t open the kill on {date(failed.kill.startTime)}: {failed.why}{' '}
+                    <a href={wclUrl(failed.kill.report, failed.kill.fight)} target="_blank" rel="noreferrer">
+                      See it on Warcraft Logs ↗
+                    </a>
+                  </p>
+                )}
               </div>
             </div>
-            <div className="table-scroll">
-              <table className="t">
+            <div className={`table-scroll ${opening ? 'opening' : ''}`} aria-busy={opening}>
+              <table className="t progress-table">
                 <thead>
                   <tr>
                     <th>Boss</th>
@@ -136,14 +190,14 @@ export function Progress({ progress }: { progress: ProgressSummary }) {
                       <tr key={b.encounterId}>
                         <td className="strong">{b.name}</td>
                         <td>
-                          <Sparkline kills={b.kills} unit={unit} />
+                          <Sparkline kills={b.kills} unit={unit} onOpen={(k) => void open(k)} />
                         </td>
                         <td className="num mono">{b.kills.length}</td>
-                        <td className={`num mono ${pctClass(best)}`}>{fmt(best)}</td>
+                        <td className={`num mono ${pctClass(best)}`}>{fmtParse(best)}</td>
                         <td className={`num mono strong ${pctClass(last.percentile)}`}>
-                          <a href={wclUrl(last.report, last.fight)} target="_blank" rel="noreferrer" title={`${date(last.startTime)} · ${fmt(last.dps)} ${unit}`}>
-                            {fmt(last.percentile)}
-                          </a>
+                          <button className="link" onClick={() => void open(last)} title={`${details(last, unit)}. Click to open it.`}>
+                            {fmtParse(last.percentile)}
+                          </button>
                         </td>
                         <td className={`num mono ${t === undefined ? 'muted' : t >= 0 ? 'tone-good' : 'tone-bad'}`}>{t === undefined ? '–' : fmtSigned(t)}</td>
                       </tr>

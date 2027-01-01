@@ -2,13 +2,15 @@ import { Fragment } from 'react';
 
 import type { HealerAnalysis, HealerDeath, HealerRow } from '../../../../shared/types.ts';
 import { specIcon } from '../../brand.ts';
-import { abilityIcon, fmt, fmtTime, wclUrl } from '../../format.ts';
+import { abilityIcon, fmt, fmtSigned, fmtTime, wclUrl } from '../../format.ts';
 import { Hint, Tip } from '../Hint.tsx';
 
 export const fmtRow = (format: HealerRow['format'], v: number | null) =>
   v === null
     ? '–'
-    : format === 'pct'
+    : format === 'signed'
+      ? fmtSigned(v)
+      : format === 'pct'
       ? `${Math.round(v * 100)}%`
       : format === 'sec'
         ? `${v.toFixed(1)} s`
@@ -33,11 +35,36 @@ export function rowTone(r: HealerRow) {
   return diff > 0 === r.higherIsBetter ? 'good' : 'bad';
 }
 
-/** You vs the peers: grey bar = peer range, line = median, dot = you. `byTone` puts what you're behind on first, under headings. */
+/** How many of the judged rows you're behind on. */
+export const behindOn = (rows: HealerRow[]) => rows.filter((r) => rowTone(r) === 'bad').length;
+
+/** You vs the peers: grey bar = peer range, line = median, dot = you. `byTone` puts what you're behind on first, under headings. With no peers: just your numbers. */
 export function RowTable({ title, subtitle, rows, peers, byTone }: { title: string; subtitle?: string; rows: HealerRow[]; peers: { name: string }[]; byTone?: boolean }) {
   if (!rows.length) return null;
+  if (!peers.length)
+    return (
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <h2>{byTone ? 'Your numbers' : title}</h2>
+            {subtitle && <p className="sub">{subtitle}</p>}
+          </div>
+        </div>
+        <dl className="own-numbers">
+          {rows.map((r) => (
+            <div key={r.key}>
+              <dt>
+                {r.label}
+                {r.hint && <Hint text={r.hint} />}
+              </dt>
+              <dd className="num strong">{fmtRow(r.format, r.you)}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    );
   const groups =
-    byTone && peers.length
+    byTone
       ? [
           { head: 'Behind your peers', tone: 'bad' },
           { head: 'About level', tone: 'neutral' },
@@ -83,7 +110,9 @@ export function RowTable({ title, subtitle, rows, peers, byTone }: { title: stri
               const vals = r.peers.filter((v): v is number => v !== null);
               const all = [...vals, r.you ?? 0, r.median ?? 0];
               const max = Math.max(...all, r.format === 'pct' ? 0.05 : 1) * 1.08;
-              const pos = (v: number) => `${(Math.max(0, v) / max) * 100}%`;
+              // Only luck goes below zero; every other bar starts at it.
+              const lo = Math.min(0, ...all) * 1.08;
+              const pos = (v: number) => `${((v - lo) / (max - lo)) * 100}%`;
               const tone = rowTone(r);
               const tip = peers.map((p, i) => `${p.name}: ${fmtRow(r.format, r.peers[i] ?? null)}`).join('\n');
               return (
@@ -96,11 +125,15 @@ export function RowTable({ title, subtitle, rows, peers, byTone }: { title: stri
                   </div>
                   <div className={`num strong tone-${tone}`}>{fmtRow(r.format, r.you)}</div>
                   <div className="num">{fmtRow(r.format, r.median)}</div>
-                  <div className="rangebar" title={tip}>
-                    {vals.length > 0 && <div className="range" style={{ left: pos(Math.min(...vals)), width: `calc(${pos(Math.max(...vals))} - ${pos(Math.min(...vals))})` }} />}
-                    {r.median !== null && <div className="median-tick" style={{ left: pos(r.median) }} />}
-                    {r.you !== null && <div className={`you-dot tone-${tone}`} style={{ left: pos(r.you) }} />}
-                  </div>
+                  {vals.length > 0 || r.median !== null ? (
+                    <div className="rangebar" title={tip}>
+                      {vals.length > 0 && <div className="range" style={{ left: pos(Math.min(...vals)), width: `calc(${pos(Math.max(...vals))} - ${pos(Math.min(...vals))})` }} />}
+                      {r.median !== null && <div className="median-tick" style={{ left: pos(r.median) }} />}
+                      {r.you !== null && <div className={`you-dot tone-${tone}`} style={{ left: pos(r.you) }} />}
+                    </div>
+                  ) : (
+                    <div className="rangebar none muted small">No peer has a number here</div>
+                  )}
                 </div>
               );
             })}
@@ -130,7 +163,7 @@ export function SpellTable({ analysis: a }: { analysis: HealerAnalysis }) {
         </div>
       </div>
       <div className="table-scroll">
-        <table className="t spell-table">
+        <table className="t spell-table pin">
           <thead>
             <tr>
               <th>Spell</th>
@@ -212,7 +245,7 @@ export function PeerTable({ analysis: a }: { analysis: HealerAnalysis }) {
         </div>
       </div>
       <div className="table-scroll">
-        <table className="t">
+        <table className="t pin">
           <thead>
             <tr>
               <th>Healer</th>

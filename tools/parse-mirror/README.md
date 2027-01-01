@@ -9,7 +9,7 @@ kill length, adds, play and luck, and what you should fix first.
 Made by Nordens Paris for **WoW Forever** (forever.warcraftlogs.com), with WoWSims Forever as
 the sim: Hyjal Summit, Barrow Deeps and Onyxia. You're compared with the top 10 on the boss, or, for a boss nobody
 has killed yet, with other logs of it or the sim of your own setup ([docs/forever.md](docs/forever.md)). The pictures
-below are from the guild's Hyjal Summit raid of 10 December 2026.
+below are from the guild's Hyjal Summit raids of 10 and 30 December 2026.
 
 **Supported specs:** Fury and Arms Warrior, Assassination, Combat and Subtlety Rogue, Enhancement
 Shaman, Retribution Paladin, Feral Druid (cat), Elemental Shaman, Arcane, Fire and Frost Mage, Affliction, Demonology and Destruction Warlock, Shadow Priest, Balance Druid and Beast Mastery, Marksmanship and Survival Hunter with full analysis and sim. Every DPS spec is now ported to Forever.
@@ -40,21 +40,25 @@ press **Analyze**. What you get depends on the link:
 | only the report | Every player on every boss ([section 8](#8-the-whole-raid)) |
 
 The first analysis of a kill takes 10–30 seconds to fetch. Sims then run in your own browser
-and take 10–40 seconds depending on the computer (the first time the sim is downloaded, 7 MB). Under the field are the guild's five newest raids and
-example kills to try.
+and take 10–40 seconds depending on the computer (the first time the sim is downloaded, 7 MB). Under the field are the guild's five newest raids and,
+on your first visit, example kills to try.
 
 ### 2. Overview: what should I fix first?
 
 ![Overview](docs/images/02-overview.png)
 
-At the top are the fight and your key numbers against the top 10's median: DPS, kill time, item level, time spent
+At the top are the fight and your key numbers against the top 10's median: DPS with your parse next to it, kill time, item level, time spent
 casting (or GCD use for melee) and **execution**, that is how well you played your own setup
 (see [section 5](#5-sim-what-is-the-difference-worth)).
 
 The **Boss** menu next to it switches to another boss in the same raid for the same player (kills
-first, then wipes), so you can go through the bosses without pasting a new link.
+first, then wipes), so you can go through the bosses without pasting a new link. The arrows beside it go to the one before or after.
+The player's name is a menu too, with everyone else on that boss: DPS, tanks and healers. It keeps the boss, and the tab if the other player has it.
 
-If you died on the kill, a red bar under the header says so on every tab: when you died, how long you were dead and
+The other tabs start with one line instead: your DPS, execution and parse, the boss menu, and a menu for who you're compared with.
+The healer and tank pages do the same with their own key numbers.
+
+If you died on the kill, a red bar under the header says so, and the line on the other tabs has it in short: when you died, how long you were dead and
 how much of the kill that was, and when a resurrection brought you back. Your DPS counts the whole kill, so the time
 you were dead pulls it down; **Time dead** in the DPS gap shows by how much. Execution, idle time, casts per minute, cast
 efficiency and uptimes only count the time you were alive. The healer and tank pages show the same bar.
@@ -116,15 +120,16 @@ as a share of the kill, since a longer kill moves everything back. Shaded green 
 damaged, and for melee the line under a row is Windfury Totem, with gaps where it was down or out of range.
 
 **A warlock's Infernal** is checked too. If the top 10 summoned one on the boss and you didn't, a finding says how many
-did and what it would have added to your DPS. The sim can't summon one, so that's measured from their logs: the landing,
-and the damage their Infernals did per second, over your kill, less the casting time and mana it costs you. Inferno has a 1-hour
+did and what it would have added to your DPS. That's measured from their logs: the landing,
+and the damage their Infernals did per second, over your kill, less the casting time and mana it costs you if they summoned it in the fight. Inferno has a 1-hour
 cooldown, so it's only something to fix when you used none within an hour of the pull, before or after. Otherwise a note says
 which boss yours went to. One summoned just before a pull counts too: its cast isn't in the log, but the Infernal is.
 
 ![Consumables](docs/images/14-consumables.png)
 
 **Consumables** shows per category what you used, what the top 10 used, and how many of them
-used anything. The differences are at the top. "Show every player's consumables" shows every player side
+used anything. The differences are at the top. **Partly** means you share an item with them but not one that most of them had too,
+like a second elixir; the row names it. "Show every player's consumables" shows every player side
 by side.
 
 ### 5. Sim: what is the difference worth?
@@ -211,6 +216,7 @@ for a raid boss. Under the cap costs misses; far over is rating that could have 
 
 **Gear** shows the slots where you differ from the most popular item among the top 10: first the ones that only need
 an enchant, then the different items. What you share with them is folded into one row of icons; click it for the list.
+Slots where no two of them wear the same are folded too, under **No common choice**.
 Hover over an item for the Wowhead tooltip. Missing enchants are also findings.
 
 ### 7. Compare with "Same gear, a step ahead"
@@ -249,16 +255,18 @@ With a link with only `source=` you get **your raid**:
 ![Progress](docs/images/17-progress.png)
 
 **Progress over time** shows your parses on each boss in the raid tier, kill by kill. Healers see
-their healing parses.
+their healing parses. Click a dot, or the latest parse, to open that kill.
 
 ![Everyone in the raid](docs/images/18-guild.png)
 
 **Everyone in this raid** (or a plain report link) is an officer report for the whole raid:
 
-- **Everyone, every boss:** parse per kill. A red dot means missing flask, food or
-  oil, or the wrong flask; a yellow dot that only an elixir for their spec was missing. The menu switches to consumables as icons:
+- **Everyone, every boss:** each player's median parse and the parse per kill. A red dot means missing flask, food or
+  oil, or the wrong flask; a yellow dot that only an elixir for their spec was missing. The menu switches to DPS per kill (used by itself when Warcraft Logs has no parses), or to consumables as icons:
   everything at once, or only flask & elixirs, food, weapon oil/stone, scrolls or potions & runes.
   A red cell is something that was missing (for potions: a DPS player without), yellow only an elixir.
+  Click a boss to see who did best there (who misses most, in the consumable views), **Player** for alphabetical order, and again to turn it round.
+  **Export CSV** follows the order.
 - **Raid buffs** and debuffs that were on target on every kill are folded into one line; click it to see them.
 - **Debuffs on the boss:** uptime per kill for the debuffs the raid can bring: those that raise everyone's damage
   (Sunder/Expose Armor, Faerie Fire or Curse of Recklessness, Curse of the Elements, the Judgements, Hunter's Mark),
@@ -333,8 +341,8 @@ spec in the same kill, marked **Your own kill**: the same raid and fight, but of
 
 **What's rated, and what's only context.** Healing per mana (over the mana you spent on heals; also per spell), overheal you
 chose yourself, potions, runes and cooldowns, time under 10 % mana, time spent casting, time lost to cancelled casts, time without
-casting while someone you heal was under 70 %, reaction time, the share of drops below 50 % you answered, saves and preheals on tanks are
-compared. Times are shares of the fight (and saves per minute), and the peers' potions and cooldowns are scaled to your kill's length, because their kills are shorter or
+casting while someone you heal was under 70 %, reaction time, the share of drops below 50 % you answered, saves and preheals on tanks
+(from five on a kill) are compared. Times are shares of the fight (and saves per minute), and the peers' potions and cooldowns are scaled to your kill's length, because their kills are shorter or
 longer than yours. HPS, share of the raid's healing, total overheal, mana left, mana spent on dispels and totems, and how many players had your
 Rejuvenation, Renew or Riptide at a time are only context, because
 they depend on the raid. Missing potions only count against you if you were under 40 % mana at some point, and cooldowns only if you have the
@@ -360,7 +368,7 @@ the raid; why is in [healer-score.md](docs/healer-score.md).
 **The tabs:**
 
 - **Overview:** Fix first, other findings, who you're compared with, and every number against peers, with what
-  you're behind on first.
+  you're behind on first. If nobody could be found to compare you with, you see just your own numbers, and there's no Peers tab.
 - **Mana:** the mana curve against the peers' median and range (stretched to the same length), when you used cooldowns
   and potions and with how much mana, and where the mana came from.
 - **Spells:** casts per minute, share of your healing, healing per mana and overheal per spell, against peers, and each rank on
@@ -415,7 +423,7 @@ another enemy than you (you had the adds, they had the boss) only count for gear
   health (from the log, raid buffs and form included), Stoneshield potions (effective health is without their armor, and without the 25% from a healer's crit), avoided hits, and whether you're crit immune
   (defense and Anticipation against the boss's 5.6 %: 440 defense). A warrior is crit immune with Shield Block up,
   so for warriors crits while Shield Block was down count, not defense from gear. A bear's or paladin's crits are
-  context, as nothing they press surely stops them. The Survivability tab shows how much of your
+  context, as nothing they press surely stops them. The Survival tab shows how much of your
   gear's stats goes to survival rather than threat.
 - **The boss's hits:** how each hit landed: crit, crushing blow, hit, block, parry, dodge, miss.
   Crushing blows hit for 150 %. A warrior with Shield Block up can't get them, a paladin with Holy Shield up gets fewer
@@ -454,7 +462,9 @@ Damage taken per second and how hard the boss hits are context: the boss, the he
 A bear off-tanking adds often has the cat's "Druid-Feral" icon in the log; if it took a fifth of the raid's melee
 and was in bear form longer than in Cat Form, it counts as a tank on the raid and tank pages.
 
-**The tabs:** Overview, Survivability, Swings, Mitigation, Threat, Cooldowns, Sim and Peers.
+**The tabs:** Overview, Survival, Threat, Sim and Peers. Survival has your effective health and gear, how the boss's swings landed, your
+mitigation and your cooldowns; links to the tabs these used to be still open it at the right part. For the swings, warm colours are the
+ones that hurt (crit, crushing, hit) and cool ones those you blocked or avoided.
 
 ![The boss's hits](docs/images/27-tank-swings.png)
 
@@ -502,7 +512,9 @@ and items WoWSims doesn't know are left out and named under the tab.
 
 - Every view has its own address, so you can share a link on Discord, and the back button works.
   `&vs=peers` picks "Same gear, a step ahead", `&tab=Sim` opens a specific tab.
-- The landing page offers to continue where you left off.
+- If a page can't be made, it says why, and when Warcraft Logs opens again if it's had too many lookups. You can try again, go back or open
+  one of the guild's latest raids.
+- The landing page offers to continue where you left off, right under the search field, with the characters you opened last below it.
 - **API key** at the top right shows the usage of the Warcraft Logs quota, and lets you use your own
   key if the server's is used up. Your key is only stored in your browser and only sent with your own
   requests; the server never stores or logs it.
@@ -517,7 +529,7 @@ particular to each class, and what the sim assumes. Every DPS spec is ported to 
 | Class | Specs | Particular |
 |---|---|---|
 | Warrior | Fury, Arms | Rage from damage taken (standing in boss AoE is a strategy), which the sims replay from the log with the Enrages it started. Recklessness, Death Wish and Retaliation are simmed at your own times, or not at all if you didn't use them. Fury: APL by weapon (two one-handers or a two-hander). Arms: Mortal Strike, Slam, Overpower, Rend and Spearing Strike in Battle Stance. Sunder Armor, Hamstring and stance dance are only simmed if you did them more than in passing. Weapon skill is shown (race and gear count). The sim starts with the rage you had at the pull (from the log's rage graph; 0 if you had waited). If you took at least a third of the boss's melee damage, the page says you tanked, and doesn't judge your rotation. |
-| Warlock | Affliction, Demonology, Destruction | The sim's build is picked from your talents: Affliction with Wrack (or SM/Ruin without), Demonology with Searing Pain (Fire Brand) or Shadow Bolt (Shadow Brand), or Destruction (Incinerate, Conflagrate, Shadowburn). Your demon, Demon Armor and your curse (Elements, Recklessness or Weakness) come from the log. The log almost never shows Demonic Sacrifice, so with the talent you're simmed with the build's sacrifice (Imp for Affliction and Shadow Brand, Succubus for Fire Brand), unless your DoTs ticked about 13 % smaller than on your other boss fights in the log with the same consumables: then it's a finding and a what-if; Banes are cast by the rotation, Bane of Doom only when the fight is long enough for it to tick. An Imp that did no damage (phase shift for Blood Pact) isn't counted as out. Suppression gives 1 % hit per rank. An Infernal isn't in the sim: its damage is left out where your DPS is compared with a sim, and a missing one is a finding with its DPS measured from the top 10's logs. |
+| Warlock | Affliction, Demonology, Destruction | The sim's build is picked from your talents: Affliction with Wrack (or SM/Ruin without), Demonology with Searing Pain (Fire Brand) or Shadow Bolt (Shadow Brand), or Destruction (Incinerate, Conflagrate, Shadowburn). Your demon, Demon Armor and your curse (Elements, Recklessness or Weakness) come from the log. The log almost never shows Demonic Sacrifice, so with the talent you're simmed with the build's sacrifice (Imp for Affliction and Shadow Brand, Succubus for Fire Brand), unless your DoTs ticked about 13 % smaller than on your other boss fights in the log with the same consumables: then it's a finding and a what-if; Banes are cast by the rotation, Bane of Doom only when the fight is long enough for it to tick. An Imp that did no damage (phase shift for Blood Pact) isn't counted as out. Suppression gives 1 % hit per rank. Your Infernal comes in the sim when you summoned it, and a missing one is a finding with its DPS measured from the top 10's logs. |
 | Mage | Arcane, Fire, Frost | The sim's rotation is picked from your talents: Arcane (Arcane Wrath, Missile Barrage, Arcane Blast), Arcane with Fire fill (Pyroblast on Heating Up), Fire (Scorch to five stacks, Fire Blast, Fireball), Frostfire Bolt if you cast it from a Fire or Arcane build, or Frost (Frostbolt, Cone of Cold on Winter's Chill, Ice Lance, Ice Barrier for Frigid Power) when Frost is your deepest tree, Frostfire Bolt or not. Your armor comes from the log; Arcane Power and Combustion are used when you used them. Arcane Missiles is logged as one cast per missile and counted as one cast per channel. The hit cap is 17 % against a raid boss; Precision gives 2 % per rank. |
 | Priest | Shadow | The sim's rotation: Shadow Word: Pain and Devouring Plague kept up, Mind Blast and Shadow Word: Death on cooldown, Starshards when it beats Mind Flay, Inner Focus with Mind Flay, Mind Flay clipped after the third tick. Adds get Shadow Word: Pain. The sim doesn't cast Vampiric Embrace (it heals the party). Your race's own spells (Elune's Light, Eureka!, Shadowguard) are used when you have them. Shadow Focus gives 1 % Shadow hit per rank. |
 | Shaman | Enhancement, Elemental | Enhancement: the sim's rotation: Stormstrike, Flame Shock, Earth Shock, Lightning Bolt at five Maelstrom Weapon stacks and Fire Nova. The sim drops Windfury, Strength of Earth, Mana Spring and Magma Totem itself, so other shamans' totems of those kinds don't count on top, and it keeps Water Shield up. Your imbue is found from your damage (Windfury Weapon when the log doesn't show one). Rage of the Farseer is used when you used it. Elemental: the sim's rotation with Flame Shock kept up, Lightning Mastery (Forever's Elemental Mastery) at your own time, Chain Lightning outside Lightning Mastery, otherwise Lightning Bolt, and Searing Totem kept down; Mana Tide under half mana when you have the talent. Both specs drop Strength of Earth, Windfury and Mana Spring Totem themselves, so other shamans' totems of those kinds don't count on top. Tidal Focus gives 1 % hit per rank. |

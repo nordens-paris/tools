@@ -189,7 +189,7 @@ export async function runScenarios(
       },
       {
         key: 'all',
-        label: 'All of the above',
+        label: 'Gear, consumes and raid buffs together',
         description: `${best.fight.name}'s gear, plus the ${group.short.toLowerCase()} consumes and raid buffs, together.`,
         player: { ...yourSetup, consumes: consumes.list, flags: consumes.flags, conjuredId: consumes.conjuredId, gear: best.combatant!.gear },
         env: withConsumablesFrom(raidBuffs.env, topConsumeSources, durationSec),

@@ -95,12 +95,13 @@ export function withGroupCooldowns(you: PlayerFightRaw, top: PlayerFightRaw[], s
   const changes: string[] = [];
   const used: string[] = [];
   const cooldowns = own.timing.cooldowns.map((mine, i) => {
-    const { name } = spec.sim.timedCooldowns![i];
+    const { name, prepullSec, onlyIfUsed } = spec.sim.timedCooldowns![i];
     const theirs = top.map((t) => first(t, name)).filter((t) => t !== undefined);
-    if (!top.length || theirs.length < Math.max(2, top.length / 2) || mine.prepull || cantCast(you, spec, name)) return mine;
+    if (!top.length || theirs.length < Math.max(2, top.length / 2) || mine.prepull || (onlyIfUsed && mine.atSec === undefined) || cantCast(you, spec, name)) return mine;
     const atSec = median(theirs);
     if (atSec >= you.fight.durationSec || (mine.atSec !== undefined && Math.abs(mine.atSec - atSec) <= SAME_USE_SEC)) return mine;
-    changes.push(`${name}: ${mine.atSec === undefined ? 'not used' : fmtClock(mine.atSec)} → ${fmtClock(atSec)}`);
+    const when = (sec: number) => (prepullSec && sec === 0 ? 'before the pull' : fmtClock(sec));
+    changes.push(`${name}: ${mine.atSec === undefined ? 'not used' : when(mine.atSec)} → ${when(atSec)}`);
     used.push(name);
     return { ...mine, atSec };
   });

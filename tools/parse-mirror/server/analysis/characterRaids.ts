@@ -3,6 +3,7 @@
 import type { CharacterRaid, CharacterRaids } from '../../shared/types.ts';
 import { BadRequest } from '../errors.ts';
 import { raidOf } from '../game.ts';
+import { encounterName } from '../raids.ts';
 import type { WclV2 } from '../wcl/v2.ts';
 
 /** The same kill in two people's logs is pulled within this of each other (as parseOf in characters.ts). */
@@ -44,7 +45,7 @@ export async function characterRaids(v2: Pick<WclV2, 'characterReports' | 'repor
       zones: [...new Set(mine.map((k) => raidOf(k.encounterId)!))],
       source: me.id,
       icon: me.icon,
-      kills: mine.map((k) => ({ fight: k.id, name: k.name, durationSec: (k.end - k.start) / 1000 })),
+      kills: mine.map((k) => ({ fight: k.id, name: encounterName(k.encounterId, k.name), durationSec: (k.end - k.start) / 1000 })),
     });
   }
   raids.sort((a, b) => b.startTime - a.startTime);

@@ -89,7 +89,7 @@ the command line sim `bin/wowsimcli.exe` (sims on the pc's own cores).
   `node_modules` move along. It checks the download against the SHA-256 digest GitHub gives every release asset
   (or a `parse-mirror-windows.zip.sha256` asset, for a release without digests) and stops if it doesn't match.
 - Build the package from a committed tree with `node scripts/package-windows.mjs parse-mirror-vX.Y` (writes
-  `dist-windows/parse-mirror-windows.zip`, about 23 MB, and its checksum in `parse-mirror-windows.zip.sha256`) and
+  `dist-windows/parse-mirror-windows.zip`, about 36 MB, and its checksum in `parse-mirror-windows.zip.sha256`) and
   attach the zip to the release as an asset. GitHub works out the digest the updater checks by itself; the `.sha256`
   file doesn't need uploading.
 
@@ -254,3 +254,6 @@ name visitors use to `.env`: `PUBLIC_HOST=parses.example.com` (several with comm
 npm run dev                          # in one terminal
 npx tsx scripts/screenshots.ts       # in another; needs Chrome or Edge
 ```
+
+Look at every picture afterwards. A tank or healer page whose peers are gone from the rankings has no comparison to show; pick a
+newer kill at the top of the script.

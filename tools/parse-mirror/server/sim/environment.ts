@@ -188,6 +188,11 @@ const DEBUFFS: Rule[] = [
   { ids: [440667], names: ['Vindication'], minUptime: 40, field: 'vindication', value: true, label: 'Vindication' },
   { ids: [11581], names: ['Thunder Clap'], minUptime: 40, field: 'thunderClap', value: true, label: 'Thunder Clap' },
 ];
+/**
+ * Flame Buffet, which an Arcanite Dragonling stacks on the boss: 80 more fire damage taken a stack. By ID, as several bosses have a Flame Buffet of their
+ * own. The sim takes how many other raiders brought one and has them all summoned at the pull, so the count is the log's and the stacks are the sim's.
+ */
+export const DRAGONLING_BUFFET = 9658;
 /** The spell IDs of the debuffs the sims know, for what each boss had in a fight with several. */
 export const SIM_DEBUFF_IDS = DEBUFFS.flatMap((r) => r.ids ?? []);
 /** Those that lower armor: a second boss's armor is measured with them taken off already. */
@@ -291,6 +296,8 @@ export interface EnvironmentOptions {
   baseStats?: { strength: number; agility: number };
   /** Mana a boss mechanic paid for (Power Overwhelming), as MP5 over the fight. */
   freeMana?: { name: string; uptimePct: number; mp5: number; hastePct?: number };
+  /** Other raiders' Arcanite Dragonlings in the fight, if they got Flame Buffet on the boss. */
+  dragonlings?: number;
 }
 
 export function buildEnvironment(buffs: AuraUptime[], bossDebuffs: AuraUptime[], opts: EnvironmentOptions = {}): SimEnvironment {
@@ -321,6 +328,10 @@ export function buildEnvironment(buffs: AuraUptime[], bossDebuffs: AuraUptime[],
   apply(INDIVIDUAL, buffs, env.individualBuffs, env.detected);
   const debuffs = slotAuras(bossDebuffs, DEBUFF_SLOTS, opts.durationSec);
   apply(DEBUFFS, debuffs, env.debuffs, env.detected);
+  if (opts.dragonlings) {
+    env.debuffs.arcaniteDragonlings = opts.dragonlings;
+    env.detected.push(`${LABELS.arcaniteDragonlings} ×${opts.dragonlings} (from other raiders)`);
+  }
   if (opts.durationSec) {
     env.partialDebuffs = partialAuras(DEBUFFS, debuffs, opts.durationSec);
     env.partialBuffs = partialAuras(TIMED_TOTEMS, buffs.filter((b) => b.fromShaman), opts.durationSec);
@@ -384,6 +395,7 @@ const LABELS: Record<string, string> = {
   powerInfusions: 'Power Infusion',
   innervates: 'Innervate',
   manaTideTotems: 'Mana Tide Totem',
+  arcaniteDragonlings: 'Arcanite Dragonling',
 };
 
 /** The sim's fields of each shared slot, and the settings they're in. */

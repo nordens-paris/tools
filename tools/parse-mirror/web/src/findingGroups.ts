@@ -40,6 +40,9 @@ function merge(list: AnyFinding[]): FindingGroup {
   return { severity, area: first.area, title: TITLE[first.group.key], detail, fix, group: first.group, count: list.length, titles };
 }
 
+/** What there is to look at on Overview, for its tab: one of a kind, without what only explains the numbers. */
+export const toLookAt = (findings: AnyFinding[]) => groupFindings(findings).filter((g) => g.severity !== 'info').length;
+
 /** Findings with those of one kind merged: by impact, then the ones that cover most. */
 export function groupFindings(findings: AnyFinding[]): FindingGroup[] {
   const byKey = new Map<string, AnyFinding[]>();

@@ -104,7 +104,7 @@ export async function compareHealer(
     const own = sameKillPeers(model, source, spec.icon);
     if (own.length) {
       peers.push(...own);
-      const why = group.raidsChecked ? `No consistent ${spec.label}s were found in clean raids like yours on this boss` : 'Warcraft Logs has no raid rankings for this boss yet';
+      const why = group.match === 'none' ? group.description.slice(0, -1) : `No consistent ${spec.label}s were found in clean raids like yours on this boss`;
       group = {
         ...group,
         match: 'raid',
@@ -212,6 +212,11 @@ const ANY_BOSS = ['potions', 'cooldowns', 'cancelLost', 'es', 'lb', 'lb3'];
 const perMin = (h: HealerMetrics, casts: number) => (h.durationSec > (h.deadSec ?? 0) ? casts / ((h.durationSec - (h.deadSec ?? 0)) / 60) : 0);
 const allCasts = (h: HealerMetrics) => perMin(h, h.spells.reduce((s, x) => s + x.casts, 0));
 
+/** Fewer preheals than this on a kill, or fewer peers with that many, say nothing. */
+const MIN_PREHEALS = 5;
+const MIN_PREHEAL_PEERS = 3;
+const preheals = (h: HealerMetrics) => (h.tankPreheal && h.tankPreheal.preheals >= MIN_PREHEALS ? (h.tankPreheal.prehealEffective ?? null) : null);
+
 export function judgedRows(you: HealerMetrics, peers: HealerMetrics[]): HealerRow[] {
   const rows = [
     row('hpm', 'Healing per mana', you, peers, (h) => h.mana?.healPerMana, 'dec', true, 'Effective healing per point of mana spent on heals. Mana on dispels, totems and damage is left out and shown under Context.'),
@@ -226,7 +231,7 @@ export function judgedRows(you: HealerMetrics, peers: HealerMetrics[]): HealerRo
     dropRow('answered', 'Drops you answered', you, peers, (r) => r.answered, 'Of the times a player you heal dropped below 50%, how often a heal, shield or heal over time from you landed on them within 6 s.'),
     dropRow('first', 'First to heal after a drop', you, peers, (r) => (r.firstResponder ?? 0) * r.drops, 'Drops from while you were dead aren’t counted.'),
     row('saves', 'Saves per minute', you, peers, (h) => (h.durationSec ? h.saves / (h.durationSec / 60) : null), 'dec', true, 'Someone under 25% your heal brought back, who lived 5 more seconds.'),
-    row('preheal', 'Tank preheals that landed usefully', you, peers, (h) => h.tankPreheal?.prehealEffective, 'pct', true),
+    ...(preheals(you) !== null && nums(peers.map(preheals)).length >= MIN_PREHEAL_PEERS ? [row('preheal', 'Tank preheals that landed usefully', you, peers, preheals, 'pct', true, `Heals you started while the tank was at 90% health or more, to land after the next hit: how much of them wasn’t overheal. Shown from ${MIN_PREHEALS} of them on a kill.`)] : []),
     row('es', 'Earth Shield uptime', you, peers, upkeep('Earth Shield'), 'pct', true),
     row('lb', 'Lifebloom uptime (main target)', you, peers, upkeep('Lifebloom'), 'pct', true),
     row('lb3', 'Lifebloom at 3 stacks', you, peers, upkeep('Lifebloom', 'stack3'), 'pct', true),

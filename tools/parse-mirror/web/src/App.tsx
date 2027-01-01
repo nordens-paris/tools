@@ -1,11 +1,11 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 
-import type { AnalysisResult, CharacterRaids, GuildSummary, HealerAnalysis, HealerTab, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankTab } from '../../shared/types.ts';
+import type { AnalysisResult, CharacterRaids, GuildSummary, HealerAnalysis, HealerTab, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankSection, TankTab } from '../../shared/types.ts';
 import { deathOf } from '../../shared/death.ts';
-import { ApiError, analyze, getCharacterRaids, getGuild, getProgress, runSim } from './api.ts';
+import { analyze, getCharacterRaids, getGuild, getProgress, runSim } from './api.ts';
 import { raidSummary, roleAnalysisHere } from './roles.ts';
 import { stopTankSimsExcept } from './tankSims.ts';
-import { KEY_CHANGED, getApiKey, openKeyForm } from './apiKey.ts';
+import { KEY_CHANGED, getApiKey } from './apiKey.ts';
 import { preloadSim, runBrowserSims } from './browserSims.ts';
 import { rememberCharacter } from './characters.ts';
 import { game } from './game.ts';
@@ -21,6 +21,7 @@ import { ComparePicker } from './components/ComparePicker.tsx';
 import { Cooldowns } from './components/Cooldowns.tsx';
 import { DeathBanner } from './components/DeathBanner.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { ErrorPanel } from './components/ErrorPanel.tsx';
 import { Findings } from './components/Findings.tsx';
 import { FightNote } from './components/FightNote.tsx';
 import { FixFirst, useFixFirst } from './components/FixFirst.tsx';
@@ -36,8 +37,13 @@ import { SummaryCards } from './components/SummaryCards.tsx';
 import { ThemeToggle } from './components/ThemeToggle.tsx';
 import { TopDifferences } from './components/TopDifferences.tsx';
 import { TopPlayers } from './components/TopPlayers.tsx';
+import { toLookAt } from './findingGroups.ts';
+import { TAB_OF_AREA } from './fixFirst.ts';
+import { DpsBar } from './components/DpsBar.tsx';
+import { FightNavContext } from './fightNav.ts';
 import { GroupContext } from './group.ts';
-import { HEALER_TABS, tankTabs } from './roleTabs.ts';
+import { healerTabs, roleTab as roleTabOf, tankTabs } from './roleTabs.ts';
+import { pageError, type PageError } from './pageError.ts';
 import { parseRoute, rememberLast, routeUrl, type Route } from './route.ts';
 import { healerEveningOf } from './healerEvening.ts';
 import { eveningOf } from './tankEvening.ts';
@@ -60,7 +66,7 @@ type Tab = (typeof TABS)[number];
 const asTab = (t?: string): Tab => (TABS as readonly string[]).includes(t ?? '') ? (t as Tab) : 'Overview';
 /** Healer and tank analyses: no sims, their own tabs. */
 type RoleAnalysis = HealerAnalysis | TankAnalysis;
-const roleTabs = (x: RoleAnalysis): string[] => (x.kind === 'healer' ? HEALER_TABS : tankTabs(x));
+const roleTabs = (x: RoleAnalysis): string[] => (x.kind === 'healer' ? healerTabs(x) : tankTabs(x));
 /** Analyses kept for back and forward; each can be megabytes. */
 const KEPT_ANALYSES = 20;
 /** An analysis the server forgot is run again by itself at most this often; after that the visitor is asked. */
@@ -86,9 +92,7 @@ export function App() {
   const [progress, setProgress] = useState<ProgressSummary>();
   const [character, setCharacter] = useState<CharacterRaids>();
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>();
-  // The last error asked for the visitor's own key; saving one retries the page.
-  const [needsKey, setNeedsKey] = useState(false);
+  const [error, setError] = useState<PageError>();
   // Whether the page shown would look different with the visitor's own key (retried when one is saved).
   const keyRetry = useRef(false);
   const [sim, setSim] = useState<SimResult>();
@@ -116,7 +120,7 @@ export function App() {
     (x.comparison.requested ?? x.comparison.mode) === (r.vs ?? 'auto') &&
     (x.comparison.refs ?? []).join(',') === (r.refs ?? []).join(',');
   const tab = route.view === 'analysis' ? asTab(route.tab) : 'Overview';
-  const roleTab = (x: RoleAnalysis) => (route.view === 'analysis' && roleTabs(x).includes(route.tab ?? '') ? route.tab! : 'Overview');
+  const roleTab = (x: RoleAnalysis) => roleTabOf(x, route.view === 'analysis' ? route.tab : undefined);
 
   useEffect(() => {
     const title =
@@ -191,7 +195,6 @@ export function App() {
   /** Fetches what a route shows, unless it's already loaded. */
   const load = async (r: Route, force = false) => {
     setError(undefined);
-    setNeedsKey(false);
     keyRetry.current = false;
     // A request still running for the page being left mustn't show up on this one.
     const leave = () => {
@@ -288,9 +291,10 @@ export function App() {
       }
     } catch (err) {
       if (token === latest.current) {
-        setError((err as Error).message);
-        setNeedsKey(err instanceof ApiError && err.needsKey);
-        keyRetry.current = err instanceof ApiError && err.needsKey;
+        const failed = pageError(err);
+        setError(failed);
+        // Saving a key retries a page one would help.
+        keyRetry.current = !!failed.key;
       }
     } finally {
       if (token === latest.current) setLoading(false);
@@ -303,11 +307,13 @@ export function App() {
     window.scrollTo({ top: 0 });
     void load(r);
   };
-  const setTab = (t: Tab | HealerTab | TankTab) => {
+  const setTab = (t: Tab | HealerTab | TankTab | TankSection) => {
     if (route.view !== 'analysis') return;
     const r = { ...route, tab: t };
     window.history.replaceState(null, '', routeUrl(r));
     setRoute(r);
+    // The heading above a tab is shorter than Overview's, so the same place on the page would be somewhere else.
+    window.scrollTo({ top: 0 });
   };
 
   const setGuildTab = (t: 'Recap' | undefined) => {
@@ -348,6 +354,7 @@ export function App() {
   const a = matches(analysis, route) ? analysis : undefined;
   const rv = matchesRole(role, route) ? role : undefined;
   const h = rv?.kind === 'healer' ? rv : undefined;
+  const lookAt = toLookAt(rv ? rv.findings.map((f) => ({ ...f, area: f.tab })) : (a?.findings ?? []));
 
   // On a phone the tabs scroll sideways: bring the open one into view.
   const openTab = rv ? roleTab(rv) : a ? tab : undefined;
@@ -362,6 +369,12 @@ export function App() {
   const progressShown = route.view === 'progress' && progress?.report === route.report && progress.player.source === route.source ? progress : undefined;
   const characterShown = route.view === 'character' && character?.id === route.id ? character : undefined;
   const sameReport = (report?: string) => 'report' in route && report === route.report;
+  const bossPicker = ({ you }: AnalysisResult) =>
+    route.view === 'analysis' && <BossPicker report={you.report} fight={you.fight} source={you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />;
+  // Another player on the same boss, on the same tab. Logs pasted to compare with were picked for this one's spec.
+  const openPlayer = (source: number) => route.view === 'analysis' && go({ ...route, source, ...(route.vs === 'reference' ? { vs: undefined, refs: undefined } : {}) });
+  const comparePicker = (x: AnalysisResult, menu = false) =>
+    route.view === 'analysis' && <ComparePicker key={`${x.you.report}:${x.you.fight}:${x.you.source}`} menu={menu} analysis={x} loading={loading} onChange={(vs, refs) => go({ ...route, vs, refs })} />;
 
   return (
     <>
@@ -379,7 +392,7 @@ export function App() {
               {roleTabs(rv).map((t) => (
                 <button key={t} aria-current={t === roleTab(rv) ? 'page' : undefined} onClick={() => setTab(t as HealerTab | TankTab)}>
                   {t}
-                  {t === 'Overview' && rv.findings.length > 0 && <span className="count">{rv.findings.length}</span>}
+                  {t === 'Overview' && lookAt > 0 && <span className="count">{lookAt}</span>}
                   {t === 'Deaths' && h && h.deaths.length > 0 && <span className="count">{h.deaths.length}</span>}
                 </button>
               ))}
@@ -390,7 +403,7 @@ export function App() {
               {TABS.map((t) => (
                 <button key={t} aria-current={t === tab ? 'page' : undefined} onClick={() => setTab(t)}>
                   {t}
-                  {t === 'Overview' && a.findings.length > 0 && <span className="count">{a.findings.length}</span>}
+                  {t === 'Overview' && lookAt > 0 && <span className="count">{lookAt}</span>}
                   {t === 'Sim' && simLoading && <span className="dot" />}
                 </button>
               ))}
@@ -416,17 +429,7 @@ export function App() {
 
       <main className="wrap">
         {error && (
-          <div className="banner error" role="alert">
-            {error}
-            {needsKey && (
-              <>
-                {' '}
-                <button className="btn small" onClick={openKeyForm}>
-                  Add your API key
-                </button>
-              </>
-            )}
-          </div>
+          <ErrorPanel error={error} route={route} empty={!(a || rv || raidShown || guildShown || progressShown || characterShown)} onRetry={() => void load(route, true)} onOpen={go} />
         )}
 
         {route.view === 'home' && <Landing onAnalyze={openFight} onRaid={openRaid} onGuild={openGuild} onCharacter={openCharacter} onOpen={go} loading={loading} />}
@@ -443,6 +446,7 @@ export function App() {
           </div>
         )}
 
+        <FightNavContext.Provider value={route.view === 'analysis' ? { report: route.report, fight: route.fight, source: route.source, loading, onPlayer: openPlayer } : undefined}>
         <ErrorBoundary resetKey={routeUrl(route)}>
           <Suspense fallback={pageLoading}>
             {characterShown && <CharacterPage character={characterShown} loading={loading} onRaid={openRaid} onFight={openFight} />}
@@ -474,7 +478,7 @@ export function App() {
                 <button className="ghost back" onClick={() => openRaid(progressShown.report, progressShown.player.source)}>
                   ← {progressShown.player.name}'s raid
                 </button>
-                <Progress progress={progressShown} />
+                <Progress progress={progressShown} onFight={openFight} />
               </>
             )}
 
@@ -495,6 +499,7 @@ export function App() {
                 <TankPage
                   analysis={tk}
                   tab={roleTab(tk) as TankTab}
+                  section={route.tab}
                   onTab={setTab}
                   onRaid={() => openRaid(tk.report, tk.you.source)}
                   picker={<BossPicker report={tk.report} fight={tk.fight} source={tk.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />}
@@ -505,17 +510,13 @@ export function App() {
 
           {a && (
             <GroupContext.Provider value={a.comparison}>
-              <ReportHeader
-                analysis={a}
-                onRaid={() => openRaid(a.you.report, a.you.source)}
-                picker={
-                  route.view === 'analysis' && (
-                    <BossPicker report={a.you.report} fight={a.you.fight} source={a.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />
-                  )
-                }
-              />
-              {route.view === 'analysis' && (
-                <ComparePicker key={`${a.you.report}:${a.you.fight}:${a.you.source}`} analysis={a} loading={loading} onChange={(vs, refs) => go({ ...route, vs, refs })} />
+              {tab === 'Overview' ? (
+                <>
+                  <ReportHeader analysis={a} onRaid={() => openRaid(a.you.report, a.you.source)} picker={bossPicker(a)} />
+                  {comparePicker(a)}
+                </>
+              ) : (
+                <DpsBar analysis={a} sim={sim} picker={bossPicker(a)} compare={comparePicker(a, true)} />
               )}
               {a.tanked && (
                 <div className="banner warn">
@@ -523,15 +524,16 @@ export function App() {
                   below mostly measures the role, not your play.
                 </div>
               )}
-              <DeathBanner
-                death={deathOf(a.you)}
-                durationSec={a.you.durationSec}
-                counts="DPS counts the whole kill, and Time dead in the DPS gap shows what that cost. Execution, idle time, casts and uptimes only count the time you were alive."
-              />
-              <SummaryCards analysis={a} sim={sim} />
-
               {tab === 'Overview' && (
-                <Overview analysis={a} sim={sim} simLoading={simLoading} simProgress={simProgress} simError={simError} onTab={(t) => setTab(asTab(t))} />
+                <>
+                  <DeathBanner
+                    death={deathOf(a.you)}
+                    durationSec={a.you.durationSec}
+                    counts="DPS counts the whole kill, and Time dead in the DPS gap shows what that cost. Execution, idle time, casts and uptimes only count the time you were alive."
+                  />
+                  <SummaryCards analysis={a} sim={sim} />
+                  <Overview analysis={a} sim={sim} simLoading={simLoading} simProgress={simProgress} simError={simError} onTab={(t) => setTab(asTab(t))} />
+                </>
               )}
               {tab === 'Rotation' && (
                 <>
@@ -571,6 +573,7 @@ export function App() {
             </GroupContext.Provider>
           )}
         </ErrorBoundary>
+        </FightNavContext.Provider>
       </main>
 
       <footer className="foot">
@@ -584,6 +587,10 @@ export function App() {
 function Overview(props: { analysis: AnalysisResult; sim?: SimResult; simLoading: boolean; simProgress?: { done: number; total: number }; simError?: string; onTab: (tab: string) => void }) {
   const { analysis: a, sim, simLoading, onTab } = props;
   const fix = useFixFirst(a, sim);
+  const link = (area: string) => {
+    const tab = TAB_OF_AREA[area] ?? 'Overview';
+    return tab === 'Overview' ? undefined : () => onTab(tab);
+  };
   return (
     <>
       <FightNote analysis={a} sim={sim} />
@@ -591,7 +598,7 @@ function Overview(props: { analysis: AnalysisResult; sim?: SimResult; simLoading
       <FixFirst items={fix.cards} next={fix.next} sim={sim} onTab={onTab} />
       <TopDifferences analysis={a} />
       <div className="grid-2">
-        <Findings findings={a.findings} warnings={a.warnings} shown={fix.cards.flatMap((f) => f.titles)} />
+        <Findings findings={a.findings} warnings={a.warnings} shown={fix.cards.flatMap((f) => f.titles)} link={link} />
         <div className="stack">
           <MiniSim sim={sim} loading={simLoading} progress={props.simProgress} error={props.simError} onOpen={() => onTab('Sim')} />
           <CastingTimeline analysis={a} compact />

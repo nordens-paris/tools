@@ -1,8 +1,11 @@
+import type { ReactNode } from 'react';
+
 import type { AnalysisResult, SimResult } from '../../../shared/types.ts';
 import { simIsScaled } from '../../../shared/dpsGap.ts';
 import { fmt, fmtSigned, fmtTime } from '../format.ts';
 import { Hint } from './Hint.tsx';
 import { useGroup } from '../group.ts';
+import { ParseBadge } from './ParseBadge.tsx';
 
 const NO_GEAR = 'Your gear isn’t in this log';
 
@@ -23,6 +26,7 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
       <section className="kpis">
         <Kpi
           label="DPS"
+          aside={<ParseBadge parse={analysis.parse} />}
           value={fmt(dps.you)}
           delta={you ? dps.you - you.simDps : undefined}
           good={you ? dps.you >= you.simDps : undefined}
@@ -55,7 +59,7 @@ export function SummaryCards({ analysis, sim }: { analysis: AnalysisResult; sim?
   const longer = Math.round(dur.you) - Math.round(dur.median);
   return (
     <section className="kpis">
-      <Kpi label="DPS" value={fmt(dps.you)} delta={dps.you - dps.median} good={dps.you >= dps.median} sub={`${G.short} median ${fmt(dps.median)}${noPi && Math.round(noPi.median) !== Math.round(dps.median) ? ` · ${fmt(noPi.median)} without Power Infusion` : ''}`} bar={dps.you} mark={dps.median} />
+      <Kpi label="DPS" aside={<ParseBadge parse={analysis.parse} />} value={fmt(dps.you)} delta={dps.you - dps.median} good={dps.you >= dps.median} sub={`${G.short} median ${fmt(dps.median)}${noPi && Math.round(noPi.median) !== Math.round(dps.median) ? ` · ${fmt(noPi.median)} without Power Infusion` : ''}`} bar={dps.you} mark={dps.median} />
       {/* Kill time and item level aren't how you played, so they're never coloured. */}
       <Kpi
         label="Kill time"
@@ -103,6 +107,8 @@ export function Kpi(props: {
   mark?: number;
   max?: number;
   hint?: string;
+  /** At the right of the label. */
+  aside?: ReactNode;
 }) {
   const end = props.max ?? Math.max(props.bar ?? 0, props.mark ?? 0, 1) / 0.92;
   const at = (v: number) => `${Math.max(0, Math.min(100, (v / end) * 100))}%`;
@@ -112,6 +118,7 @@ export function Kpi(props: {
       <div className="eyebrow">
         {props.label}
         {props.hint && <Hint text={props.hint} />}
+        {props.aside}
       </div>
       <div className="kpi-value">
         {props.value}

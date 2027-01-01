@@ -202,7 +202,7 @@ export interface SpecConfig {
      * with the other scenarios; none when the list is empty. `setup` changes your sim setup.
      */
     whatIfs?: (raw: PlayerFightRaw) => { key: string; label: string; description: string; setup: (s: SimPlayerSetup) => SimPlayerSetup }[];
-    /** Damage abilities the sim can't model (e.g. a summoned Infernal); left out of execution %. */
+    /** Damage abilities the sim can't model ; left out of execution %. */
     unmodeledDamage?: string[];
     /** Spec-specific notes shown with sim results. */
     notes: string[];
@@ -289,6 +289,12 @@ export interface SpecConfig {
        * and back. Only where the rotation doesn't swap stances around it itself (Arms' stance dance does).
        */
       stanceSwap?: boolean;
+      /** Its cast time: the log has the end of the cast, so the sim starts it this much earlier. */
+      castSec?: number;
+      /** A use at 0 s was before the pull (a warlock's Infernal): the sim casts it this many seconds before it. */
+      prepullSec?: number;
+      /** What not using it costs has a finding of its own (infernal.ts), so the cooldown what-if only moves one you used. */
+      onlyIfUsed?: boolean;
     }[];
     /**
      * An APL value variable holding when the rotation starts its other cooldowns (potions, on-use

@@ -318,15 +318,39 @@
                 }
               },
               {
-                "not": {
-                  "val": {
-                    "auraIsActive": {
-                      "auraId": {
-                        "spellId": 16166
-                      },
-                      "includeReactionTime": true
+                "and": {
+                  "vals": [
+                    {
+                      "not": {
+                        "val": {
+                          "auraIsActive": {
+                            "auraId": {
+                              "spellId": 16166
+                            },
+                            "includeReactionTime": true
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "cmp": {
+                        "op": "OpLe",
+                        "lhs": {
+                          "spellTimeToReady": {
+                            "spellId": {
+                              "spellId": 10605,
+                              "rank": 4
+                            }
+                          }
+                        },
+                        "rhs": {
+                          "const": {
+                            "val": "0ms"
+                          }
+                        }
+                      }
                     }
-                  }
+                  ]
                 }
               }
             ]

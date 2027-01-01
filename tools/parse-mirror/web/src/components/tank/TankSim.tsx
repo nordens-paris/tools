@@ -44,7 +44,7 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
         <div className="banner error" role="alert">{error}</div>
         <div>
           {/* The server forgot the analysis (it restarted): send it again, or run a fresh one. */}
-          {error.startsWith('Analysis not found') ? <button onClick={sendAgain}>Run the sims again</button> : <button onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
+          {error.startsWith('Your gear isn’t in the log') ? null : error.startsWith('Analysis not found') ? <button onClick={sendAgain}>Run the sims again</button> : <button onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
         </div>
       </section>
     );
@@ -88,7 +88,7 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
           )}
         </div>
         <div className="table-scroll">
-          <table className="t">
+          <table className="t pin">
             <thead>
               <tr>
                 <th>Tank</th>
@@ -150,7 +150,7 @@ export function TankSim({ analysis: a }: { analysis: TankAnalysis }) {
           </div>
         </div>
         <div className="table-scroll">
-          <table className="t">
+          <table className="t pin">
             <thead>
               <tr>
                 <th>Tank</th>

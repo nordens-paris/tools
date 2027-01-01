@@ -87,9 +87,8 @@ export function GapStrip({ analysis, sim, loading, onOpen }: { analysis: Analysi
   }
 
   const { you, parts, total } = data;
-  // Damage the sims can't do (a warlock's Infernal, the Chili of before its hotfix) isn't in this bar, but it is in the DPS tile above it.
+  // Damage the sims can't do (the Chili of before its hotfix) isn't in this bar, but it is in the DPS tile above it.
   const chili = (p: AnalysisResult['you']) => p.oldChiliDps ?? 0;
-  const infernal = (p: AnalysisResult['you']) => p.dps - p.simComparableDps - chili(p);
   const theirs = (of: typeof chili) => analysis.top.reduce((s, p) => s + of(p), 0) / analysis.top.length;
   const end = you + total;
   const biggest = parts.reduce((a, b) => (b.v > a.v ? b : a));
@@ -168,11 +167,6 @@ export function GapStrip({ analysis, sim, loading, onOpen }: { analysis: Analysi
       {Math.max(chili(analysis.you), theirs(chili)) >= 5 && (
         <p className="small muted">
           Most of Dragonbreath Chili’s damage is left out here: on kills up to 20 December 2026 it did up to ten times as much a hit for this spec, and since the 23rd it doesn’t. That was {fmt(theirs(chili))} DPS on average for {G.noun}, {fmt(chili(analysis.you))} for you.
-        </p>
-      )}
-      {Math.max(infernal(analysis.you), theirs(infernal)) >= 5 && (
-        <p className="small muted">
-          Infernals are left out here, because the sim can't summon one: they did {fmt(theirs(infernal))} DPS on average for {G.noun}, {fmt(infernal(analysis.you))} for you.
         </p>
       )}
     </section>
