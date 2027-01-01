@@ -6567,6 +6567,14 @@
     "pct": 0.08059222328231595
    }
   ],
+  "chanceRolls": {
+   "Quick Shots": {
+    "rolls": 0
+   },
+   "Expose Prey": {
+    "rolls": 171
+   }
+  },
   "pace": {
    "Melee": [
     421,
@@ -7133,6 +7141,20 @@
      "hits": 2,
      "targets": 1,
      "icon": "ability_racial_cannibalize.jpg"
+    }
+   ],
+   "procs": [
+    {
+     "spell": "Mongoose Bite",
+     "proc": "Expose Prey",
+     "fedBy": [
+      "Raptor Strike",
+      "Wing Clip",
+      "Strider Kick"
+     ],
+     "uses": 13,
+     "casts": 13,
+     "only": true
     }
    ],
    "avgItemLevel": 62.294117647058826,
@@ -11055,6 +11077,20 @@
      ],
      "uses": 3,
      "casts": 4,
+     "only": true
+    },
+    {
+     "spell": "Arcane Missiles",
+     "proc": "Missile Barrage",
+     "fedBy": [
+      "Arcane Blast",
+      "Arcane Wrath",
+      "Fireball",
+      "Frostbolt",
+      "Frostfire Bolt"
+     ],
+     "uses": 9,
+     "casts": 8,
      "only": true
     }
    ],

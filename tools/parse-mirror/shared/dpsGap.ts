@@ -7,10 +7,10 @@ export const GAP_PARTS = ['gear', 'cooldowns', 'buffs', 'kill', 'adds', 'hits', 
 export type GapPart = (typeof GAP_PARTS)[number];
 /** Parts that are only there for some: specs whose sims use cooldowns when the log did, kills with adds, warriors who were hit, and kills someone died on. */
 const SOMETIMES: GapPart[] = ['cooldowns', 'adds', 'hits', 'dead'];
-/** How far crit and miss rolls alone move this player's DPS on 95% of kills like theirs. Undefined when it isn't known. */
-export const chanceDps = (l: Pick<SimPlayerResult['luck'], 'critSeDps' | 'avoidSeDps'>) => (l.critSeDps ? NOISE_Z * Math.hypot(l.critSeDps, l.avoidSeDps ?? 0) : undefined);
+/** How far crit, miss and proc rolls alone move this player's DPS on 95% of kills like theirs. Undefined when it isn't known. */
+export const chanceDps = (l: Pick<SimPlayerResult['luck'], 'critSeDps' | 'avoidSeDps' | 'procSeDps'>) => (l.critSeDps ? NOISE_Z * Math.hypot(l.critSeDps, l.avoidSeDps ?? 0, l.procSeDps ?? 0) : undefined);
 /** Luck within what chance alone gives is normal. Without that range, under 3% of the DPS. */
-export function luckVerdict(l: Pick<SimPlayerResult['luck'], 'critSeDps' | 'avoidSeDps' | 'luckDps' | 'luckPct'>): 'normal' | 'lucky' | 'unlucky' {
+export function luckVerdict(l: Pick<SimPlayerResult['luck'], 'critSeDps' | 'avoidSeDps' | 'procSeDps' | 'luckDps' | 'luckPct'>): 'normal' | 'lucky' | 'unlucky' {
   const chance = chanceDps(l);
   if (chance !== undefined ? Math.abs(l.luckDps) <= chance : Math.abs(l.luckPct) < 3) return 'normal';
   return l.luckDps > 0 ? 'lucky' : 'unlucky';

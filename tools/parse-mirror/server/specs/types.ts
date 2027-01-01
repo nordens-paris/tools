@@ -34,12 +34,45 @@ export interface ProcSpell {
   aura: number;
   /** The spells that give it. */
   fedBy: string[];
-  /** What's cast in its place when the proc doesn't come: the one of these the player's sim casts most. */
-  instead: string[];
+  /** What's cast in its place when the proc doesn't come: the one of these the player's sim casts most. Not given where its luck is in `chanceProcs`. */
+  instead?: string[];
   /** Each tick of those rolls for it, through this talent. Its luck isn't in any crit, so the sim measures it (sim/procs.ts). */
   ticks?: { talent: string };
   /** Their crits give a stack each and `sure` one on every hit; the spell is cast at this many. Its luck is the crits'. */
   crits?: { stacks: number; sure: string };
+}
+
+/**
+ * A proc whose number in a kill is chance, held against what the sim gives for the same hits or casts (specs/chanceProcs.ts has them,
+ * sim/chanceProcs.ts does the sums). It shows as one of `damage`, `aura` or `overload`.
+ */
+export interface ChanceProc {
+  name: string;
+  /** For the page: "an extra attack". */
+  gives: string;
+  /** Hits under a name of their own, `perProc` at a time (1). */
+  damage?: string;
+  perProc?: number;
+  /** A buff on the player: every time it came, those while it was up included. */
+  aura?: number;
+  /** A second hit inside `spell`'s own damage: the log's spell IDs of the cast and of the extra one (the sim tags it 6). */
+  overload?: { spell: string; cast: number; log: number };
+  /** What rolls for it: casts (by how likely each is next to the others), attacks that hit, and swings of which only the main hand's count. */
+  from: {
+    casts?: Record<string, number>;
+    hits?: string[];
+    mainHand?: string[];
+    /** Those of `casts` that hit an area and seem to roll more than once (per target or wave): where they're many, the count says nothing. */
+    area?: string[];
+  };
+  /**
+   * What one is worth beyond hits of its own: from a sim without the totem, from one with `talent` at `rank` (or a rank more, for a player who has
+   * that one; never more than the casts of `spell` it gives), or a cast of `spell`. A buff without it is only counted: the mana Clearcasting saves is
+   * worth nothing until the player runs out, and the log can't say what one more was worth.
+   */
+  worth?: 'windfuryTotem' | 'spell' | { talent: string; rank: number };
+  /** The spell it makes them cast more of. */
+  spell?: string;
 }
 
 export interface SpecConfig {
@@ -97,6 +130,8 @@ export interface SpecConfig {
   outcomeAliases?: Record<string, string>;
   /** Spells the rotation only casts on a proc (analysis/procSpells.ts). */
   procSpells?: ProcSpell[];
+  /** Procs counted one by one for the luck (specs/chanceProcs.ts). */
+  chanceProcs?: ChanceProc[];
   /** Buffs whose uptime is compared (higher is better). */
   uptimes: string[];
   /**

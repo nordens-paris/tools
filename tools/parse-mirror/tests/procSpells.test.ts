@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import type { PlayerFightRaw } from '../server/analysis/collect.ts';
 import { procEventsFilter, procUses } from '../server/analysis/procSpells.ts';
 import { withTalent } from '../server/data/talents.ts';
+import { worthOf } from '../server/sim/chanceProcs.ts';
 import { spellProcLuck } from '../server/sim/procs.ts';
 import type { SimPlayerMetrics } from '../server/sim/runner.ts';
 import { specs } from '../server/specs/index.ts';
@@ -41,12 +42,14 @@ test('procs are held against what the sim gives for as many ticks: fewer ticks i
   const talents = withTalent('Warlock', '--', 'Nightfall', 2);
   const luck = (rolls: number, got: number, t = talents, casts = got) =>
     spellProcLuck({ outcomes: [], fight: { talents: t, procs: [{ spell: 'Shadow Bolt', proc: 'Shadow Trance', fedBy: [], uses: got, casts, only: true, rolls, got }] } } as unknown as PlayerFightRaw, lock, sim, 10);
-  assert.deepEqual(luck(50, 2), { rows: [{ name: 'Shadow Trance', spell: 'Shadow Bolt', got: 2, expected: 2, dps: 0, casts: 0, instead: 'Drain Life' }] });
+  assert.deepEqual(luck(50, 2), { rows: [{ name: 'Shadow Trance', spell: 'Shadow Bolt', got: 2, expected: 2, dps: 0, casts: 0, instead: 'Drain Life' }], simmed: [{ row: 0, off: 0, sd: Math.sqrt(2 * (1 - 2 / 50)), aura: 17941, without: { talent: 'Nightfall', rank: 0 } }] });
   // Procs over the expected two are luck as far as they were cast; the ones that didn't come are too.
   assert.deepEqual([luck(50, 5).rows[0].casts, luck(50, 5, talents, 4).rows[0].casts, luck(100, 1).rows[0].casts], [3, 2, -3]);
-  // Three more than expected are three quarters of all the sim gets from the talent.
-  assert.deepEqual(luck(50, 5).talent, { name: 'Nightfall', share: 0.75, row: 0 });
-  assert.deepEqual(luck(100, 1).talent, { name: 'Nightfall', share: -0.75, row: 0 });
+  assert.deepEqual([luck(50, 5).simmed[0].off, luck(100, 1).simmed[0].off], [3, -3]);
+  // 4 procs in the sim, none without the talent, 20 DPS less: 5 each. Less than nothing is noise.
+  const without = { actions: [], auras: [] } as unknown as SimPlayerMetrics;
+  assert.equal(worthOf(luck(50, 5).simmed[0], sim, without, 20).dps, 5);
+  assert.equal(worthOf(luck(50, 5).simmed[0], sim, without, -20).dps, 0);
   assert.deepEqual(luck(50, 5, '--').rows, []);
 });
 
@@ -55,5 +58,5 @@ test('Heating Up: stacks from Fire Blasts are sure, the rest is crits, whose DPS
   const sim = { actions: [{ id: { spellId: 10199 }, targets: [{ casts: 100, hits: 75, crits: 25, damage: 1000 }] }, { id: { spellId: 10207 }, targets: [{ casts: 5 }] }], auras: [] } as unknown as SimPlayerMetrics;
   const raw = { outcomes: [{ name: 'Fire Blast', total: 1000, landed: 12, crits: 6, avoided: 0, normalAvg: 1, critAvg: 2 }], fight: { talents: '--', procs: [{ spell: 'Pyroblast', proc: 'Heating Up', fedBy: [], uses: 6, casts: 6, only: true }] } } as unknown as PlayerFightRaw;
   // 12 hits and 6 crits are 18 stacks, 6 Pyroblasts; with 3 crits it would have been 5.
-  assert.deepEqual(spellProcLuck(raw, fire, sim, 1), { rows: [{ name: 'Heating Up', spell: 'Pyroblast', got: 6, expected: 5, casts: 1, instead: 'Scorch' }] });
+  assert.deepEqual(spellProcLuck(raw, fire, sim, 1), { rows: [{ name: 'Heating Up', spell: 'Pyroblast', got: 6, expected: 5, casts: 1, instead: 'Scorch' }], simmed: [] });
 });

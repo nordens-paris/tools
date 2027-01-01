@@ -15,7 +15,7 @@ import type { WclActor, WclFight, WclFightsResponse, WclRanking } from '../wcl/t
 import { isPending, parseOf, parsesFor } from './characters.ts';
 import { collectPlayerFight, findFight, type PlayerFightRaw } from './collect.ts';
 import { addNames } from './adds.ts';
-import { buildFindings } from './findings.ts';
+import { buildFindings, PROCS } from './findings.ts';
 import { markSharedGaps } from './gaps.ts';
 import { bossBreaks } from './phases.ts';
 import { infernoUses, usedInfernal } from './infernal.ts';
@@ -595,7 +595,7 @@ export function buildMetrics(spec: SpecConfig, you: PlayerFight, top: PlayerFigh
     )),
     uptimes: nonZero([
       ...spec.uptimes.map((name) =>
-        row(`up:${name}`, name, uptime(you, name), top.map((p) => uptime(p, name)), true, { icon: buffIcon(name), unit: '%' }),
+        row(`up:${name}`, name, uptime(you, name), top.map((p) => uptime(p, name)), PROCS.includes(name) ? null : true, { icon: buffIcon(name), unit: '%' }),
       ),
       ...(spec.debuffUptimes ?? []).map((name) => {
         const up = (p: PlayerFight) => whileAlive(p, p.ownDebuffs.find((d) => d.name === name)?.uptimePct ?? 0);

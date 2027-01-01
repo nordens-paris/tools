@@ -156,7 +156,9 @@ test('a shaman’s casts show when the other totems were up', () => {
   // Dead shamans' totems go; so do recalled ones. The other shaman's stay.
   const died: WclEvent = { type: 'death', timestamp: START + 60_000, targetID: 2 };
   assert.deepEqual(up([cast(5, 'Strength of Earth Totem'), died])['Strength of Earth'], [[5, 60]]);
-  assert.deepEqual(up([cast(5, 'Strength of Earth Totem'), cast(90, 'Totemic Call')])['Strength of Earth'], [[5, 90]]);
+  assert.deepEqual(up([cast(5, 'Strength of Earth Totem'), cast(90, 'Totemic Recall')])['Strength of Earth'], [[5, 90]]);
+  // Totemic Call only moves them.
+  assert.deepEqual(up([cast(5, 'Strength of Earth Totem'), cast(90, 'Totemic Call')])['Strength of Earth'], [[5, 305]]);
   assert.deepEqual(up([cast(5, 'Strength of Earth Totem'), died], raid(2, 3))['Strength of Earth'], [[0, 400]]);
   // Windfury's hits with no cast behind them are the unknown air totem; with a cast, the other shaman's Grace of Air can be up.
   assert.equal(up([], raid(2), [[0, 400]])['Grace of Air'], undefined);

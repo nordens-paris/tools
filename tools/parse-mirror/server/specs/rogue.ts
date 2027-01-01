@@ -5,6 +5,7 @@
 // stones and oils (consumes.ts); the sim procs them off the weapon that carries them.
 import { MELEE_RACIALS } from './melee.ts';
 import { MELEE_TRINKETS } from './trinkets.ts';
+import { INSTANT_POISON, MELEE_PROCS } from './chanceProcs.ts';
 import { castOften, type PlayerUse, type SpecConfig } from './types.ts';
 
 const ADRENALINE_RUSH = 13750;
@@ -43,6 +44,7 @@ const rogueBase = {
   ],
   gcdSec: 1,
   castLabels: { 'Restore Energy': 'Thistle Tea' },
+  chanceProcs: [...MELEE_PROCS, INSTANT_POISON],
   debuffUptimes: ['Rupture', 'Expose Armor'],
   expectedAbilities: [],
   efficiency: [],
@@ -134,5 +136,6 @@ export const rogueSubtlety: SpecConfig = {
   cooldowns: ['Premeditation', ...ROGUE_COOLDOWNS],
   uptimes: ['Slice and Dice', 'Ghostly Strike', 'Boot Knife'],
   debuffUptimes: ['Rupture', 'Expose Armor', 'Death Mark'],
+  chanceProcs: MELEE_PROCS,
   sim: { ...rogueSim },
 };

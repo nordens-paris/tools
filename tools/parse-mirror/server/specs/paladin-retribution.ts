@@ -7,6 +7,7 @@
 import { talentRank } from '../data/talents.ts';
 import { MELEE_RACIALS } from './melee.ts';
 import { MELEE_TRINKETS } from './trinkets.ts';
+import { MELEE_PROCS, SEAL_OF_COMMAND } from './chanceProcs.ts';
 import type { PlayerUse, SpecConfig } from './types.ts';
 
 const on = (yes: boolean) => ({ const: { val: yes ? 'true' : 'false' } });
@@ -54,6 +55,7 @@ export const paladinRetribution: SpecConfig = {
   efficiency: [],
   // Seal of Command logs a cast for each proc (20424) as well as the seal's own (its five ranks).
   castIds: { 'Seal of Command': [20375, 20915, 20918, 20919, 20920] },
+  chanceProcs: [...MELEE_PROCS, SEAL_OF_COMMAND],
   gcdAbilities: [
     'Holy Strike',
     'Consecration',

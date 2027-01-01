@@ -6,6 +6,7 @@
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import type { ShamanImbue } from '../data/consumes.ts';
 import { CASTER_TRINKETS } from './trinkets.ts';
+import { ELEMENTAL_PROCS } from './chanceProcs.ts';
 import type { SpecConfig } from './types.ts';
 
 const LIGHTNING_MASTERY = 16166;
@@ -65,6 +66,7 @@ export const shamanElemental: SpecConfig = {
   gcdSec: 1.5,
   cooldowns: ['Lightning Mastery', ...RACIALS, 'Mana Tide Totem', 'Restore Mana', ...CASTER_TRINKETS],
   castLabels: { 'Restore Mana': 'Mana Potion' },
+  chanceProcs: ELEMENTAL_PROCS,
   uptimes: ['Clearcasting', 'Water Shield'],
   debuffUptimes: ['Flame Shock'],
   expectedAbilities: [],

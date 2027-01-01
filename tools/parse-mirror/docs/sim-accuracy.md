@@ -121,7 +121,7 @@ parses are lucky. The sim's crit also matches the paper value the log's own comb
 give. So the sim runs without a crit adjustment, and the top players' extra crit shows as luck.
 Arcane mages have the same, just bigger, because a short kill has fewer Arcane Blasts.
 
-## Luck (`server/sim/luck.ts`, `server/sim/procs.ts`)
+## Luck (`server/sim/luck.ts`, `server/sim/procs.ts`, `server/sim/chanceProcs.ts`)
 
 Luck is computed in three parts:
 
@@ -138,7 +138,7 @@ Luck is computed in three parts:
    Bolt procs for warlocks. Small in practice.
 3. **Procs:** trinkets, enchants and set bonuses that were up more or less than expected
    are simmed with that difference in uptime. Item procs from the WoWSims database, enchant and set procs by
-   hand. Mongoose on both weapons is skipped, because the log merges the two buffs.
+   hand. Mongoose on both weapons is skipped, because the log merges the two buffs. Procs that come one by one are counted instead, see below.
 
 **Spells cast on a proc** (`procSpells` in the specs, `server/analysis/procSpells.ts`). A Fire Mage casts Pyroblast on Heating Up and an Affliction Warlock Shadow Bolt on Shadow
 Trance, so the number of casts follows the procs. What's expected is what the sim gives for as many ticks or hits as the player had: casting less of what feeds the proc isn't bad luck.
@@ -146,6 +146,41 @@ Trance, so the number of casts follows the procs. What's expected is what the si
 - *Shadow Trance* rolls on every tick of Corruption, Wrack, Drain Life and Drain Soul (4.7% of 1,039 ticks in ten logs, 4% by the talent). The difference from the expected number, as a share of
   the sim's own procs, times what the sim loses without Nightfall, is DPS from procs. Under one proc of difference isn't simmed. A proc is worth about 2 to 5 DPS on Gharalis.
 - *Heating Up* comes from crits, and from every Fire Blast. The knock-on sims, with the player's crit, already have those Pyroblasts, so the panel shows only the numbers.
+
+**Procs counted one by one** (`chanceProcs` in the specs, listed in `server/specs/chanceProcs.ts`). How many came against how many the sim gives for the same hits or casts, so
+fewer swings isn't bad luck but fewer procs per swing is. Until v0.9.38 these were in Play. Checked on 634 players' kills over 20 specs (64 of them not picked for
+their DPS, the rest top 10s). If the sim's rate is right and the rest is chance, got ÷ expected is about 1 for the unpicked, and the spread is what chance gives (χ² per player about 1):
+
+| Proc | Rolls on | Got ÷ expected: unpicked / top 10s | χ² (top 10s) | Worth |
+|---|---|---|---|---|
+| Windfury Totem (all melee) | main-hand swings, main-hand specials | 1.01 / 1.05 | 1.0 | its hits × what the sim without the totem loses beyond them (1 to 2.5) |
+| Windfury Weapon (Enhancement) | swings, Stormstrike; two hits a proc | 0.86 / 1.12 | 0.8 | its hits |
+| Maelstrom Weapon stacks (Enhancement) | white hits, Stormstrike | 0.94 / 1.05 | 0.7 | sim without the talent, per stack |
+| Seal of Command (Retribution) | white hits, Windfury Totem | 0.91 / 1.02 | 1.0 | its hits |
+| Instant Poison (Assassination, Combat) | every melee hit | 0.95 / 0.99 | 1.0 | its hits |
+| Omen of Clarity (Feral) | white hits and specials | 1.18 / 1.18 | 0.8 | a Shred |
+| Quick Shots (Marksmanship, Beast Mastery) | Auto Shots | 1.11 / 1.03 | 0.8 | sim without Deadly Aspects, per proc |
+| Expose Prey (Survival) | every attack | 1.07 / 1.16 | 0.9 | sim without the talent, per proc |
+| Missile Barrage (Fire, Arcane) | Arcane Blast; half as often Arcane Wrath, Fireball, Frostbolt, Frostfire Bolt | 0.97 / 1.01 | 0.6 | sim with a rank less, per proc (without it the rotation falls apart), one cast of Arcane Missiles at most |
+| Clearcasting (mages, shamans) | casts | 1.06 / 1.04 | 0.9 | only counted, no DPS |
+| Lightning Bolt and Chain Lightning overloads (Elemental) | casts, by the overloads' own log IDs (408477, 408484) | 1.05, 1.28 / 1.12, 1.04 | 1.2, 1.8 | the sim's overload |
+| Weapon and trinket hits (Flame Lash, Lightning Strike, Shadow Bolt, Rotcleaver...) | swings and shots | about 1 | about 1 | their hits |
+
+- Top 10s should sit a few percent over 1, because they're picked for their DPS. That used to count as their play.
+- **How sure:** only Windfury Totem has enough unpicked players to test the rate by itself (1.01 ± 0.04, 27 players); most others have one to five, or ± 0.1 to 0.3. Omen of Clarity (1.18 ± 0.08), Lightning Bolt
+  overloads and Windfury Weapon (both 1.12 ± 0.04) are further over 1 in the top 10s than the rest, so the sims' rates may be a little low there. That shifts everyone in the group alike and mostly cancels in the comparison.
+- **Is it really luck?** If it is, what was left as Play followed it one for one before. For Windfury Totem it did: 1 % more from it than expected gave 1.15 ± 0.18 % more Play (260 players). Fury: 0.96 ± 0.19, and the spread of
+  Play in a top 10 went from 5.3 to 4.3 %. Seal of Command gave 0.7 ± 0.3 and Windfury Weapon 1.5 ± 0.5. For the rest the players are too few to tell, and over all specs the spread hardly moved (7.25 to 7.17 %): Play is mostly
+  other things. For Marksmanship and Arms it went up a little (6.7 to 7.0 and 6.8 to 7.8 %, within the noise).
+- **Clearcasting has no DPS.** It saves mana, which is worth nothing until the player would have run out. At 1,500 iterations the sims without the talent put one at 0 to 0.2 % of the DPS on half of 20 kills and at up to 3.7 % where the sim ran dry without
+  any, which isn't what one more or less does. Play in the logs didn't follow it either.
+- **Not chance:** more than 4 standard deviations off, or none where more than 3 were due, is a totem out of range, a poison that wasn't on or a proc the log doesn't show. It stays in Play.
+- **Clearcasting** isn't counted where area spells are over a fifth of a mage's casts: on the Council those mages had 18 ± 7 % more than the sim gives. Elsewhere
+  they fit (0.99 ± 0.06), but their casts still say less about how many rolls there were.
+- **Left out on purpose:** Flurry, Ignite, Nature's Grace and other procs from crits (in the knock-on sims); Winter's Chill at 5/5 and Seal of Righteousness (certain); Fingers of Frost (its worth is the Shatter crits, which
+  are in the crit luck).
+- **Left out because they can't be counted:** rage and energy procs (Unbridled Wrath, Ruthlessness, Relentless Strikes) and extra swings logged as Melee (Weaponmaster, Hack and Slash) aren't told apart in the log; Bloodthrill
+  and Touch of the Grave don't match the sim's count; Subtlety's Instant Poison and Quick Strikes didn't fit chance. Those are still in Play.
 
 ## Uncertainty (`server/sim/noise.ts`, `shared/dpsGap.ts`)
 
@@ -213,15 +248,15 @@ Every ± in the UI is a 95 % interval (1.96 standard errors). There are three ki
   the top players are very different, and selected on DPS, so play and luck swing opposite each other
   (correlation −0.71 for warlocks, −0.91 for Fury). That says something about how well the top 10 stand for
   "top players" in general, but not about the comparison with them.
-- **Luck:** "chance alone" is how far crits and misses alone typically move DPS on a kill like
+- **Luck:** "chance alone" is how far crits, misses and the procs counted one by one typically move DPS on a kill like
   yours: binomial variance per ability (landed × p × (1 − p) for crits, attempts × p × (1 − p) for
-  misses) times the damage per crit or per hit squared, summed, square root, divided by the kill length.
-  Partial resists, knock-on effects and procs aren't included. The luck number itself is measured, not guessed,
+  misses, rolls × p × (1 − p) for procs) times the damage per crit, hit or proc squared, summed, square root, divided by the kill length.
+  Partial resists, the crits' knock-on effects and trinket uptimes aren't included. The luck number itself is measured, not guessed,
   so its own uncertainty is only the sim's noise in the knock-on and proc sims (`estimateSeDps`),
   typically 3–15 DPS.
 
 Play from one kill also has randomness that luck doesn't catch (damage range, movement, when procs
-come). It isn't in Play's ±, which is about how certain the comparison on exactly those kills
+come, and the few procs the log doesn't show). It isn't in Play's ±, which is about how certain the comparison on exactly those kills
 is, not how well one kill shows how you usually play.
 
 ## Play per ability (`server/sim/abilities.ts`, `playByAbility`)
@@ -234,6 +269,8 @@ A spell that's only cast on a proc (Shadow Bolt on Shadow Trance, Pyroblast on H
 than expected gave as luck too (`procCasts`), at the sim's damage per cast, and the spell cast in its place (Wrack, Scorch: `instead` in the
 spec) the opposite, so that together they're worth what the procs are. An Affliction kill of 72 s with one Shadow Trance of an
 expected 3.6 went from 47 DPS behind on Shadow Bolt to 4; the Play tile itself is the same.
+Procs counted one by one do the same for their row: hits of Windfury Totem, casts of Arcane Missiles, Mongoose Bite and Enhancement's Lightning Bolt. Seal of Command's row counts the seal's casts and an overload is part of its
+bolt, so there the luck comes off the damage per cast. What a proc is worth beyond its row (rage, combo points) is shared out like the knock-on.
 The difference per ability is the group's average play minus yours. What's left of a player's
 play after the shown abilities is "Other": small abilities (under 2 %, named) and damage the sim
 calls something else. The rows and Other add up exactly to the Play tile.
@@ -498,9 +535,8 @@ and a gap shorter than about 10 s isn't seen. By chance alone a player would loo
   2 to 4 % on other bosses: at the pull, when she takes off, around her landing and after it. They do 84 % and 90 % of their sims. The fear is in the sims (`feared`); the rest
   isn't, as some of the top 10 hardly have it, so it is play. With every idle second taken out of the sims as a test it was 91 % and 94 %. Of what is left, a part is reach:
   the sim's Hurricane and Volley hit every whelp and Onyxia with each tick, where the logs' reach about nine in ten whelps, and her in a third of the ticks.
-- On Nythus the top 10 Retribution paladins do 108–109 % of their sims. Most of it is luck the sims don't take out: they had more Seal of Command and Windfury
-  hits per swing than their own sims, worth 6–7 % of their DPS. Without it they are at 101–102 % (a test, not in the tool: on the Council it moved the fit by 2 points and
-  the players no closer together). The seal rules hold: on 637 plain swings Seal of Command came at 6.7 a minute, against the sim's 7.
+- On Nythus the top 10 Retribution paladins did 108–109 % of their sims until v0.9.38. Most of it was luck with Seal of Command and Windfury Totem hits, which is
+  taken out now (103 % on the same players, from 108 %). The seal rules hold: on 637 plain swings Seal of Command came at 6.7 a minute, against the sim's 7.
 - A second boss has one armor and one set of debuffs for all the time it's up, the average of the kill: a Sunder Armor that came halfway is half there all along.
 - On the Council of Thorns Frost mages do 85 % of their sims, Affliction warlocks 83 % and Fire mages 84 %. Until v0.9.30 the sims had too few Treants there, which hid that
   they don't use their area spells as often as the sim does: 11 Cones of Cold a kill against 18, and 30 % fewer Hellfire ticks. Everyone's sim there is just as strict, so

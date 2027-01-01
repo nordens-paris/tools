@@ -57,6 +57,16 @@ export function abilityRows(raw: PlayerFightRaw, sim: SimPlayerMetrics, iteratio
   // More or fewer procs are more or fewer casts of their spell, and the opposite of the one cast in its place. Together they're worth what the
   // luck with the procs is (`dps`; without it that's in the crits' knock-on).
   for (const p of luck.spellProcs ?? []) {
+    // Procs with damage of their own: hits more or fewer of it, or damage where its row counts the button's casts or is the spell's it came with.
+    const on = (p.hits ?? p.within) && rows.find((r) => r.name === (p.hits ?? p.within));
+    if (on) {
+      if (on.byHits && on.simCasts > 0 && p.casts) on.procCasts = (on.procCasts ?? 0) + p.casts;
+      else on.luckDps += p.dps ?? 0;
+      continue;
+    }
+    // No one spell gives way for it: the rest of its worth is shared out with the knock-on.
+    const boosted = !p.instead && p.casts && rows.find((r) => r.name === p.spell && !r.byHits && r.simCasts > 0 && r.simDps > 0);
+    if (boosted) boosted.procCasts = (boosted.procCasts ?? 0) + p.casts!;
     const [spell, filler] = [p.spell, p.instead].map((name) => rows.find((r) => r.name === name && !r.byHits && r.simCasts > 0 && r.simDps > 0));
     if (!p.casts || !spell || !filler) continue;
     spell.procCasts = p.casts;

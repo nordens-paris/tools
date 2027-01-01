@@ -5,6 +5,7 @@ import { itemInfo } from '../data/db.ts';
 import type { PlayerFightRaw } from '../analysis/collect.ts';
 import { MELEE_RACIALS } from './melee.ts';
 import { MELEE_TRINKETS } from './trinkets.ts';
+import { MELEE_PROCS } from './chanceProcs.ts';
 import type { SpecConfig } from './types.ts';
 
 export const RECKLESSNESS = 1719;
@@ -61,6 +62,7 @@ export const warriorBase = {
   // Forever logs Death Wish as a debuff on the warrior.
   selfDebuffs: ['Death Wish'],
   expectedAbilities: ['Execute'],
+  chanceProcs: MELEE_PROCS,
   executeSpellId: 20647,
   rageFromDamageTaken: true,
   // Starting rage from the log (101 is rage in Warcraft Logs' resource graphs).

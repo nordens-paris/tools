@@ -5,6 +5,7 @@
 // (server/index.ts roleOf, tanks.ts).
 import { MELEE_RACIALS } from './melee.ts';
 import { MELEE_TRINKETS } from './trinkets.ts';
+import { FERAL_PROCS } from './chanceProcs.ts';
 import type { SpecConfig } from './types.ts';
 
 const FAERIE_FIRE = 9907;
@@ -52,6 +53,7 @@ export const druidFeral: SpecConfig = {
   // Not Cat Form: a form taken before the pull is in neither the buff table nor combatant info in WoW Forever logs,
   // so its uptime would read 0% for most players.
   uptimes: [],
+  chanceProcs: FERAL_PROCS,
   debuffUptimes: ['Rip', 'Rake', 'Faerie Fire'],
   expectedAbilities: [],
   // Hit rating from the gear, 10 per 1%, against the 8% cap at 300 skill: a cat's skill comes from its level, not the

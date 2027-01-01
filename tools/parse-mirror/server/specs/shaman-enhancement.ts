@@ -6,6 +6,7 @@
 import type { ShamanImbue } from '../data/consumes.ts';
 import { MELEE_RACIALS } from './melee.ts';
 import { MELEE_TRINKETS } from './trinkets.ts';
+import { ENHANCEMENT_PROCS, LIGHTNING_BOLT_ON_MAELSTROM } from './chanceProcs.ts';
 import type { SpecConfig } from './types.ts';
 
 const RAGE_OF_THE_FARSEER = 425336;
@@ -43,6 +44,8 @@ export const shamanEnhancement: SpecConfig = {
   efficiency: [],
   // Stormstrike may log a cast per hit as well; 17364 is the cast.
   castIds: { Stormstrike: [17364] },
+  chanceProcs: ENHANCEMENT_PROCS,
+  procSpells: [LIGHTNING_BOLT_ON_MAELSTROM],
   gcdAbilities: [
     'Stormstrike',
     'Earth Shock',

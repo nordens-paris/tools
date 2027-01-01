@@ -53,6 +53,8 @@ the top players of a spec do (weapons, talent split, casts per minute) before a 
 | `petUptime` | Measure how long the pet attacked (one more call per player); WoWSims takes it as pet uptime (hunters) |
 | `castIds` | Abilities whose name covers more than the cast itself (Stormstrike logs a cast per weapon, Seal of Command per proc): only that spell ID counts |
 | `outcomeAliases` | Names in the log's damage that should be read as the sim's in luck (Seal of the Martyr → Seal of Blood, Windfury Attack → Windfury Weapon) |
+| `chanceProcs` | Procs whose number is luck, from `server/specs/chanceProcs.ts`: how each shows in the log, what rolls for it and what one is worth. Check a new one on logs first: got ÷ expected about 1 for players not picked for their DPS |
+| `procSpells` | Spells only cast on a proc (Pyroblast on Heating Up), so casting them less isn't called a mistake |
 | `uptimes` / `debuffUptimes` | Buffs on the player and own debuffs on the boss whose uptime is compared |
 | `selfDebuffs` | Auras the log has as debuffs on the player but that act as buffs (Forever logs Death Wish that way); they're read along with the buffs |
 | `talentPresets` | WoWSims talents for when the log has no talents for the player (picked by the closest tree split) |
