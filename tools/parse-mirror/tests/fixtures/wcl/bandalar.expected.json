@@ -372,6 +372,7 @@
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
      "simulated": true,
+     "healthOnly": true,
      "icon": "inv_drink_04.jpg"
     },
     {
@@ -3641,6 +3642,7 @@
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
      "simulated": true,
+     "healthOnly": true,
      "icon": "inv_drink_04.jpg"
     },
     {
@@ -5679,6 +5681,7 @@
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
      "simulated": true,
+     "healthOnly": true,
      "icon": "inv_drink_04.jpg"
     },
     {
@@ -7953,6 +7956,7 @@
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
      "simulated": true,
+     "healthOnly": true,
      "icon": "inv_drink_04.jpg"
     },
     {
@@ -9933,6 +9937,7 @@
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
      "simulated": true,
+     "healthOnly": true,
      "icon": "inv_drink_04.jpg"
     },
     {
@@ -11263,6 +11268,7 @@
      "quality": 3,
      "itemLevel": 63,
      "canEnchant": true,
+     "twoHand": true,
      "enchantId": 7662,
      "enchantName": "Enchant 2H Weapon - Spellblasting",
      "tempEnchantId": 2627,
@@ -11742,6 +11748,7 @@
      "name": "Rumsey Rum Black Label",
      "simId": 21151,
      "simulated": true,
+     "healthOnly": true,
      "icon": "inv_drink_04.jpg"
     },
     {

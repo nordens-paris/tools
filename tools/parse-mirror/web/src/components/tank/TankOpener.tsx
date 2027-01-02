@@ -4,15 +4,16 @@ import type { TankAnalysis, TankMetrics, TankOpenerAction, TankOpenerVerdict, Ta
 import { abilityIcon, fmt, fmtSigned } from '../../format.ts';
 import { Hint } from '../Hint.tsx';
 
+/** Your own attacks, so a crit is good news here: the swing colours are for the boss's. */
 const OUTCOME_CLASS: Partial<Record<TankOpenerAction['outcome'], string>> = {
-  crit: 'sw-crit',
-  hit: 'sw-hit',
-  block: 'sw-block',
-  glance: 'sw-hit',
-  parry: 'sw-parry',
-  dodge: 'sw-dodge',
-  miss: 'sw-miss',
-  resist: 'sw-miss',
+  crit: 'own-good',
+  hit: 'own-plain',
+  block: 'own-plain',
+  glance: 'own-plain',
+  parry: 'own-bad',
+  dodge: 'own-bad',
+  miss: 'own-bad',
+  resist: 'own-bad',
 };
 const VERDICT: Record<TankOpenerVerdict['verdict'], { cls: string; text: string }> = {
   fine: { cls: 'lucky', text: 'Your opening threat is on par with the peers.' },
@@ -90,7 +91,7 @@ export function TankOpener({ analysis: a }: { analysis: TankAnalysis }) {
       ) : (
         <div className="verdict">{you.role === 'off' ? 'You were the off-tank on this kill, so your opener depends on when the boss came to you: shown, not judged.' : `Too few peers${a.peers.some((p) => p.peer.otherTarget) ? ` on ${you.tanked}` : ''} to judge the opener; your numbers are below.`}</div>
       )}
-      <div className="luck-grid">
+      <div className={`luck-grid ${o.sunders ? 'five' : ''}`}>
         <div className="luck-stat">
           <span className="eyebrow">
             From the pull

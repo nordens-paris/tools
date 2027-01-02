@@ -57,7 +57,12 @@ type TankPeerMetrics = TankMetrics & { durationSec: number };
 
 /** `yourSec`: your kill's length. A peer's count of cooldowns is scaled to it, since more of them fit in a longer kill. */
 function judgedRows(you: TankMetrics, peers: TankPeerMetrics[], yourSec: number): HealerRow[] {
-  const cooldowns = (t: TankMetrics) => ('durationSec' in t ? forLength(t.cooldowns.length, (t as TankPeerMetrics).durationSec, yourSec) : t.cooldowns.length);
+  // Only one potion fits before the pull, however long the kill.
+  const cooldowns = (t: TankMetrics) => {
+    const before = t.cooldowns.filter((c) => c.prePull).length;
+    const during = t.cooldowns.length - before;
+    return before + ('durationSec' in t ? forLength(during, (t as TankPeerMetrics).durationSec, yourSec) : during);
+  };
   const onTarget = (get: Get) => onlyOnTarget(you, get);
   const swung = swungAt(you, peers);
   const rows = [
@@ -77,7 +82,7 @@ function judgedRows(you: TankMetrics, peers: TankPeerMetrics[], yourSec: number)
     row('demo', 'Demoralizing Shout/Roar on the boss', you, peers, onTarget((t) => (t.className === 'Paladin' ? null : (t.bossDebuffs.find((d) => d.name.startsWith('Demoralizing'))?.uptime ?? 0))), 'pct', true),
     row('tc', 'Thunder Clap on the boss', you, peers, onTarget(debuff('Thunder Clap')), 'pct', true),
     row('lacerate', 'Lacerate on the boss', you, peers, onTarget(debuff('Lacerate')), 'pct', true),
-    row('cds', 'Defensive cooldowns and potions used', you, peers, cooldowns, 'int', true, 'The peers’ counts are scaled to the length of your kill.'),
+    row('cds', 'Defensive cooldowns and potions used', you, peers, cooldowns, 'int', true, 'A potion drunk before the pull counts too. The peers’ counts are scaled to the length of your kill.'),
     row('drops', 'Threat dropped on yourself', you, peers, (t) => t.threatDrops.length, 'int', false, 'Divine Shield or Blessing of Protection on yourself wipes your threat.'),
   ];
   // Only rows someone has a value for, and class rows only for that class.
@@ -469,7 +474,7 @@ export function tankFindings(you: TankMetrics, peers: TankMetrics[], spec: TankS
     out.push({ severity: 'medium', tab: 'Mitigation', title: `Thunder Clap on the boss ${pct(yourTc)}, peers ${pct(tc)}`, detail: 'Thunder Clap slows the boss’s attacks: fewer swings on you. This is its uptime from anyone in the raid.' });
   }
   // Near-deaths without a cooldown.
-  if (you.nearDeaths >= 2 && !you.cooldowns.length) {
+  if (you.nearDeaths >= 2 && !you.cooldowns.some((c) => !c.prePull)) {
     out.push({ severity: 'low', tab: 'Cooldowns', title: `Under 20% health ${you.nearDeaths} times without a defensive cooldown`, detail: 'Shield Wall, Last Stand, Barkskin, Frenzied Regeneration, a healthstone or a potion before the big hits gives the healers time.' });
   }
   const order = { high: 0, medium: 1, low: 2, info: 3 };

@@ -1,3 +1,4 @@
+import { changesNothing } from '../../../shared/dpsGap.ts';
 import type { SimResult } from '../../../shared/types.ts';
 import { fmt, fmtSigned } from '../format.ts';
 import { useGroup } from '../group.ts';
@@ -20,7 +21,9 @@ export function MiniSim({
   const gains = sim?.scenarios.filter((s) => s.key !== 'baseline' && s.key !== 'all') ?? [];
   // What-ifs of your own (a hunter's full weave, a warlock's Demonic Sacrifice) beside the group's swaps.
   const ownWhatIfs = gains.some((s) => !['consumes', 'buffs', 'gear'].includes(s.key));
-  const rows = [...gains].sort((a, b) => b.deltaVsBaseline - a.deltaVsBaseline);
+  // One line for everything that changes nothing.
+  const same = gains.filter(changesNothing);
+  const rows = gains.filter((s) => !same.includes(s)).sort((a, b) => b.deltaVsBaseline - a.deltaVsBaseline);
   // One axis for all of them: losses left of zero, gains right.
   const lo = Math.min(0, ...gains.map((s) => s.deltaVsBaseline));
   const span = Math.max(Math.max(0, ...gains.map((s) => s.deltaVsBaseline)) - lo, 1);
@@ -60,6 +63,7 @@ export function MiniSim({
               </div>
             );
           })}
+          {same.length > 0 && <div className="muted small">No gain: {same.map((s) => s.label).join(', ')}</div>}
           <div className="muted small">Your setup sims at {fmt(sim.scenarios[0].dps)} DPS.</div>
           {you && (
             <div className="muted small">

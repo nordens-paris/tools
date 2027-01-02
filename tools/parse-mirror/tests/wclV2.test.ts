@@ -348,8 +348,8 @@ test('report percentiles: every role in one query, and asked again soon while so
   const tank = { fight: 4, name: 'Tank', server: 'PvP', percentile: 91 };
   const zero = { fight: 4, name: 'Zero', server: 'PvP', percentile: 0 };
   assert.deepEqual(await v2.reportPercentiles('PercentileReport', [4]), [tank, zero, { fight: 4, name: 'Late', server: 'PvP' }]);
-  // The defaults compare with other players' best parses.
-  assert.match(fake.calls.find((c) => c.query)!.query!, /playerMetric: dps, compare: Parses, timeframe: Historical/);
+  // As in the characters' own parses, so every page shows the same number.
+  assert.match(fake.calls.find((c) => c.query)!.query!, /playerMetric: dps, compare: Rankings, timeframe: Historical/);
   await v2.reportPercentiles('PercentileReport', [4]);
   assert.equal(queries(), 1);
   late = row('Late', 50, 500);

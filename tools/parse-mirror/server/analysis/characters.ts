@@ -9,6 +9,10 @@ import type { ReportPercentile } from '../wcl/v2.ts';
 const REGIONS = ['EU', 'US', 'KR', 'TW', 'CN'];
 /** Parse specs that rank healing. */
 export const HEALER_PARSE_SPECS = ['Holy', 'Discipline', 'Restoration'];
+/** And a tank's: Warcraft Logs ranks their damage too, but it says nothing about a DPS player. */
+export const TANK_PARSE_SPECS = ['Protection', 'Guardian'];
+/** Whether a parse is from a kill played as DPS. */
+export const isDpsParse = (p: Pick<WclParse, 'spec'>) => !HEALER_PARSE_SPECS.includes(p.spec) && !TANK_PARSE_SPECS.includes(p.spec);
 /** Region each character was found in, for lookups without a report. */
 const regionOf = new Map<string, string>();
 /** The last region a server name was found in: a first guess only, as WoW Forever's "Normal" and "PvP" exist in every region. */
@@ -22,7 +26,7 @@ const REPORTS_KEPT = 1000;
  * report the character is in (Warcraft Logs' v2 API finds WoW Forever's characters only through one).
  */
 export async function parsesFor(
-  client: WclReader,
+  client: Pick<WclReader, 'parses'>,
   name: string,
   server: string | undefined,
   zone?: number | number[],
@@ -40,7 +44,7 @@ export async function parsesFor(
   return out;
 }
 
-async function parsesIn(client: WclReader, name: string, server: string | undefined, zone: number | undefined, metric: 'dps' | 'hps', report?: string): Promise<{ parses: WclParse[]; region?: string }> {
+async function parsesIn(client: Pick<WclReader, 'parses'>, name: string, server: string | undefined, zone: number | undefined, metric: 'dps' | 'hps', report?: string): Promise<{ parses: WclParse[]; region?: string }> {
   if (!server) return { parses: [] };
   const id = `${name}-${server}`;
   const guess = regionOf.get(id) ?? serverRegion.get(server);

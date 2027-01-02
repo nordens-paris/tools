@@ -4,6 +4,8 @@ import { afterEach, test } from 'node:test';
 
 import { characterRaids } from '../server/analysis/characterRaids.ts';
 import { raidOf } from '../server/game.ts';
+import { raidZoneOf } from '../server/raids.ts';
+import type { WclParse } from '../server/wcl/types.ts';
 import { WclV2, type CharacterReports, type ReportKills } from '../server/wcl/v2.ts';
 import { characterInLink, matchNames, nameInLink } from '../web/src/characters.ts';
 
@@ -14,7 +16,9 @@ const kill = (id: number, encounterId: number, atMin: number, players = [1]) => 
 const me = { id: 1, name: 'Dark Fade', server: 'PvP', icon: 'Warrior-Fury' };
 const log = (over: Partial<ReportKills>): ReportKills => ({ title: 'Raid', start: T, end: T + 200 * MIN, readAt: T, kills: [], players: [me], ...over });
 
-const fake = (logs: Record<string, ReportKills | Error>, over: Partial<CharacterReports> = {}) => ({
+const parse = (encounterID: number, atMin: number, percentile: number, over: Partial<WclParse> = {}) => ({ encounterID, startTime: T + atMin * MIN, percentile, outOf: 100, spec: 'Fury', ...over }) as WclParse;
+const fake = (logs: Record<string, ReportKills | Error>, over: Partial<CharacterReports> = {}, parses: (metric?: string) => WclParse[] = () => []) => ({
+  parses: async (_name: string, _server: string, _region: string, _zone?: number, metric?: string) => parses(metric),
   characterReports: async () => ({ name: 'Dark Fade', className: 'Warrior', server: 'PvP', hidden: false, reports: Object.keys(logs), ...over }),
   reportKills: async (code: string) => {
     const l = logs[code];
@@ -70,7 +74,24 @@ test('one unreadable log is counted, all of them is an error, and a hidden chara
   await assert.rejects(characterRaids(fake({}, { hidden: true }), 1, GUILD), /hidden/);
 });
 
+test('each kill gets its own parse, a fresh one waits, and the list works without any', async () => {
+  const logs = { a: log({ kills: [kill(1, 3337, 10), kill(2, 3338, 30), kill(3, 3339, 50), kill(4, 3340, 70)] }) };
+  // Ranked in someone else's log of the same raid, pulled a few seconds apart; another week's kill isn't this one.
+  const ranked = () => [parse(3337, 10.05, 71.5), parse(3337, 10 + 7 * 24 * 60, 99), parse(3338, 30, 0, { outOf: 0 }), parse(3339, 50, 88, { spec: 'Restoration' }), parse(3340, 70, 77, { spec: 'Protection' })];
+  const r = await characterRaids(fake(logs, {}, ranked), 1, GUILD);
+  assert.deepEqual(r.raids[0].kills.map((k) => k.percentile), [71.5, undefined, undefined, undefined]);
+  const down = await characterRaids(fake(logs, {}, () => { throw new Error('rate limited'); }), 1, GUILD);
+  assert.equal(down.raids[0].kills.length, 4);
+});
+
+test('a healer’s kills get their healing parses', async () => {
+  const logs = { a: log({ players: [{ ...me, icon: 'Druid-Restoration' }], kills: [kill(1, 3337, 10)] }) };
+  const r = await characterRaids(fake(logs, {}, (metric) => (metric === 'hps' ? [parse(3337, 10, 64, { spec: 'Restoration' })] : [parse(3337, 10, 3)])), 1, GUILD);
+  assert.equal(r.raids[0].kills[0].percentile, 64);
+});
+
 test('raids are known by encounter', () => {
+  assert.deepEqual([raidZoneOf(3491), raidZoneOf(3337), raidZoneOf(10305)], [3003, 3002, undefined]);
   assert.equal(raidOf(3491), 'Barrow Deeps');
   assert.equal(raidOf(251084), 'Onyxia');
   assert.equal(raidOf(10305), undefined);

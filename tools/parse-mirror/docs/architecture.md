@@ -101,7 +101,8 @@ need to change.
   `server/game.ts`, cached for 6 hours) in the browser. For anyone else the visitor picks a guild first: `/api/guilds` lists every guild on
   `GUILD_SERVERS` (EU, about 5,200, some 55 points, cached for a day), and `/api/characters?guild=ID` that guild's characters. A
   server's own character list is alphabetical, but Warcraft Logs stops it at 5,000 names. A pick reads the character's 20 latest logs (5 minutes) and each log's
-  kills and players (about 3 points a log, kept for good once it's finished, and shared by everyone in it). The IDs are
+  kills and players (about 3 points a log, kept for good once it's finished, and shared by everyone in it), and the character's parses in each
+  raid zone (the progress page's lookup, kept for 6 hours; the page works without them). The IDs are
   v1's, so a pick opens without another lookup. Bosses are placed by encounter ID (`RAID_ZONES`): v2 names the wrong zone for some.
 - **The guild's newest raids** (`/api/guild-raids`, `server/analysis/guildRaids.ts`), linked on the front page: the guild's 20 latest logs
   (5 minutes) and each log's kills, as for a character's raids. A raid logged twice is listed once, from the log with most kills.
@@ -180,9 +181,12 @@ need to change.
    gear, raid buffs and debuffs come from shared functions in `raidAudit.ts`. A player's parses are matched to kills by
    boss and pull time, because Warcraft Logs only ranks one report when several log the same raid. `guild.ts` gets
    everyone's percentiles in one v2 request (`raidPercentiles`, `report.rankings`), for every log of a raid. They are
-   whole numbers and Warcraft Logs' own estimate: over 7 raids 90 % were within a point of the player's own parse and
-   98 % within three. A new log can lack them for more than a day, so DPS players still without one are looked up one
-   by one. An 11-kill raid with 20 players takes about 25 requests.
+   whole numbers, the player's own parse rounded down (`compare: Rankings`; the same on all but a few of 273 kills in 5
+   raids). A new log can lack them for more than a day, so DPS players still without one are looked up one
+   by one. A player is a DPS player when they were one on at least half of their kills, but each kill goes by the spec
+   they played on it: one they healed or tanked has no `dps` and no `percentile` (`GuildFight`, `RaidBoss`), so it
+   stays out of every median, rank and DPS potion count. `progress.ts` and `characterRaids.ts` leave out such parses by
+   their spec (`isDpsParse`). An 11-kill raid with 20 players takes about 25 requests.
    The Recap tab is built in the browser from the same `GuildSummary` (`web/src/recap.ts`), so it costs no requests:
    `buildRecap` picks what to say and `recapText` writes the same picks as Discord text. The only thing it
    needs beyond the tables is `bosses[].deaths` (`raidDeaths`, which skips deaths the log marks `feign`).
@@ -559,14 +563,14 @@ least three do; the findings and what-ifs follow it. Tested in `tests/abilityCom
   the raid pages; `/api/analyze` answers with `kind: 'tank'` for tanks. The tank sim starts when the Sim
   tab opens, and is remembered per analysis. `tankEvening.ts` finds what the kills of a raid opened so far have in common, for the raid page;
   the other kills would cost about 100 requests each.
-- `components/healer/` is the healer page (Overview, Mana, Spells, Overheal, Response, Deaths, Peers)
+- `components/healer/` is the healer page (Overview, Mana, Spells, Response, Peers)
   and the healer parts of the raid pages. `/api/analyze` answers with `kind: 'healer'` for healers. `healerEvening.ts` is what the opened kills'
   advice has in common, by `habit`; `EveningPanel.tsx` shows it for healers and tanks.
 - `RoleOverview` in `FixFirst.tsx` lays out Overview on the healer and tank pages: with nothing to fix, the findings card is one line and the
   numbers move up beside the peers. `RowTable` in `HealerTables.tsx` shows just your numbers when there are no peers, and `roleTabs.ts`
   leaves out the Peers tab.
-- Survival on the tank page was four tabs (`TankSection`, `IN_SURVIVAL` in `roleTabs.ts`). Findings and old links still name them, and the
-  page scrolls to that part.
+- Survival on the tank page was four tabs (`TankSection`, `IN_SURVIVAL` in `roleTabs.ts`), and a healer's Overheal and Deaths were their
+  own (`HealerSection`; now on Spells and Response). Findings and old links still name them, and the page scrolls to that part.
 - `FightBar.tsx` is the one line above every tab but Overview on all three pages (`DpsBar.tsx` fills it for DPS); the full header and
   tiles are on Overview only. The parse on the DPS page (`ParseBadge.tsx`) is an optional lookup in `analyze.ts`: a rate limit leaves it out.
 - `Progress.tsx` opens a kill by finding the character in that log by name (`playerIn` in `fightNav.ts`), since a player's ID differs

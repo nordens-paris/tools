@@ -4,7 +4,7 @@ import { Fragment, type ReactNode } from 'react';
 
 import type { GearIssue, GuildSummary, RaidUptimeRow } from '../../../shared/types.ts';
 import { QUALITY_CLASS, bossName, fmt, itemIcon, wowheadItem } from '../format.ts';
-import { rangeNote } from '../recap.ts';
+import { gearToFix, rangeNote } from '../recap.ts';
 import { Hint } from './Hint.tsx';
 
 /** One word for a narrow column: "Ancient of Decay" -> "Decay", "Time-Lost Battalion" -> "Battalion". */
@@ -106,6 +106,7 @@ export const rangeTitle = (row: RaidUptimeRow, fight: number) => {
 export function DebuffsPanel({ guild }: { guild: GuildSummary }) {
   return (
     <UptimePanel
+      id="raid-debuffs"
       guild={guild}
       rows={guild.debuffs}
       title="Debuffs on the boss"
@@ -130,7 +131,7 @@ export function RaidBuffsPanel({ guild }: { guild: GuildSummary }) {
   );
 }
 
-function UptimePanel({ guild, rows, title, hint, sub, on }: { guild: GuildSummary; rows: RaidUptimeRow[]; title: string; hint: string; sub: string; on: string }) {
+function UptimePanel({ id, guild, rows, title, hint, sub, on }: { id?: string; guild: GuildSummary; rows: RaidUptimeRow[]; title: string; hint: string; sub: string; on: string }) {
   if (!rows.length) return null;
   // On target on every kill it could be up: nothing to look at, so folded into one line.
   const ok = rows.filter((d) => guild.bosses.every((b) => (d.uptime[b.fight] ?? Infinity) >= d.target));
@@ -139,7 +140,7 @@ function UptimePanel({ guild, rows, title, hint, sub, on }: { guild: GuildSummar
     <UptimeTable guild={guild} rows={list} label={title === 'Raid buffs' ? 'Buff' : 'Debuff'} on={on} />
   );
   return (
-    <section className="panel">
+    <section className="panel jump" id={id}>
       <div className="panel-head">
         <div>
           <h2>
@@ -244,28 +245,42 @@ export function GearChips({ issues }: { issues: GearIssue[] }) {
 }
 
 /** Missing enchants and hit under the cap, per player. */
-export function GearPanel({ guild }: { guild: GuildSummary }) {
-  const rows = guild.players.filter((p) => p.gearIssues.length).sort((a, b) => b.gearIssues.length - a.gearIssues.length || a.name.localeCompare(b.name));
+export function GearPanel({ guild, onRaid }: { guild: GuildSummary; onRaid: (source: number) => void }) {
+  const rows = guild.players.filter(gearToFix).sort((a, b) => b.gearIssues.length - a.gearIssues.length || a.name.localeCompare(b.name));
+  const shouldersOnly = guild.players.filter((p) => p.gearIssues.length && !gearToFix(p)).sort((a, b) => a.name.localeCompare(b.name));
+  const name = (p: (typeof rows)[number]) => (
+    <button key={p.source} className="link" onClick={() => onRaid(p.source)} title={`${p.name}'s raid`}>
+      <PlayerName p={p} />
+    </button>
+  );
   return (
-    <section className="panel">
+    <section className="panel jump" id="raid-gear">
       <div className="panel-head">
         <div>
           <h2>
             Gear check
-            <Hint text="From each player's gear on their latest kill. Enchants are checked on the slots everyone can enchant (not rings; ranged only for hunters). Hit is checked for the specs with a full analysis against a raid boss: hit rating on the gear, the talents from the log, and for melee the main hand's weapon skill." />
+            <Hint text="From each player's gear on their latest kill, for DPS players the latest they played as DPS. Enchants are checked on the slots everyone can enchant (not rings; ranged only for hunters). Hit is checked for the specs with a full analysis against a raid boss: hit rating on the gear, the talents from the log, and for melee the main hand's weapon skill." />
           </h2>
-          <p className="sub">{rows.length ? `${rows.length} of ${guild.players.length} players have something to fix.` : 'Everyone is enchanted.'}</p>
+          <p className="sub">{rows.length ? `${rows.length} of ${guild.players.length} players have something to fix.` : shouldersOnly.length ? 'Everyone is enchanted, shoulders aside.' : 'Everyone is enchanted.'}</p>
         </div>
       </div>
       {rows.length > 0 && (
         <div className="gear-check">
           {rows.map((p) => (
             <div key={p.source} className="gear-check-row">
-              <PlayerName p={p} />
+              {name(p)}
               <GearChips issues={p.gearIssues} />
             </div>
           ))}
         </div>
+      )}
+      {shouldersOnly.length > 0 && (
+        <details className="fold">
+          <summary>
+            <span>{shouldersOnly.length} {shouldersOnly.length === 1 ? 'lacks' : 'lack'} only a shoulder enchant</span>
+          </summary>
+          <div className="recap-names">{shouldersOnly.map(name)}</div>
+        </details>
       )}
     </section>
   );

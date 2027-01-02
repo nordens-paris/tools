@@ -38,6 +38,9 @@ export function rowTone(r: HealerRow) {
 /** How many of the judged rows you're behind on. */
 export const behindOn = (rows: HealerRow[]) => rows.filter((r) => rowTone(r) === 'bad').length;
 
+/** From this many peers on, a row whose number is all of them together still shows their range. */
+const MIN_RANGE = 3;
+
 /** You vs the peers: grey bar = peer range, line = median, dot = you. `byTone` puts what you're behind on first, under headings. With no peers: just your numbers. */
 export function RowTable({ title, subtitle, rows, peers, byTone }: { title: string; subtitle?: string; rows: HealerRow[]; peers: { name: string }[]; byTone?: boolean }) {
   if (!rows.length) return null;
@@ -85,7 +88,7 @@ export function RowTable({ title, subtitle, rows, peers, byTone }: { title: stri
             <i className="sw" style={{ background: 'var(--range)' }} /> Peer range
           </span>
           <span>
-            <i className="sw" style={{ background: 'var(--fg-2)', width: 2 }} /> Median
+            <i className="sw" style={{ background: 'var(--fg-2)', width: 2 }} /> Median{rows.some((r) => r.pooled) && ', or all peers together'}
           </span>
           <span>
             <i className="sw" style={{ background: 'var(--accent)', borderRadius: '50%' }} /> You
@@ -124,10 +127,13 @@ export function RowTable({ title, subtitle, rows, peers, byTone }: { title: stri
                     </span>
                   </div>
                   <div className={`num strong tone-${tone}`}>{fmtRow(r.format, r.you)}</div>
-                  <div className="num">{fmtRow(r.format, r.median)}</div>
+                  <div className="num">
+                    {fmtRow(r.format, r.median)}
+                    {r.pooled && r.median !== null && <span className="pooled">together</span>}
+                  </div>
                   {vals.length > 0 || r.median !== null ? (
                     <div className="rangebar" title={tip}>
-                      {vals.length > 0 && <div className="range" style={{ left: pos(Math.min(...vals)), width: `calc(${pos(Math.max(...vals))} - ${pos(Math.min(...vals))})` }} />}
+                      {vals.length >= (r.pooled ? MIN_RANGE : 1) && <div className="range" style={{ left: pos(Math.min(...vals)), width: `calc(${pos(Math.max(...vals))} - ${pos(Math.min(...vals))})` }} />}
                       {r.median !== null && <div className="median-tick" style={{ left: pos(r.median) }} />}
                       {r.you !== null && <div className={`you-dot tone-${tone}`} style={{ left: pos(r.you) }} />}
                     </div>

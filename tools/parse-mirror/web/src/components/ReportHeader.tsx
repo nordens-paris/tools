@@ -54,7 +54,7 @@ export function ReportHeader({ analysis: a, picker, onRaid }: { analysis: Analys
         {picker}
         {onRaid && (
           <button className="btn" onClick={onRaid} title={`${you.name} on every boss in this raid: parses, consumes, gear and raid buffs`}>
-            Whole raid →
+            All bosses →
           </button>
         )}
         <a className="btn" href={wclUrl(you.report, you.fight, you.source)} target="_blank" rel="noreferrer">

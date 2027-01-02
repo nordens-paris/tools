@@ -27,7 +27,7 @@ raids ([section 10](#10-tanks)).
 ### 1. Type your name, or paste a log link
 
 **By name:** type a guild character's name on the landing page (part of it is enough) and pick it from the list. You get
-their recent raids: **Whole raid** opens the raid page ([section 8](#8-the-whole-raid)), a boss opens that kill. For a character outside the
+their recent raids: **All bosses** opens their raid ([section 8](#8-the-whole-raid)), a boss opens that kill, with its parse. For a character outside the
 guild, type which EU guild they're in and pick them from its list. For someone without a guild, or outside EU, paste a link to a log they're in.
 
 **By link:** open your log on Warcraft Logs, click your character, and copy the address. Paste it on the landing page and
@@ -231,7 +231,7 @@ It's easier to copy and less shaped by luck.
 ![Players](docs/images/12-players.png)
 
 **Players** shows who you're compared with: DPS (with Power Infusion marked), hit, kill time,
-item level, talents and a link to each log.
+item level, talents and a link to each log. Click a name to open their kill here.
 
 ### 8. The whole raid
 
@@ -254,7 +254,7 @@ With a link with only `source=` you get **your raid**:
 
 ![Progress](docs/images/17-progress.png)
 
-**Progress over time** shows your parses on each boss in the raid tier, kill by kill. Healers see
+**Progress over time** shows your parses on each boss in the raid tier, kill by kill, and the median of each raid night. Healers see
 their healing parses. Click a dot, or the latest parse, to open that kill.
 
 ![Everyone in the raid](docs/images/18-guild.png)
@@ -267,6 +267,8 @@ their healing parses. Click a dot, or the latest parse, to open that kill.
   A red cell is something that was missing (for potions: a DPS player without), yellow only an elixir.
   Click a boss to see who did best there (who misses most, in the consumable views), **Player** for alphabetical order, and again to turn it round.
   **Export CSV** follows the order.
+- The tiles at the top lead to what they count, and a name in the gear check opens that player's raid. Players who only lack a
+  shoulder enchant are folded into one line and aren't counted.
 - **Raid buffs** and debuffs that were on target on every kill are folded into one line; click it to see them.
 - **Debuffs on the boss:** uptime per kill for the debuffs the raid can bring: those that raise everyone's damage
   (Sunder/Expose Armor, Faerie Fire or Curse of Recklessness, Curse of the Elements, the Judgements, Hunter's Mark),
@@ -292,7 +294,7 @@ their healing parses. Click a dot, or the latest parse, to open that kill.
 - **Potions:** drunk during the kill, or just before the pull: Warcraft Logs has no events before the pull, but a
   potion's buff in the player's auras at the pull counts, marked "(pre-pull)".
 - **Gear check:** missing enchants and hit under the cap (for the
-  supported specs) from each player's latest kill.
+  supported specs) from each player's latest kill, for DPS players the latest they played as DPS.
 
 All of it can be exported as CSV, with semicolons and decimal commas for Danish Excel.
 
@@ -302,6 +304,7 @@ The **Recap** tab at the top is the short version, for officers after the raid:
   with an enchant missing.
 - **Boss kills:** how long each fight took, a bar from pull to kill with a mark where players died (a number
   when several died close together), and everyone's first death with its time. A hunter's Feign Death isn't a death.
+  Click a boss for everyone on that kill: parse, DPS, death, consumables and what was missing, and the raid buffs and debuffs that were low.
 - **Biggest raid gaps:** up to three boss debuffs and two raid buffs that were low, with every kill. A kill only counts when
   someone there could bring it (one paladin isn't expected to keep up two judgements).
 - **Totems:** how much of each kill each one stood, and how much of it the players it helps had it. Windfury is read from its extra attacks, Strength of
@@ -372,14 +375,12 @@ the raid; why is in [healer-score.md](docs/healer-score.md).
 - **Mana:** the mana curve against the peers' median and range (stretched to the same length), when you used cooldowns
   and potions and with how much mana, and where the mana came from.
 - **Spells:** casts per minute, share of your healing, healing per mana and overheal per spell, against peers, and each rank on
-  its own if you cast more than one.
-- **Overheal:** overheal split into five causes. Only **your choice** is yours: the heal was already bigger
+  its own if you cast more than one. Under it, overheal split into five causes. Only **your choice** is yours: the heal was already bigger
   than the missing health when you started casting (or when an instant landed). A heal over time is judged by all it had in it. Other healers who
   got there first, Chain Heal bounces, HoT ticks on full health and procs (Prayer of Mending, Earth Shield)
   are counted separately.
 - **Response:** reaction (from a drop to a heal, shield or heal over time you started after it), drops answered, saves, idle and cancelled casts. A cancelled cast where the player was already
-  topped up is marked as probably deliberate (it saves mana).
-- **Deaths:** each death with HP over the last seconds, the damage and what each healer cast. **Burst**
+  topped up is marked as probably deliberate (it saves mana). Under it, each death with HP over the last seconds, the damage and what each healer cast. **Burst**
   (from 60 %+ in one hit) and **fast** (under 2 seconds below 50 %) nobody could reach; only **time to
   save** says something about the healing, and about all the healers together. A healer who was dead at the time is marked, and so are abilities on a timer.
 - **Peers:** the five healers, their raid (placement, healers, damage per healer, deaths) and links

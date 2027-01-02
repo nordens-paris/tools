@@ -13,7 +13,7 @@ import type { WclClient } from '../wcl/client.ts';
 import { raidTitle } from '../raids.ts';
 import { isPlayer } from '../wcl/types.ts';
 import { dpsSpecFor } from './analyze.ts';
-import { isPending, optionalParses, parseOf, percentileOf } from './characters.ts';
+import { isDpsParse, isPending, optionalParses, parseOf, percentileOf } from './characters.ts';
 import { applyRoleRows, roleRowsOn } from './raidRoles.ts';
 import { isTanking } from './tank/data.ts';
 import { NOT_DPS, consumesAt, debuffsFor, diedAt, fetchRaidLog, gearIssues, killEvents, placeAmongDps, playerRaidBuffs, potionsUsed, raidDebuffs, raidDps, shoutsFor, withKillSpecs } from './raidAudit.ts';
@@ -83,7 +83,10 @@ export async function raidSummary(client: WclClient, report: string, source: num
   // Compared with others of the same class in the raid; with none, the raid's top three DPS of the
   // same kind (physical or spells). By the spec on each kill: a healer or tank who changed spec has only
   // the class in the log's player list.
-  const others = raidDps(perBoss.map((b) => b.specced)).filter((p) => p.id !== source);
+  const raidsDps = raidDps(perBoss.map((b) => b.specced));
+  // A DPS player's kills as a healer or tank get no DPS, parse or top 10, as on the whole raid's page (guild.ts).
+  const mostlyDps = !!spec || raidsDps.some((p) => p.id === source);
+  const others = raidsDps.filter((p) => p.id !== source);
   const sameClass = others.filter((p) => p.icon.split('-')[0] === actor.icon.split('-')[0]);
   const totalOf = (id: number) => perBoss.reduce((s, b) => s + (b.damage.entries.find((e) => e.id === id)?.total ?? 0), 0);
   const sameRole = others
@@ -109,8 +112,9 @@ export async function raidSummary(client: WclClient, report: string, source: num
     const durationSec = (f.end_time - f.start_time) / 1000;
     const dpsOf = (id: number) => (durationSec ? (b.damage.entries.find((e) => e.id === id)?.total ?? 0) / durationSec : 0);
     const top = b.rankings?.rankings.slice(0, 10) ?? [];
-    const own = parses.filter((p) => p.encounterID === f.boss && !isPending(p));
+    const own = parses.filter((p) => p.encounterID === f.boss && !isPending(p) && (!mostlyDps || isDpsParse(p)));
     const { specced } = b;
+    const offRole = mostlyDps && NOT_DPS.has(specced.find((p) => p.id === source)?.icon ?? '');
     const shoutMs = shoutsFor(log, f, specced).up.get(source);
     const earlier = own.filter((p) => p.startTime < pulledAt(f) - 120_000).sort((x, y) => y.startTime - x.startTime)[0];
     return {
@@ -118,9 +122,9 @@ export async function raidSummary(client: WclClient, report: string, source: num
       encounterId: f.boss,
       name: f.name,
       durationSec,
-      dps: dpsOf(source),
-      percentile: percentileOf(parseOf(parses, fights, f)),
-      topMedianDps: top.length ? median(top.map((r) => r.total)) : undefined,
+      dps: offRole ? undefined : dpsOf(source),
+      percentile: offRole ? undefined : percentileOf(parseOf(parses, fights, f)),
+      topMedianDps: top.length && !offRole ? median(top.map((r) => r.total)) : undefined,
       topMedianDurationSec: top.length ? median(top.map((r) => r.duration / 1000)) : undefined,
       previous: earlier ? { percentile: earlier.percentile, startTime: earlier.startTime } : undefined,
       bestPercentile: own.length ? Math.max(...own.map((p) => p.percentile)) : undefined,
@@ -139,7 +143,8 @@ export async function raidSummary(client: WclClient, report: string, source: num
   });
 
   const healerLocked = roles === 'locked' && (can.heal || can.tank);
-  const latest = [...perBoss].reverse().find((b) => b.infos.some((i) => i.sourceID === source));
+  // Not a kill a DPS player healed or tanked: that gear says nothing about their hit.
+  const latest = perBoss.filter((_, i) => bosses[i].dps !== undefined).findLast((b) => b.infos.some((i) => i.sourceID === source));
   const latestInfo = latest?.infos.find((i) => i.sourceID === source);
   const summary: RaidSummary = {
     report,

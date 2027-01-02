@@ -648,19 +648,20 @@ export class WclV2 {
 
   /**
    * Everyone's DPS percentile on a report's kills, in one request (10 to 40 points, where `parses` takes about 13 per
-   * player and zone). Whole numbers, and Warcraft Logs' own estimate: mostly within a point of `WclParse.percentile`,
-   * at times three. (Its defaults compare with other players' best parses, which is further off.) Works for every log
+   * player and zone). Whole numbers: `WclParse.percentile` rounded down, measured on 273 kills in 5 raids (2 January 2027: all
+   * but a few the same). That takes `compare: Rankings` with `timeframe: Historical`: `Parses` counts every kill of
+   * every player, a point off on average, and the default timeframe is further off still. Works for every log
    * of a raid, not only the one Warcraft Logs ranked. A new log's percentiles can take more than a day, longer than in
    * `parses`: while some of `kills` (the fights wanted) lack them, the answer is asked for again soon.
    */
   async reportPercentiles(code: string, kills: number[]): Promise<ReportPercentile[]> {
     if (!this.configured()) return this.missing([] as ReportPercentile[]);
     const complete = (rows: ReportPercentile[]) => kills.every((id) => rows.some((r) => r.fight === id)) && rows.every((r) => r.percentile !== undefined || !kills.includes(r.fight));
-    return this.cached(`report-percentiles/${code}`, (rows) => (complete(rows) ? RANKINGS_TTL_MS : EMPTY_TTL_MS), async () => {
+    return this.cached(`report-parses/${code}`, (rows) => (complete(rows) ? RANKINGS_TTL_MS : EMPTY_TTL_MS), async () => {
       type Row = { name: string; server?: { name: string } | null; rankPercent?: number | string | null; totalParses?: number };
       const data = await this.query<{
         reportData: { report: { rankings: { data?: { fightID: number; roles?: Record<string, { characters?: Row[] }> }[] } | null } | null };
-      }>('query ($code: String!) { reportData { report(code: $code) { rankings(playerMetric: dps, compare: Parses, timeframe: Historical) } } }', { code }, POINTS.reportPercentiles);
+      }>('query ($code: String!) { reportData { report(code: $code) { rankings(playerMetric: dps, compare: Rankings, timeframe: Historical) } } }', { code }, POINTS.reportPercentiles);
       return (data.reportData.report?.rankings?.data ?? []).flatMap((f) =>
         Object.values(f.roles ?? {})
           .flatMap((role) => role.characters ?? [])

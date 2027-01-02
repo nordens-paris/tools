@@ -6,9 +6,12 @@ import { likeYou } from '../../../shared/playStyle.ts';
 import type { AnalysisResult } from '../../../shared/types.ts';
 import { abilityIcon, fmt, fmtSigned, fmtTime } from '../format.ts';
 import { useGroup } from '../group.ts';
+import { usePhone } from '../useWidth.ts';
 
 /** Rows shown before the rest folds away, and the smallest difference worth a row (share of your DPS). */
 const SHOWN = 7;
+/** On a phone each row is a card: these many, then the rest on a tap. */
+const SHOWN_PHONE = 3;
 const MIN_SHARE = 0.01;
 
 /** "cut short: 1.6 ticks a cast / 2.5", or undefined when their casts ticked no longer than yours. */
@@ -66,7 +69,7 @@ function Pair({ you, group, digits = 0 }: { you: string | number; group: string 
   );
 }
 
-function Row({ d, addsMatter, targetsMatter, noun, oldChili }: { d: AbilityDiff; addsMatter: boolean; targetsMatter: boolean; noun: string; oldChili: boolean }) {
+function Row({ d, most, addsMatter, targetsMatter, noun, oldChili }: { d: AbilityDiff; most: number; addsMatter: boolean; targetsMatter: boolean; noun: string; oldChili: boolean }) {
   const casts = d.group.perMinute !== undefined;
   const counted = !d.onRaid;
   const rate = (s: AbilitySide) => (casts ? (s.perMinute ?? 0) : s.hitsPerMinute);
@@ -92,6 +95,9 @@ function Row({ d, addsMatter, targetsMatter, noun, oldChili }: { d: AbilityDiff;
         <Pair you={d.you.dps} group={d.group.dps} />
       </span>
       <span className={`pba-diff ${d.gap > 0 ? 'tone-bad' : 'tone-good'}`}>{fmtSigned(-d.gap)}</span>
+      <span className="td-bar" aria-hidden>
+        <i className={d.gap > 0 ? 'behind' : 'ahead'} style={{ width: `${(Math.abs(d.gap) / most) * 100}%` }} />
+      </span>
       <span className="muted small td-why">{oldChili && d.name === 'Dragonbreath Chili' ? 'before its hotfix: it does far less now' : whatDiffers(d, noun)}</span>
     </div>
   );
@@ -104,6 +110,7 @@ function Row({ d, addsMatter, targetsMatter, noun, oldChili }: { d: AbilityDiff;
 export function TopDifferences({ analysis }: { analysis: AnalysisResult }) {
   const G = useGroup();
   const { you, top } = analysis;
+  const narrow = usePhone();
   const like = useMemo(() => likeYou(you, top), [you, top]);
   const noun = like.noun ? `${G.noun} ${like.noun}` : G.noun;
   const dead = you.durationSec - aliveSec(you);
@@ -114,8 +121,10 @@ export function TopDifferences({ analysis }: { analysis: AnalysisResult }) {
   const targetsMatter = rows.some((d) => Math.max(d.you.targets, d.group.targets) >= 1.5 && Math.max(d.you.dps, d.group.dps) >= 0.05 * you.dps);
   const oldChili = like.peers.filter((p) => p.oldChiliDps).length > like.peers.length / 2;
   const cls = `td-rows ${addsMatter ? 'with-adds' : ''} ${targetsMatter ? 'with-targets' : ''}`;
-  const list = (part: AbilityDiff[]) => part.map((d) => <Row key={d.name} d={d} addsMatter={addsMatter} targetsMatter={targetsMatter} noun={noun} oldChili={oldChili} />);
-  const rest = rows.slice(SHOWN);
+  const list = (part: AbilityDiff[]) => part.map((d) => <Row key={d.name} d={d} most={most} addsMatter={addsMatter} targetsMatter={targetsMatter} noun={noun} oldChili={oldChili} />);
+  const most = Math.max(...rows.map((d) => Math.abs(d.gap)));
+  const shown = narrow ? SHOWN_PHONE : SHOWN;
+  const rest = rows.slice(shown);
   return (
     <section className="panel top-diffs">
       <div className="panel-head">
@@ -142,13 +151,14 @@ export function TopDifferences({ analysis }: { analysis: AnalysisResult }) {
           {addsMatter && <span className="eyebrow">DPS on adds</span>}
           <span className="eyebrow">DPS</span>
           <span className="eyebrow pba-diffhead">You vs them</span>
+          <span className="td-bar-head" />
           <span />
         </div>
-        {list(rows.slice(0, SHOWN))}
+        {list(rows.slice(0, shown))}
         {rest.length > 0 && (
           <details className="fold">
             <summary>
-              <span>{rest.length} smaller difference{rest.length > 1 ? 's' : ''}</span>
+              <span>{narrow ? `Show ${rest.length} more` : `${rest.length} smaller difference${rest.length > 1 ? 's' : ''}`}</span>
               <span className="muted small">{rest.map((d) => abilityLabel(d.name)).join(', ')}</span>
             </summary>
             {list(rest)}

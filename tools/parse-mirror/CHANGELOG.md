@@ -9,6 +9,37 @@ version is released under
 [Releases](https://github.com/nordens-paris/tools/releases?q=parse-mirror&expanded=true); those are
 marked with **Windows package** here.
 
+## v0.9.46 (2 January 2027) · Windows package
+
+From a new review of every page, on a computer, a tablet and a phone.
+
+**New**
+
+- **Click a boss on Recap** to see everyone on that kill: parse, DPS, when they died, what they had at the pull, what they lacked, and potions, with the raid buffs and debuffs that were low. You can share a link to an open boss.
+- **Parse per raid night.** Progress over time starts with a chart of each night's median parse. The lines below are taller, have the parse on every kill and share one row of dates.
+- **Parses on the character page,** in color on each boss, and a button to Progress over time.
+- **Open a compared player's kill here.** Click their name on the Players tab.
+
+**Fixed**
+
+- **A kill you healed or tanked as a DPS player has no DPS and no parse** on the raid pages and Recap. It used to count in the medians, often as 0 DPS. Progress leaves out the ones you tanked. The gear check looks at the
+  latest kill you played as DPS, not at your healing gear.
+- **One parse per kill.** The whole-raid page could show another parse than the player's own pages.
+- **Raid buffs in the DPS gap** were wrong when you kept up a debuff yourself, such as Curse of the Elements.
+- **Potions drunk before the pull** count as used for tanks.
+- **Cooldown bars** show where each cooldown ends, also when several were used together.
+- **Consumables that only give health** are a grey "Health only", not a red "Missing".
+- **A private or mistyped log** says so in plain words.
+- **Colors that agree:** red and green in Casts per minute follow one rule, 10% either way, a change of ±0 is grey, and your own crits in a tank's opener are green.
+
+**Easier to use**
+
+- **Five healer tabs instead of seven.** Overheal is under Spells, and Deaths under Response. Old links still open the right part.
+- **The tiles on the raid page** take you to what they count, and a name in the gear check opens that player's raid. Players who only lack a shoulder enchant are folded away and not counted.
+- **"All bosses"** is one player's raid, and "Whole raid" is everyone.
+- **What-ifs that change nothing** are one line, and "What the top 10 do differently" has a bar per ability on wide screens.
+- **Tablets and phones:** the fight header and the top bar fit at every width, names in the DPS gap aren't cut off, and the phone's Overview is shorter.
+
 ## v0.9.45 (1 January 2027) · Windows package
 
 - **WoWSims 1.0.184.** Most specs sim the same as before. Fire Mages sim 0.4 to 0.9% lower, hunters up to 0.6% lower, and Arcane, Elemental and Balance up to 0.2% lower.

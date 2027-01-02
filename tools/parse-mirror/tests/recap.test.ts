@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, before, test } from 'node:test';
 
-import type { GuildSummary } from '../shared/types.ts';
+import type { GearIssue, GuildSummary } from '../shared/types.ts';
 import { guildSummary } from '../server/analysis/guild.ts';
 import { raidDeaths } from '../server/analysis/raidAudit.ts';
 import { WclClient } from '../server/wcl/client.ts';
 import { SHIPPED_DIR } from '../server/wcl/shippedLogs.ts';
 import type { WclActor, WclEvent, WclFight } from '../server/wcl/types.ts';
 import { bossName, fmtTime } from '../web/src/format.ts';
-import { DISCORD_MAX, buildRecap, lowDebuffs, missingConsumes, rangeNote, recapText, together } from '../web/src/recap.ts';
+import { DISCORD_MAX, buildRecap, gearToFix, killDetails, lowDebuffs, missingConsumes, rangeNote, recapText, together } from '../web/src/recap.ts';
 
 type Player = GuildSummary['players'][number];
 type Consumes = NonNullable<Player['fights'][number]['consumes']>;
@@ -129,7 +129,7 @@ test('potions: how many of each kind, DPS players first, and who had none on mos
   const drank = (p: Player, dps: boolean, ...kills: Player['fights'][number]['potions'][number]['kind'][][]): Player => ({
     ...p,
     dps,
-    fights: Object.fromEntries(kills.map((kinds, i) => [i + 1, { dps: 1, potions: kinds.map((kind) => ({ name: kind, kind })), others: [] }])),
+    fights: Object.fromEntries(kills.map((kinds, i) => [i + 1, { ...(dps ? { dps: 1 } : {}), potions: kinds.map((kind) => ({ name: kind, kind })), others: [] }])),
   });
   const g = raid({
     bosses: [boss(1, 'One'), boss(2, 'Two'), boss(3, 'Three')],
@@ -161,6 +161,15 @@ test('missing enchants by slot, the raid-wide ones first and counted, shoulders 
   const shoulders = raid({ players: [player(1, 'Zara', 'Mage-Fire', { 1: READY }, ['Shoulder'])] });
   assert.equal(buildRecap(shoulders)!.unenchanted, 0);
   assert.deepEqual(lines(shoulders, 'Missing enchants'), ['None, shoulders aside.']);
+});
+
+test('gear to fix leaves out a player who only lacks a shoulder enchant', () => {
+  const issues = (...xs: GearIssue[]) => ({ gearIssues: xs });
+  const enchant = (slot: string): GearIssue => ({ kind: 'enchant', slot, text: `No ${slot} enchant` });
+  assert.equal(gearToFix(issues()), false);
+  assert.equal(gearToFix(issues(enchant('Shoulder'))), false);
+  assert.equal(gearToFix(issues(enchant('Shoulder'), enchant('Back'))), true);
+  assert.equal(gearToFix(issues(enchant('Shoulder'), { kind: 'hit', text: 'Hit 6.0% of 8%' })), true);
 });
 
 test('raid buff gaps: only measured ones, and only when there are any', () => {
@@ -257,6 +266,27 @@ test('every shipped log gives a recap that fits in one Discord message and agree
       assert.ok(n > 4 ? e.text === `${n} of ${g.players.length} players` : e.text.split(', ').length === n, `${file} ${e.label}`);
     }
   }
+});
+
+test('one kill: DPS first and by DPS, deaths, what was missing, and only what was low on that kill', () => {
+  const at = (p: Player, dps: number | undefined, over: Partial<Player> = {}): Player => ({ ...p, ...over, fights: { ...p.fights, 1: { ...p.fights[1], dps } } });
+  const g = raid({
+    bosses: [boss(1, 'Gharalis the Abyssal', [{ source: 2, atSec: 61 }]), boss(2, 'Bandalar')],
+    players: [
+      at(player(1, 'Low', 'Mage-Fire', { 1: { ...READY, food: false }, 2: READY }), 100),
+      at(player(2, 'High', 'Paladin-Retribution', { 1: READY }), 300),
+      at(player(3, 'Heals', 'Priest-Holy', { 1: READY }), undefined, { dps: false }),
+      // A DPS player who healed this kill, and only this one.
+      at(player(5, 'Helps', 'Priest', { 1: READY, 2: READY }), undefined),
+      player(4, 'Elsewhere', 'Mage-Fire', { 2: READY }),
+    ],
+    debuffs: [debuff('Winter', 'Mage', { 1: 40, 2: 95 }), debuff('Scorch', 'Mage', { 1: 92, 2: 10 })],
+  });
+  const k = killDetails(g, 1);
+  assert.deepEqual(k.rows.map((r) => [r.player.name, r.diedAt, r.missing]), [['High', 61, []], ['Low', undefined, ['food']], ['Heals', undefined, []], ['Helps', undefined, []]]);
+  // The kill they healed doesn't count against their potions.
+  assert.ok(lines(g, 'Potions and runes')![1].includes('Helps (0 of 1)'), lines(g, 'Potions and runes')![1]);
+  assert.deepEqual(k.low.map((l) => [l.row.name, l.up]), [['Winter', 40]]);
 });
 
 test('a totem that stood too little is a raid gap, and Stoneskin in its place is said', () => {

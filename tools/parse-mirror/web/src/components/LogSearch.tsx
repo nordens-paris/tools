@@ -5,6 +5,7 @@ import type { GuildRef } from '../../../shared/types.ts';
 import { getReport, parseLogUrl, type ReportInfo } from '../api.ts';
 import { characterInLink, guildCharacters, matchNames, nameInLink } from '../characters.ts';
 import { fmtTime } from '../format.ts';
+import { pageError } from '../pageError.ts';
 import { MIN_NAME, NameSearch } from './NameSearch.tsx';
 
 interface Props {
@@ -87,7 +88,7 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
       try {
         parsed.fight = (await getReport(parsed.report)).fights.at(-1)?.id;
       } catch (err) {
-        if (!gone()) setError((err as Error).message);
+        if (!gone()) setError(pageError(err).text);
         return;
       }
       if (gone()) return;
@@ -105,7 +106,7 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
       // A fight that isn't a boss fight (trash, a dungeon run without a boss pull) isn't in the list: the whole raid.
       setFight(parsed.fight !== undefined && info.fights.some((f) => f.id === parsed.fight) ? parsed.fight : WHOLE_RAID);
     } catch (err) {
-      if (!gone()) setError((err as Error).message);
+      if (!gone()) setError(pageError(err).text);
     }
   };
 
@@ -132,7 +133,7 @@ export function LogSearch({ variant, onAnalyze, onRaid, onGuild, onCharacter, lo
         )}
       </div>
       <select value={fight} onChange={(e) => setFight(Number(e.target.value))} aria-label="Boss fight">
-        <option value={WHOLE_RAID}>Whole raid · {kills.length} boss kills</option>
+        <option value={WHOLE_RAID}>All bosses · {kills.length} kills</option>
         {report.fights.map((f) => (
           <option key={f.id} value={f.id}>
             {f.name} {f.kill ? '(kill)' : '(wipe)'} · {fmtTime(f.durationSec)}

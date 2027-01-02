@@ -46,11 +46,14 @@ const LOG_NAMES: Record<number, string> = {
 /** A boss's name as in the logs, so it's called the same on every page. `name`: what the v2 API calls it. */
 export const encounterName = (encounterId: number, name: string) => LOG_NAMES[encounterId] ?? name;
 
-/** The raid an encounter is in; undefined for dungeons, and for raids not in RAID_ZONES yet (their bosses aren't offered until they are). */
 /** A log's title on the raid pages: every raid in it, when it's only named after one of them (Warcraft Logs' own default). */
 export function raidTitle(title: string, encounters: number[]): string {
   const raids = [...new Set(encounters.map(raidOf).filter((r) => r !== undefined))];
   return raids.includes(title) ? raids.join(' + ') : title;
 }
 
-export const raidOf = (encounterId: number) => Object.values(RAID_ZONES).find((z) => encounterId >= z.encounters[0] && encounterId <= z.encounters[1])?.name;
+const zoneOf = (encounterId: number) => Object.entries(RAID_ZONES).find(([, z]) => encounterId >= z.encounters[0] && encounterId <= z.encounters[1]);
+/** The raid an encounter is in; undefined for dungeons, and for raids not in RAID_ZONES yet (their bosses aren't offered until they are). */
+export const raidOf = (encounterId: number) => zoneOf(encounterId)?.[1].name;
+/** Warcraft Logs' ranking zone for that raid. */
+export const raidZoneOf = (encounterId: number) => (zoneOf(encounterId) ? Number(zoneOf(encounterId)![0]) : undefined);

@@ -81,6 +81,11 @@ test('routes survive a round trip', () => {
   ] as const;
   for (const r of routes) assert.deepEqual(parseRoute(routeUrl(r).slice(1)), r);
   assert.deepEqual(parseRoute('?r=bad'), { view: 'home' });
+  // One kill open on the Recap; the overview has none to open.
+  const recap = { view: 'guild', report: 'zMbqxBpFh7CQgf2X', tab: 'Recap', boss: 18 } as const;
+  assert.deepEqual(parseRoute(routeUrl(recap).slice(1)), recap);
+  assert.deepEqual(parseRoute('?r=zMbqxBpFh7CQgf2X&b=18'), { view: 'guild', report: 'zMbqxBpFh7CQgf2X' });
+  assert.deepEqual(parseRoute('?r=zMbqxBpFh7CQgf2X&tab=Recap&b=x'), { view: 'guild', report: 'zMbqxBpFh7CQgf2X', tab: 'Recap' });
 });
 
 test('a bare class icon needs healer talents to count as a healer', () => {

@@ -17,7 +17,9 @@ export interface SlotRow {
 
 /** Your item in each slot next to the group's most popular one. Rings and trinkets are matched as pairs, in either slot. */
 export function slotRows(you: GearItem[], withGear: Pick<PlayerFight, 'gear'>[]): SlotRow[] {
-  return [...new Set(SLOTS.map(PAIRED))].flatMap((kind) => {
+  // With a two-hander there's no off hand to fill.
+  const noOffHand = you.some((g) => g.slot === 'Main Hand' && g.twoHand) && !you.some((g) => g.slot === 'Off Hand');
+  return [...new Set(SLOTS.map(PAIRED))].filter((kind) => !(noOffHand && kind === 'Off Hand')).flatMap((kind) => {
     const slots = SLOTS.filter((s) => PAIRED(s) === kind);
     const counts = new Map<number, { item: GearItem; n: number; enchants: Map<string, { n: number; id?: number }> }>();
     for (const g of withGear.flatMap((p) => p.gear.filter((x) => PAIRED(x.slot) === kind))) {

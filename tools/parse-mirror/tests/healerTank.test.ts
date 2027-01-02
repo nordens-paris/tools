@@ -207,6 +207,14 @@ test('effective health is without an armor potion, whichever hits it covered', (
   assert.equal(tank('Warrior-Protection', [[1_000, 6_000]], [], 6_000).survivability.armorPotion, undefined);
 });
 
+test('a potion drunk before the pull counts as used, one drunk in the kill only once', () => {
+  const buffs = (from: number) => [{ name: 'Defensive Stance', from: 0, to: 60_000 }, { name: 'Greater Stoneshield', from, to: 60_000 }];
+  assert.deepEqual(tank('Warrior-Protection', [[1_000, 8_000]], buffs(0), 8_000).cooldowns.map((c) => [c.name, c.prePull]), [['Greater Stoneshield Potion', true]]);
+  assert.equal(tank('Warrior-Protection', [[1_000, 8_000]], buffs(1), 8_000).cooldowns.length, 1);
+  // Up later without a cast in the log: not from before the pull.
+  assert.deepEqual(tank('Warrior-Protection', [[1_000, 8_000]], buffs(20_000), 8_000).cooldowns, []);
+});
+
 test('effective health is without a healer’s armor proc, whichever hits it covered', () => {
   const buffs = (from: number, to: number) => [{ name: 'Defensive Stance', from: 0, to: 60_000 }, { name: 'Ancestral Fortitude', from, to }];
   // Up for most hits, and the pull's armor has it too.
