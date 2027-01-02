@@ -645,6 +645,7 @@ export function gearOf(combatant: Pick<WclCombatantInfo, 'gear'> | undefined): {
       quality: info?.q ?? g.quality ?? 0,
       itemLevel: g.itemLevel ?? 0,
       ...(enchantable(slot, g.id) ? { canEnchant: true } : {}),
+      ...(info?.h === 4 ? { twoHand: true as const } : {}),
       enchantId: g.permanentEnchant || undefined,
       enchantName: g.permanentEnchant ? (enchantLabel(g.permanentEnchant, slot) ?? `Enchant ${g.permanentEnchant}`) : undefined,
       tempEnchantId: g.temporaryEnchant || undefined,

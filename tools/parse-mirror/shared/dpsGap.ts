@@ -81,6 +81,8 @@ export function gapParts(e: SimPlayerResult, you: SimPlayerResult, k: number): R
 
 /** ± ranges are about 95%: 1.96 standard errors. */
 export const NOISE_Z = 1.96;
+/** A what-if that changes nothing: within the sims' own noise, or ±0 as shown. */
+export const changesNothing = (s: { deltaVsBaseline: number; deltaSe?: number }) => Math.abs(s.deltaVsBaseline) <= (s.deltaSe ?? 0) * NOISE_Z || Math.round(s.deltaVsBaseline) === 0;
 
 const meanOf = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
 

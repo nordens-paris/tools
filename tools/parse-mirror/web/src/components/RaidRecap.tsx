@@ -1,16 +1,18 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { GuildSummary } from '../../../shared/types.ts';
-import { QUALITY_CLASS, fmt, fmtTime, itemIcon, wclUrl, wowheadItem } from '../format.ts';
-import { ALL_GOOD, DISCORD_MAX, LOW_BY, MAX_NAMES, buildRecap, rangeNote, recapText, together, type Player, type Recap, type RecapGap, type RecapPotions, type RecapShortage } from '../recap.ts';
+import { QUALITY_CLASS, fmt, fmtParse, fmtTime, itemIcon, wclUrl, wowheadItem } from '../format.ts';
+import { ALL_GOOD, DISCORD_MAX, LOW_BY, MAX_NAMES, asDps, buildRecap, killDetails, rangeNote, recapText, together, type Player, type Recap, type RecapGap, type RecapKill, type RecapPotions, type RecapShortage } from '../recap.ts';
 import { Hint } from './Hint.tsx';
 import { TotemsPanel } from './RaidTotems.tsx';
+import { pctClass } from './RaidOverview.tsx';
 import { CasterRow, PlayerName, RangeTag, bossWord, rangeTitle, upClass } from './RaidChecks.tsx';
 
 type OnRaid = (source: number) => void;
+type OnFight = (fight: number, source: number) => void;
 
 /** The officers' recap of a raid, with the same content as text for Discord. `head`: the page's title, with room for buttons. */
-export function RaidRecap({ guild, head, onRaid }: { guild: GuildSummary; head: (actions?: ReactNode) => ReactNode; onRaid: OnRaid }) {
+export function RaidRecap({ guild, head, boss, onBoss, onRaid, onFight }: { guild: GuildSummary; head: (actions?: ReactNode) => ReactNode; /** The kill that's open. */ boss?: number; onBoss: (fight?: number) => void; onRaid: OnRaid; onFight: OnFight }) {
   const [copied, setCopied] = useState<'yes' | 'failed'>();
   const [open, setOpen] = useState(false);
   const timer = useRef<number>(undefined);
@@ -48,7 +50,7 @@ export function RaidRecap({ guild, head, onRaid }: { guild: GuildSummary; head: 
         </button>,
       )}
       <Numbers guild={guild} recap={recap} />
-      <Kills guild={guild} recap={recap} onRaid={onRaid} />
+      <Kills guild={guild} recap={recap} open={boss} onOpen={onBoss} onRaid={onRaid} onFight={onFight} />
       <Gaps recap={recap} />
       <TotemsPanel guild={guild} />
       <div className="recap-pair">
@@ -131,7 +133,12 @@ function Numbers({ guild, recap }: { guild: GuildSummary; recap: Recap }) {
 const MARK_GAP = 0.05;
 
 /** Each kill as a bar from pull to kill, with a mark where players died and their names next to it. */
-function Kills({ guild, recap, onRaid }: { guild: GuildSummary; recap: Recap; onRaid: OnRaid }) {
+function Kills({ guild, recap, open, onOpen, onRaid, onFight }: { guild: GuildSummary; recap: Recap; open?: number; onOpen: (fight?: number) => void; onRaid: OnRaid; onFight: OnFight }) {
+  // A link to one kill starts at it; opening one here stays where you are.
+  useEffect(() => {
+    if (open) document.getElementById(`kill-${open}`)?.scrollIntoView();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <section className="panel">
       <div className="panel-head">
@@ -141,16 +148,16 @@ function Kills({ guild, recap, onRaid }: { guild: GuildSummary; recap: Recap; on
             <Hint text="The bar runs from the pull to the kill. Each player's first death on a kill counts, and a hunter's Feign Death doesn't. Players who died within a second of each other share a time." />
           </h2>
           <p className="sub">
-            How long each fight took, when players died (<span className="recap-mark key" /> one, <span className="recap-mark key many">3</span> several close together) and who, in order.
+            How long each fight took, when players died (<span className="recap-mark key" /> one, <span className="recap-mark key many">3</span> several close together) and who, in order. Click a boss for everyone on that kill.
           </p>
         </div>
       </div>
       <ul className="recap-kills">
         {recap.kills.map((k) => (
-          <li key={k.boss.fight}>
-            <a className="recap-boss strong" href={wclUrl(guild.report, k.boss.fight)} target="_blank" rel="noreferrer" title={`${k.boss.name} on Warcraft Logs`}>
-              {k.name}
-            </a>
+          <li key={k.boss.fight} id={`kill-${k.boss.fight}`} className="jump">
+            <button className="link recap-boss strong" onClick={() => onOpen(open === k.boss.fight ? undefined : k.boss.fight)} aria-expanded={open === k.boss.fight} title={`Everyone on ${k.boss.name}`}>
+              <span aria-hidden>{open === k.boss.fight ? '▾' : '▸'}</span> {k.name}
+            </button>
             <span className="mono recap-time">{fmtTime(k.boss.durationSec)}</span>
             <span className="recap-track">
               <span className="recap-bar">
@@ -182,10 +189,86 @@ function Kills({ guild, recap, onRaid }: { guild: GuildSummary; recap: Recap; on
                 ))}
               </span>
             )}
+            {open === k.boss.fight && <KillTable guild={guild} kill={k} onFight={onFight} />}
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Everyone on one kill: how they did, when they died, and what they had and lacked. */
+function KillTable({ guild, kill, onFight }: { guild: GuildSummary; kill: RecapKill; onFight: OnFight }) {
+  const { fight, name } = kill.boss;
+  const { rows, low } = killDetails(guild, fight);
+  const icons = (list: { name: string; icon?: string }[]) => (
+    <span className="icon-row">
+      {list.map((x, i) => (
+        <img key={i} className="ic" src={itemIcon(x.icon ?? 'inv_misc_questionmark')} alt={x.name} title={x.name} />
+      ))}
+    </span>
+  );
+  const groups = [
+    { label: 'DPS', rows: rows.filter((r) => asDps(r.fight)) },
+    { label: 'Healers and tanks', rows: rows.filter((r) => !asDps(r.fight)) },
+  ].filter((g) => g.rows.length);
+  return (
+    <div className="recap-kill">
+      <div className="recap-kill-low">
+        <span className="muted small">{low.length ? 'Low on this kill:' : 'No raid buff or debuff was low on this kill.'}</span>
+        {low.map(({ row, up, target }) => (
+          <span key={row.name} className="pill" title={`${row.name}: ${fmt(up)}% of the kill, ${fmt(target)}% was possible`}>
+            <img className="ic sm" src={itemIcon(row.icon)} alt="" /> {row.name} {fmt(up)}%
+          </span>
+        ))}
+        <a className="small" href={wclUrl(guild.report, fight)} target="_blank" rel="noreferrer">
+          {name} on Warcraft Logs ↗
+        </a>
+      </div>
+      <div className="table-scroll">
+        <table className="t compact pin recap-kill-table">
+          <thead>
+            <tr>
+              <th>{groups[0]?.label}</th>
+              <th className="num">Parse</th>
+              <th className="num">DPS</th>
+              <th className="num">Died</th>
+              <th>At the pull</th>
+              <th>Missing</th>
+              <th>Potions and runes</th>
+            </tr>
+          </thead>
+          {groups.map((g, i) => (
+            <tbody key={g.label}>
+              {i > 0 && (
+                <tr>
+                  <th colSpan={7}>{g.label}</th>
+                </tr>
+              )}
+              {g.rows.map(({ player, fight: f, diedAt, missing }) => (
+                <tr key={player.source}>
+                  <td>
+                    {player.supported ? (
+                      <button className="link strong" onClick={() => onFight(fight, player.source)} title={`Open ${player.name}'s ${name}`}>
+                        <PlayerName p={player} />
+                      </button>
+                    ) : (
+                      <PlayerName p={player} />
+                    )}
+                  </td>
+                  <td className={`num mono strong ${f.percentile !== undefined ? pctClass(f.percentile) : 'muted'}`}>{f.percentile !== undefined ? fmtParse(f.percentile) : '–'}</td>
+                  <td className="num mono">{f.dps !== undefined ? fmt(f.dps) : <span className="muted">–</span>}</td>
+                  <td className={`num mono ${diedAt === undefined ? 'muted' : 'tone-bad'}`}>{diedAt === undefined ? '–' : fmtTime(diedAt)}</td>
+                  <td>{f.consumes ? icons(f.consumes.used) : <span className="muted small">out of range</span>}</td>
+                  <td className="small">{missing.length ? <span className="tone-bad">{missing.join(', ')}</span> : <span className="muted">–</span>}</td>
+                  <td>{f.potions.length ? icons(f.potions) : <span className="muted">–</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </div>
+    </div>
   );
 }
 

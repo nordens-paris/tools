@@ -361,9 +361,15 @@ export function tankMetrics(data: TankFightData, model = new FightModel(data.rai
     mitigation[0].ready = mine.filter((e) => ready(e.timestamp)).length / mine.length;
     if (data.sunderEvents && dur) mitigation[0].spareSunders = spareSunders(data.sunderEvents as LogEvent[], id).filter(ready).length / (dur / 60);
   }
-  const cooldowns = casts
+  // A potion drunk before the pull has no cast in the kill, only its buff from the first moment on (the log can have it start a
+  // few milliseconds in).
+  const prePull = data.buffs.auras
+    .filter((a) => CONSUMABLE_COOLDOWNS[a.name] && a.bands?.some((b) => b.startTime - T0 < 1000) && !casts.some((e) => e.ability!.name === a.name && e.timestamp - T0 < 1000))
+    .map((a) => ({ name: CONSUMABLE_COOLDOWNS[a.name], icon: a.abilityIcon, atSec: 0, prePull: true as const }));
+  const usedInKill = casts
     .filter((e) => spec.cooldowns.includes(e.ability!.name) || CONSUMABLE_COOLDOWNS[e.ability!.name])
     .map((e) => ({ name: HEALING_POTIONS[e.ability!.guid] ?? CONSUMABLE_COOLDOWNS[e.ability!.name] ?? e.ability!.name, icon: e.ability!.abilityIcon, atSec: at(e), hpPct: model.hpAt(id, e.timestamp - 1) / 100 }));
+  const cooldowns = [...prePull, ...usedInKill];
   const threatDrops = casts
     .filter((e) => spec.threatDrops.includes(e.ability!.name) && (e.targetID === undefined || e.targetID === id || e.targetID === -1))
     .map((e) => ({ name: e.ability!.name, atSec: at(e) }));

@@ -63,6 +63,9 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
     return new Map(theirs.map((b, i) => [b.fight.id, flasks[i]]));
   };
   const flasks = new Map(players.map((p) => [p.id, flasksOf(p.id, p.icon)]));
+  /** The spec they played on a kill. */
+  const iconOn = (b: (typeof perBoss)[number], p: (typeof players)[number]) =>
+    iconByTalents(b.inFight.find((x) => x.id === p.id)?.icon ?? p.icon, b.infos.find((i) => i.sourceID === p.id));
 
   return {
     report,
@@ -87,14 +90,14 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
             .map((b) => {
               const durationSec = (b.fight.end_time - b.fight.start_time) / 1000;
               const info = b.infos.find((i) => i.sourceID === p.id);
-              const icon = iconByTalents(b.inFight.find((x) => x.id === p.id)?.icon ?? p.icon, info);
+              const icon = iconOn(b, p);
               const total = b.damage.entries.find((e) => e.id === p.id)?.total ?? 0;
+              // By their spec on this kill: a healer's or tank's DPS and DPS parse say nothing, also on a DPS player's off kills.
+              const asDps = isDps.has(p.id) && !NOT_DPS.has(icon);
               return [
                 b.fight.id,
                 {
-                  dps: durationSec ? total / durationSec : 0,
-                  // A healer's or tank's DPS parse says nothing.
-                  percentile: isDps.has(p.id) ? parses.of(p, b.fight) : undefined,
+                  ...(asDps ? { dps: durationSec ? total / durationSec : 0, percentile: parses.of(p, b.fight) } : {}),
                   consumes: consumesAt(info, icon, flasks.get(p.id)?.get(b.fight.id)),
                   potions: potionsUsed(b.events, p.id, info, b.fight.start_time),
                   others: othersUsed(b.events, p.id),
@@ -103,7 +106,9 @@ export async function guildSummary(client: WclClient, report: string): Promise<G
             }),
         ),
         gearIssues: (() => {
-          const info = latestPull(log, kills, p.id);
+          // A DPS player's latest kill as DPS: healing or tanking gear says nothing about their hit.
+          const theirs = isDps.has(p.id) ? perBoss.filter((b) => !NOT_DPS.has(iconOn(b, p))).map((b) => b.fight) : kills;
+          const info = latestPull(log, theirs, p.id);
           return info ? gearIssues(p.icon, info) : [];
         })(),
       }))

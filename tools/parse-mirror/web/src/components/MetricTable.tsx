@@ -1,9 +1,11 @@
 import type { MetricRow, PlayerFight } from '../../../shared/types.ts';
-import { abilityIcon, fmt, fmtSigned } from '../format.ts';
+import { abilityIcon, fmt, fmtSigned, gapTone } from '../format.ts';
 import { useGroup } from '../group.ts';
 
 interface Props {
   title: string;
+  /** What a row is, for the heading. */
+  what?: string;
   subtitle?: string;
   rows: MetricRow[];
   top: PlayerFight[];
@@ -12,7 +14,7 @@ interface Props {
 }
 
 /** You vs the top 10: grey bar = top 10 range, line = median, dot = you. */
-export function MetricTable({ title, subtitle, rows, top, byGap }: Props) {
+export function MetricTable({ title, what = 'Ability', subtitle, rows, top, byGap }: Props) {
   const G = useGroup();
   if (!rows.length) return null;
   // Without a group there's no gap to sort by.
@@ -54,7 +56,7 @@ export function MetricTable({ title, subtitle, rows, top, byGap }: Props) {
       </div>
       <div className={`metric-table ${gap ? 'with-gap' : ''}`}>
         <div className="metric-row metric-head">
-          <div>Ability</div>
+          <div>{what}</div>
           <div className="num">You</div>
           <div className="num">Median</div>
           {gap && <div className="num">Gap</div>}
@@ -88,15 +90,14 @@ function MetricRowView({ row, top, gap }: { row: MetricRow; top: PlayerFight[]; 
   const diff = row.you - row.median;
   // Baseline mode has no group: no median or range, and nothing to colour you against.
   const alone = !top.length;
-  const tone =
+  const ownTone =
     alone || row.higherIsBetter === null || Math.abs(diff) < Math.max(0.05 * row.median, 0.2)
       ? 'neutral'
       : diff > 0 === row.higherIsBetter
         ? 'good'
         : 'bad';
-  const gapTone = diff < 0 && row.median >= 1 && (row.you < row.min || diff < -0.3 * row.median) ? 'bad' : fmt(diff, digits) !== fmt(0, digits) && diff > 0 ? 'good' : undefined;
-  // Next to a Gap column the dot says what it says.
-  const dot = gap ? (gapTone ?? 'neutral') : tone;
+  // With a Gap column, the number, the gap and the dot are one color.
+  const tone = gap ? gapTone(row.you, row.median) : ownTone;
   const tooltip = top.map((p, i) => `#${p.rank ?? i + 1} ${p.name}: ${row.top[i] === null ? '–' : fmt(row.top[i]!, digits)}`).join('\n');
 
   return (
@@ -113,11 +114,11 @@ function MetricRowView({ row, top, gap }: { row: MetricRow; top: PlayerFight[]; 
         {alone ? '–' : fmt(row.median, digits)}
         {!alone && row.unit && <span className="unit">{row.unit}</span>}
       </div>
-      {gap && <div className={`num strong ${gapTone ? `tone-${gapTone}` : 'muted'}`}>{fmtSigned(diff, digits)}</div>}
+      {gap && <div className={`num strong ${tone === 'neutral' ? 'muted' : `tone-${tone}`}`}>{fmtSigned(diff, digits)}</div>}
       <div className="rangebar" title={tooltip}>
         {!alone && <div className="range" style={{ left: pos(row.min), width: `calc(${pos(row.max)} - ${pos(row.min)})` }} />}
         {!alone && <div className="median-tick" style={{ left: pos(row.median) }} />}
-        <div className={`you-dot tone-${dot}`} style={{ left: pos(row.you) }} />
+        <div className={`you-dot tone-${tone}`} style={{ left: pos(row.you) }} />
       </div>
     </div>
   );

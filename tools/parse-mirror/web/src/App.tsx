@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 
-import type { AnalysisResult, CharacterRaids, GuildSummary, HealerAnalysis, HealerTab, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankSection, TankTab } from '../../shared/types.ts';
+import type { AnalysisResult, CharacterRaids, GuildSummary, HealerAnalysis, HealerSection, HealerTab, ProgressSummary, RaidSummary, SimResult, TankAnalysis, TankSection, TankTab } from '../../shared/types.ts';
 import { deathOf } from '../../shared/death.ts';
 import { analyze, getCharacterRaids, getGuild, getProgress, runSim } from './api.ts';
 import { raidSummary, roleAnalysisHere } from './roles.ts';
@@ -307,7 +307,7 @@ export function App() {
     window.scrollTo({ top: 0 });
     void load(r);
   };
-  const setTab = (t: Tab | HealerTab | TankTab | TankSection) => {
+  const setTab = (t: Tab | HealerTab | HealerSection | TankTab | TankSection) => {
     if (route.view !== 'analysis') return;
     const r = { ...route, tab: t };
     window.history.replaceState(null, '', routeUrl(r));
@@ -316,9 +316,10 @@ export function App() {
     window.scrollTo({ top: 0 });
   };
 
-  const setGuildTab = (t: 'Recap' | undefined) => {
+  /** The Recap tab can have one kill open (`boss`). */
+  const setGuildTab = (t: 'Recap' | undefined, boss?: number) => {
     if (route.view !== 'guild') return;
-    const r: Route = { view: 'guild', report: route.report, ...(t ? { tab: t } : {}) };
+    const r: Route = { view: 'guild', report: route.report, ...(t ? { tab: t, boss } : {}) };
     window.history.replaceState(null, '', routeUrl(r));
     setRoute(r);
   };
@@ -393,7 +394,7 @@ export function App() {
                 <button key={t} aria-current={t === roleTab(rv) ? 'page' : undefined} onClick={() => setTab(t as HealerTab | TankTab)}>
                   {t}
                   {t === 'Overview' && lookAt > 0 && <span className="count">{lookAt}</span>}
-                  {t === 'Deaths' && h && h.deaths.length > 0 && <span className="count">{h.deaths.length}</span>}
+                  {t === 'Response' && h && h.deaths.length > 0 && <span className="count">{h.deaths.length}</span>}
                 </button>
               ))}
             </nav>
@@ -420,7 +421,7 @@ export function App() {
           )}
           <div className="top-actions">
             {/* Another page starts with an empty box and no open list; a tab switch keeps them. */}
-            {route.view !== 'home' && <LogSearch key={routeUrl(route.view === 'analysis' || route.view === 'guild' ? { ...route, tab: undefined } : route)} variant="compact" onAnalyze={openFight} onRaid={openRaid} onGuild={openGuild} onCharacter={openCharacter} loading={loading} />}
+            {route.view !== 'home' && <LogSearch key={routeUrl(route.view === 'analysis' ? { ...route, tab: undefined } : route.view === 'guild' ? { view: 'guild', report: route.report } : route)} variant="compact" onAnalyze={openFight} onRaid={openRaid} onGuild={openGuild} onCharacter={openCharacter} loading={loading} />}
             <ApiKeyPanel />
             <ThemeToggle />
           </div>
@@ -449,10 +450,10 @@ export function App() {
         <FightNavContext.Provider value={route.view === 'analysis' ? { report: route.report, fight: route.fight, source: route.source, loading, onPlayer: openPlayer } : undefined}>
         <ErrorBoundary resetKey={routeUrl(route)}>
           <Suspense fallback={pageLoading}>
-            {characterShown && <CharacterPage character={characterShown} loading={loading} onRaid={openRaid} onFight={openFight} />}
+            {characterShown && <CharacterPage character={characterShown} loading={loading} onRaid={openRaid} onFight={openFight} onProgress={openProgress} />}
 
             {guildShown && (
-              <GuildOverview guild={guildShown} recap={route.view === 'guild' && route.tab === 'Recap'} onRaid={(source) => openRaid(guildShown.report, source)} onFight={(fight, source) => openFight(guildShown.report, fight, source)} />
+              <GuildOverview guild={guildShown} recap={route.view === 'guild' && route.tab === 'Recap'} boss={route.view === 'guild' ? route.boss : undefined} onBoss={(fight) => setGuildTab('Recap', fight)} onRaid={(source) => openRaid(guildShown.report, source)} onFight={(fight, source) => openFight(guildShown.report, fight, source)} />
             )}
 
             {raidShown && (
@@ -487,6 +488,7 @@ export function App() {
                 <HealerPage
                   analysis={h}
                   tab={roleTab(h) as HealerTab}
+                  section={route.tab}
                   onTab={setTab}
                   onRaid={() => openRaid(h.report, h.you.source)}
                   picker={<BossPicker report={h.report} fight={h.fight} source={h.you.source} loading={loading} onChange={(fight) => go({ ...route, fight })} />}
@@ -543,12 +545,13 @@ export function App() {
                   {a.metrics.summary.some((m) => m.key === 'addDps') && (
                     <MetricTable
                       title="Damage on adds"
+                      what="Measure"
                       subtitle="Warcraft Logs counts damage on adds, so it's part of your parse. Your sim fought the adds you hit."
                       rows={a.metrics.summary.filter((m) => m.key === 'addShare' || m.key === 'addDps')}
                       top={a.top}
                     />
                   )}
-                  <MetricTable title="Uptimes" subtitle="Buffs on you, and debuffs you keep on the boss." rows={a.metrics.uptimes} top={a.top} />
+                  <MetricTable title="Uptimes" what="Buff or debuff" subtitle="Buffs on you, and debuffs you keep on the boss." rows={a.metrics.uptimes} top={a.top} />
                 </>
               )}
               {tab === 'Cooldowns' && <Cooldowns analysis={a} />}
@@ -557,6 +560,7 @@ export function App() {
                 <>
                   <MetricTable
                     title="Hit chance"
+                    what="Stat"
                     subtitle={`Hit from gear rating and talents, against the ${a.you.hit?.capPct ?? ''}% cap for ${a.spec.caster ? 'spells' : 'special attacks'} on ${
                       a.you.hit?.raidCapPct !== undefined ? `a level 62 dungeon boss (${a.you.hit.raidCapPct}% on a raid boss)` : 'a level 63 raid boss'
                     }${a.spec.caster ? '' : '; it drops with weapon skill'}.${
@@ -569,7 +573,7 @@ export function App() {
                 </>
               )}
               {tab === 'Sim' && <SimPanel sim={sim} loading={simLoading} progress={simProgress} error={simError} onRetry={() => startSim(a.id, latest.current, true)} />}
-              {tab === 'Players' && <TopPlayers analysis={a} />}
+              {tab === 'Players' && <TopPlayers analysis={a} onOpen={openFight} />}
             </GroupContext.Provider>
           )}
         </ErrorBoundary>

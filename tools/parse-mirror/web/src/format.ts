@@ -13,6 +13,18 @@ export const fmtSigned = (n: number, digits = 0) => {
   return (shown === 0 ? '±' : n > 0 ? '+' : '−') + fmt(Math.abs(n), digits);
 };
 
+/** good, bad, or neutral for a change that shows as ±0. */
+export const signTone = (n: number, digits = 0) => (fmtSigned(n, digits).startsWith('±') ? 'neutral' : n > 0 ? 'good' : 'bad');
+
+/** The change from one parse to another, between the numbers shown. */
+export const parseChange = (from: number, to: number) => Math.floor(to) - Math.floor(from);
+
+/**
+ * good or bad for a number clearly above or below the group's median, by the same rule both ways: a tenth of the median,
+ * and at least 0.2.
+ */
+export const gapTone = (you: number, median: number) => (Math.abs(you - median) < Math.max(0.1 * median, 0.2) ? 'neutral' : you > median ? 'good' : 'bad');
+
 /** A parse, rounded down as Warcraft Logs does, so the number never says more than its colour (94.6 is a purple 94). */
 export const fmtParse = (percentile: number) => fmt(Math.floor(percentile));
 

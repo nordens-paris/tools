@@ -2,7 +2,8 @@ import type { AnalysisResult } from '../../../shared/types.ts';
 import { fmt, fmtTime, specLabel, wclUrl } from '../format.ts';
 import { Tip } from './Hint.tsx';
 
-export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
+/** `onOpen`: opens a player's own kill here. */
+export function TopPlayers({ analysis, onOpen }: { analysis: AnalysisResult; onOpen: (report: string, fight: number, source: number) => void }) {
   const players = [analysis.you, ...analysis.top];
   return (
     <section className="panel">
@@ -15,6 +16,7 @@ export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
               `${analysis.top.length} ${specLabel(analysis.spec.specName)} ${analysis.spec.className} ${analysis.top.length === 1 ? 'kill' : 'kills'} on ${analysis.encounter.name}${
                 analysis.comparison.mode === 'reference' ? ', from the logs.' : ', from Warcraft Logs rankings.'
               }`}
+            {analysis.top.length > 0 && ' Click a name to open their kill here.'}
           </p>
         </div>
       </div>
@@ -41,7 +43,13 @@ export function TopPlayers({ analysis }: { analysis: AnalysisResult }) {
               <tr key={`${p.report}-${p.fight}-${p.source}`} className={p === analysis.you ? 'you' : ''}>
                 <td>{p.rank ? <span className="rank">#{p.rank}</span> : <span className="you-tag">You</span>}</td>
                 <td className="strong">
-                  {p.name}
+                  {p === analysis.you ? (
+                    p.name
+                  ) : (
+                    <button className="link" onClick={() => onOpen(p.report, p.fight, p.source)} title={`Open ${p.name}'s kill here, compared with the top players`}>
+                      {p.name}
+                    </button>
+                  )}
                   {p.server && <span className="muted" style={{ fontWeight: 400 }}> · {p.server}</span>}
                 </td>
                 <td className="num">

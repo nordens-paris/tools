@@ -17,9 +17,10 @@ const STATUS: Record<ConsumeStatus, { label: string; pill: string }> = {
   different: { label: 'Different choice', pill: 'warn' },
   same: { label: 'Same as theirs', pill: 'ok' },
   extra: { label: 'They rarely use', pill: '' },
+  health: { label: 'Health only', pill: '' },
   none: { label: '—', pill: '' },
 };
-const ORDER: ConsumeStatus[] = ['missing', 'partly', 'different', 'same', 'extra', 'none'];
+const ORDER: ConsumeStatus[] = ['missing', 'partly', 'different', 'same', 'extra', 'health', 'none'];
 // Every alcohol (Kreeg's Stout Beatdown...) shares one row.
 const otherKey = (name: string) => (name.startsWith('Alcohol') ? 'Alcohol' : name);
 
@@ -30,6 +31,8 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
   const top = analysis.top;
   const n = top.length;
   const iconOf = new Map([analysis.you, ...top].flatMap((p) => p.consumes.filter((c) => c.icon).map((c) => [c.name, c.icon] as const)));
+
+  const healthOnly = new Set([analysis.you, ...top].flatMap((p) => p.consumes.filter((c) => c.healthOnly).map((c) => c.name)));
 
   // "Other" is a grab bag (runes, smokes, alcohol...), so each of its items gets its own row.
   const otherNames = [...new Set([analysis.you, ...top].flatMap((p) => p.consumes.filter((c) => c.category === 'Other').map((c) => otherKey(c.name))))];
@@ -44,7 +47,7 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
     const choices = new Map<string, number>();
     for (const p of top) for (const c of p.consumes.filter(match)) choices.set(c.name, (choices.get(c.name) ?? 0) + 1);
     const sorted = [...choices].sort((a, b) => b[1] - a[1]);
-    const found = consumeStatus(mine.map((m) => m.name), choices, users, n);
+    const found = consumeStatus(mine.map((m) => m.name), choices, users, n, healthOnly);
     // A scroll on a pet that isn't in the log may still have been used, so it's never "missing".
     const petScroll = label.startsWith('Pet: ');
     const { status, missing } = !petScroll ? found : { status: found.status === 'missing' ? 'none' : found.status === 'partly' ? 'same' : found.status, missing: [] } as typeof found;
@@ -65,7 +68,7 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
           <div>
             <h2>Consumables</h2>
             <p className="sub">
-              {n ? `Your consumables next to what ${G.noun} used, differences first.` : 'Your consumables. There’s nobody to compare them with on this kill.'} Items marked “not simmed” can't be modelled by WoWSims.
+              {n ? `Your consumables next to what ${G.noun} used, differences first.` : 'Your consumables. There’s nobody to compare them with on this kill.'} Items marked “not simmed” can't be modelled by WoWSims.{rows.some((r) => r.status === 'health') && ' “Health only”: the one they had and you didn’t gives no DPS.'}
             </p>
           </div>
           {n > 0 && <span className={`pill ${issues ? 'warn' : 'ok'}`}>{issues ? `${issues} to look at` : `Matches ${G.noun}`}</span>}
@@ -99,8 +102,8 @@ export function Consumes({ analysis }: { analysis: AnalysisResult }) {
                   <span className="missing">None</span>
                 )}
                 {r.missing.map(([name, count]) => (
-                  <span key={name} className="chip lacking">
-                    Missing: {name}
+                  <span key={name} className={`chip lacking ${healthOnly.has(name) ? 'health' : ''}`} title={healthOnly.has(name) ? 'Gives health, not DPS' : undefined}>
+                    {healthOnly.has(name) ? 'They also had' : 'Missing'}: {name}
                     <b>
                       {count}/{n}
                     </b>

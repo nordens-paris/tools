@@ -23,6 +23,8 @@ export interface GearItem {
   tempEnchantName?: string;
   /** A slot people enchant, with an item that can take one. */
   canEnchant?: boolean;
+  /** Takes both hands. */
+  twoHand?: true;
   gems: { id: number; name: string; icon: string }[];
 }
 
@@ -72,6 +74,8 @@ export interface ConsumeUse {
   simId?: number;
   /** Whether the sim models this consume (by ID or by a flag like superSapper). */
   simulated: boolean;
+  /** Gives health and nothing else: no DPS lost without it. */
+  healthOnly?: true;
   /** Icon of the buff, cast or item it was found from. */
   icon?: string;
   /** Taken as used without being seen on this fight (scrolls on a pet, see collect.ts). */
@@ -566,7 +570,8 @@ export interface RaidBoss {
   encounterId: number;
   name: string;
   durationSec: number;
-  dps: number;
+  /** Missing when a DPS player healed or tanked this kill; then there's no parse or top 10 either. */
+  dps?: number;
   /** Warcraft Logs parse percentile for this kill, if ranked. */
   percentile?: number;
   topMedianDps?: number;
@@ -612,7 +617,7 @@ export interface GuildSummary {
     dps: boolean;
     /** By fight id, for the kills the player was in. */
     fights: Record<number, GuildFight>;
-    /** Gear problems on their latest kill (missing enchants, empty sockets, hit under the cap). */
+    /** Gear problems on their latest kill, for a DPS player the latest as DPS (missing enchants, empty sockets, hit under the cap). */
     gearIssues: GearIssue[];
   }[];
   /** Raid buffs (they reach the whole raid in WoW Forever): uptime per kill (missing before v0.5.0). */
@@ -678,7 +683,8 @@ export interface RaidUptimeRow {
 }
 
 export interface GuildFight {
-  dps: number;
+  /** Only on kills a DPS player played as DPS: a kill they healed or tanked has no DPS and no parse. */
+  dps?: number;
   percentile?: number;
   /** Pre-pull buffs; missing when the player was out of logging range at the pull. */
   consumes?: {
@@ -757,7 +763,7 @@ export interface RaidSummary {
   bosses: RaidBoss[];
   /** Who the player is compared with in their own raid: the same class, or else the top DPS of the same role. */
   peers: { basis: 'class' | 'role'; players: { source: number; name: string; icon: string }[] };
-  /** Gear problems on the latest kill. */
+  /** Gear problems on the latest kill, for a DPS player the latest as DPS. */
   gearIssues: GearIssue[];
 }
 
@@ -958,11 +964,13 @@ export interface HealerPeerGroup {
   raidsChecked: number;
 }
 
-export type HealerTab = 'Overview' | 'Mana' | 'Spells' | 'Overheal' | 'Response' | 'Deaths' | 'Peers';
+export type HealerTab = 'Overview' | 'Mana' | 'Spells' | 'Response' | 'Peers';
+/** Parts of a tab that used to be tabs of their own: Overheal is on Spells, Deaths on Response. */
+export type HealerSection = 'Overheal' | 'Deaths';
 
 export interface HealerFinding {
   severity: Severity;
-  tab: HealerTab;
+  tab: HealerTab | HealerSection;
   title: string;
   detail: string;
   /** What it's called when it comes back on several kills of a raid (web/src/healerEvening.ts); unset for what isn't a habit. */
@@ -1288,7 +1296,8 @@ export interface TankMetrics {
   /** Their class's abilities, most cast first, and the share of their time alive those on the global cooldown filled. */
   casts?: TankCasts[];
   gcdShare?: number;
-  cooldowns: { name: string; icon?: string; atSec: number; hpPct?: number }[];
+  /** `prePull`: a potion drunk before the pull and still up at it. */
+  cooldowns: { name: string; icon?: string; atSec: number; hpPct?: number; prePull?: true }[];
   threatDrops: { name: string; atSec: number }[];
   taunts: { name: string; atSec: number; target?: string }[];
   threat: {
@@ -1483,7 +1492,8 @@ export interface CharacterRaid {
   source: number;
   /** Their class and spec icon in this log ("Warrior-Fury"). */
   icon: string;
-  kills: { fight: number; name: string; durationSec: number }[];
+  /** `percentile`: their parse (healing for a healer), when Warcraft Logs has one. */
+  kills: { fight: number; name: string; durationSec: number; percentile?: number }[];
 }
 
 export interface CharacterRaids extends CharacterRef {

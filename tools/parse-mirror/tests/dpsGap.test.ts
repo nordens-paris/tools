@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { biggestAbilityGap, gapNoise, gapParts, luckVerdict, playByAbility, poorFit, simScale } from '../shared/dpsGap.ts';
+import { biggestAbilityGap, changesNothing, gapNoise, gapParts, luckVerdict, playByAbility, poorFit, simScale } from '../shared/dpsGap.ts';
 import type { SimPlayerResult } from '../shared/types.ts';
 
 const player = (rank: number | undefined, actualDps: number, simDps: number, luckDps: number, simDpsOnYourTime = simDps) =>
@@ -206,4 +206,12 @@ test('the sim is only scaled with three players or more', () => {
   const two = [you, player(1, 900, 1000, 0), player(2, 900, 1000, 0)];
   assert.equal(simScale(two), 1);
   assert.ok(Math.abs(simScale([...two, player(3, 900, 1000, 0)]) - 0.9) < 1e-9);
+});
+
+test('a what-if changes nothing inside the noise, or when it shows as ±0', () => {
+  assert.equal(changesNothing({ deltaVsBaseline: 3, deltaSe: 2 }), true);
+  assert.equal(changesNothing({ deltaVsBaseline: -3, deltaSe: 2 }), true);
+  assert.equal(changesNothing({ deltaVsBaseline: 5, deltaSe: 2 }), false);
+  assert.equal(changesNothing({ deltaVsBaseline: 0.4 }), true);
+  assert.equal(changesNothing({ deltaVsBaseline: -6 }), false);
 });

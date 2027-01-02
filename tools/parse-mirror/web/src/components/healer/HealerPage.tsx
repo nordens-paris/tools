@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 
 import { median } from '../../../../server/analysis/stats.ts';
-import type { HealerAnalysis, HealerTab } from '../../../../shared/types.ts';
+import type { HealerAnalysis, HealerSection, HealerTab } from '../../../../shared/types.ts';
 import { fmt, fmtDate, fmtTime, wclUrl } from '../../format.ts';
 import { Tip } from '../Hint.tsx';
 import { DeathBanner, DeathPill } from '../DeathBanner.tsx';
@@ -59,7 +59,7 @@ function HealerHeader({ analysis: a, picker, onRaid }: { analysis: HealerAnalysi
         {picker}
         {onRaid && (
           <button className="btn" onClick={onRaid} title={`${you.name} on every boss in this raid`}>
-            Whole raid →
+            All bosses →
           </button>
         )}
         <a className="btn" href={`${wclUrl(a.report, a.fight, you.source).replace('type=damage-done', 'type=healing')}`} target="_blank" rel="noreferrer">
@@ -186,21 +186,29 @@ function PeerMatch({ analysis: a, onTab }: { analysis: HealerAnalysis; onTab: (t
   );
 }
 
+const sectionId = (s: string) => `healer-${s.toLowerCase()}`;
+
 const RESPONSE_KEYS = ['reaction', 'answered', 'first', 'saves', 'activity', 'idle', 'cancelLost', 'preheal'];
 
+/** `section`: what the address asks for, when that's a part of a tab. */
 export function HealerPage({
   analysis: a,
   tab,
+  section,
   onTab,
   onRaid,
   picker,
 }: {
   analysis: HealerAnalysis;
   tab: HealerTab;
-  onTab: (t: HealerTab) => void;
+  section?: string;
+  onTab: (t: HealerTab | HealerSection) => void;
   onRaid?: () => void;
   picker?: ReactNode;
 }) {
+  useEffect(() => {
+    if (section) document.getElementById(sectionId(section))?.scrollIntoView();
+  }, [tab, section]);
   return (
     <>
       {tab !== 'Overview' && <HealerBar analysis={a} picker={picker} />}
@@ -246,8 +254,14 @@ export function HealerPage({
           </div>
         </>
       )}
-      {tab === 'Spells' && <SpellTable analysis={a} />}
-      {tab === 'Overheal' && <OverhealBars analysis={a} />}
+      {tab === 'Spells' && (
+        <>
+          <SpellTable analysis={a} />
+          <div className="stack jump" id={sectionId('Overheal')}>
+            <OverhealBars analysis={a} />
+          </div>
+        </>
+      )}
       {tab === 'Response' && (
         <>
           <RowTable
@@ -268,9 +282,11 @@ export function HealerPage({
               </div>
             </div>
           </section>
+          <div className="stack jump" id={sectionId('Deaths')}>
+            <DeathList analysis={a} />
+          </div>
         </>
       )}
-      {tab === 'Deaths' && <DeathList analysis={a} />}
       {tab === 'Peers' && <PeerTable analysis={a} />}
     </>
   );

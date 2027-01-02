@@ -62,7 +62,7 @@ function TankHeader({ analysis: a, picker, onRaid }: { analysis: TankAnalysis; p
         {picker}
         {onRaid && (
           <button className="btn" onClick={onRaid} title={`${you.name} on every boss in this raid`}>
-            Whole raid →
+            All bosses →
           </button>
         )}
         <a className="btn" href={wclUrl(a.report, a.fight, you.source, 'damage-taken')} target="_blank" rel="noreferrer">
@@ -700,7 +700,7 @@ function Cooldowns({ analysis: a }: { analysis: TankAnalysis }) {
                 <tr key={n}>
                   <td>{n}</td>
                   <td className={mine.length ? 'mono small' : 'muted small'}>
-                    {mine.length ? mine.map((c) => `${fmtTime(c.atSec)}${c.hpPct !== undefined ? ` (${pct(c.hpPct)})` : ''}`).join(', ') : 'not used'}
+                    {mine.length ? mine.map((c) => c.prePull ? 'before the pull' : `${fmtTime(c.atSec)}${c.hpPct !== undefined ? ` (${pct(c.hpPct)})` : ''}`).join(', ') : 'not used'}
                   </td>
                   {a.peers.length > 0 && <td className="num mono">{`${a.peers.filter((p) => p.cooldowns.some((c) => c.name === n)).length}/${a.peers.length}`}</td>}
                 </tr>

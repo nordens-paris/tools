@@ -3,7 +3,7 @@ import { aliveSimDps, gapNoise, gapParts, groupRows, poorFit, shownParts, simIsS
 import type { SimPlayerResult } from '../../../shared/types.ts';
 import { downloadCsv } from '../csv.ts';
 import { fmt, fmtSigned, fmtTime } from '../format.ts';
-import { GAP_MEANING } from './GapStrip.tsx';
+import { gapText } from './GapStrip.tsx';
 import { Hint } from './Hint.tsx';
 import { useGroup } from '../group.ts';
 
@@ -145,7 +145,7 @@ function GapView({ rows, you }: { rows: SimPlayerResult[]; you: SimPlayerResult 
                 {half >= 0.5 && <span className="noise-pm"> ±{fmt(half)}</span>}
               </span>
               <span className="muted small">
-                {inNoise ? 'within the noise' : Math.abs(v) < 10 ? 'about even' : GAP_MEANING[part.key][v > 0 ? 0 : 1]}
+                {inNoise ? 'within the noise' : gapText(part.key, v)}
               </span>
             </button>
           );

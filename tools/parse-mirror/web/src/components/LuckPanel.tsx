@@ -27,7 +27,7 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
         : { cls: 'unlucky', text: `Unlucky parse: crit/hit${spells ? '/resist' : ''} rolls and procs cost you about ${fmt(-l.luckDps)} DPS (${fmtSigned(l.luckPct, 1)}%). Part of your gap is RNG, not play.` };
   const parts = [
     { label: 'the rolls themselves', v: l.directDps },
-    { label: `knock-on (${knockOn}...)`, v: l.knockOnDps },
+    { label: `knock-on (${knockOn})`, v: l.knockOnDps },
     { label: 'procs', v: l.procLuckDps },
   ].filter((p) => Math.abs(p.v) >= 1);
 
@@ -132,7 +132,7 @@ export function LuckPanel({ you, top, knockOn }: { you: SimPlayerResult; top: Si
                 <tr key={p.name}>
                   <td className="strong">{p.name}</td>
                   <td className="muted">{p.gives ?? p.spell}</td>
-                  <td className={`num ${p.got - p.expected >= 1 ? 'tone-good' : p.got - p.expected <= -1 ? 'tone-bad' : ''}`}>{fmt(p.got, 1)}</td>
+                  <td className={`num ${p.got - p.expected >= 1 ? 'tone-good' : p.got - p.expected <= -1 ? 'tone-bad' : ''}`}>{fmt(p.got, Number.isInteger(p.got) ? 0 : 1)}</td>
                   <td className="num muted">{fmt(p.expected, 1)}</td>
                   <td className={`num ${!p.dps ? '' : p.dps > 0 ? 'strong tone-good' : 'strong tone-bad'}`}>{p.dps === undefined ? <span className="muted">{p.gives ? 'mana, not counted' : 'in the crits’ knock-on'}</span> : fmtSigned(p.dps)}</td>
                 </tr>

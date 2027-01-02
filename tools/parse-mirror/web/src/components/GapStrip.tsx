@@ -11,7 +11,7 @@ const LABEL: Record<GapPart, string> = { gear: 'Gear & consumes', cooldowns: 'Co
 const IN_TEXT: Record<GapPart, string> = { gear: 'gear and consumes', cooldowns: 'cooldown times and weaves', buffs: 'raid buffs', kill: 'kill length', adds: 'the adds they hit', hits: 'rage from hits taken', dead: 'time dead', play: 'play', luck: 'luck' };
 
 /** What a part means when they did more because of it, and when you did. */
-export const GAP_MEANING: Record<GapPart, [string, string]> = {
+const GAP_MEANING: Record<GapPart, [string, string]> = {
   gear: ['their gear, talents and consumes sim higher', 'your gear, talents and consumes sim higher'],
   cooldowns: ['their cooldown times and weaves sim higher', 'your cooldown times and weaves sim higher'],
   buffs: ['their raids gave them more', 'your raid gave you more'],
@@ -22,6 +22,11 @@ export const GAP_MEANING: Record<GapPart, [string, string]> = {
   play: ['they got more out of their setup', 'you got more out of your setup'],
   luck: ['they were luckier', 'you were luckier'],
 };
+
+/** A part under this many DPS is about even, whichever side it's on. */
+const EVEN_DPS = 10;
+/** What a part says: why it's there, or that it's too small to have a side. */
+export const gapText = (key: GapPart, dps: number) => (Math.abs(dps) < EVEN_DPS ? 'about even' : GAP_MEANING[key][dps > 0 ? 0 : 1]);
 
 /** Each side of the middle line gets at least this share of the width, so its heading fits. */
 const MIN_SIDE = 0.22;
@@ -91,6 +96,8 @@ export function GapStrip({ analysis, sim, loading, onOpen }: { analysis: Analysi
   const chili = (p: AnalysisResult['you']) => p.oldChiliDps ?? 0;
   const theirs = (of: typeof chili) => analysis.top.reduce((s, p) => s + of(p), 0) / analysis.top.length;
   const end = you + total;
+  // The DPS tile's number, so the two can be told apart.
+  const median = analysis.metrics.summary.find((m) => m.key === 'dps')?.median;
   const biggest = parts.reduce((a, b) => (b.v > a.v ? b : a));
   const play = parts.find((p) => p.key === 'play')!;
   // Adds you hit less than they did: yours to change too, unless your raid gave them to someone else.
@@ -127,6 +134,7 @@ export function GapStrip({ analysis, sim, loading, onOpen }: { analysis: Analysi
       {head(
         <>
           You did {fmt(you)}, {G.noun} averaged {fmt(end)}
+          {median !== undefined && fmt(median) !== fmt(end) && <span className="muted"> (median {fmt(median)})</span>}
           {analysis.top.length > 1 && <Hint text="An average here, so the parts add up to the difference exactly. The tiles above show the group's median, the player in the middle, so the two can be a little apart." />}
         </>,
         lead + playText + cooldownsText + addsText,
@@ -149,7 +157,7 @@ export function GapStrip({ analysis, sim, loading, onOpen }: { analysis: Analysi
               {Math.abs(p.v) >= 0.5 && <i className={`gap-strip-seg gap-${p.key}`} style={bar(p.v)} />}
             </div>
             <span className="gap-strip-v">{fmtSigned(p.v)}</span>
-            <span className="gap-strip-why">{p.real ? GAP_MEANING[p.key][p.v > 0 ? 0 : 1] : 'about even: within the sims’ noise'}</span>
+            <span className="gap-strip-why">{p.real ? gapText(p.key, p.v) : 'about even: within the sims’ noise'}</span>
           </div>
         ))}
         <div className="gap-strip-row gap-strip-total">

@@ -2,7 +2,7 @@ import type { RaidBoss, RaidSummary } from '../../../shared/types.ts';
 import { median } from '../../../server/analysis/stats.ts';
 import { specIcon } from '../brand.ts';
 import { downloadCsv } from '../csv.ts';
-import { fmt, fmtDate, fmtParse, fmtSigned, fmtTime, fmtTimeDiff, itemIcon, wclReportUrl, wclUrl } from '../format.ts';
+import { fmt, fmtDate, fmtParse, fmtSigned, fmtTime, fmtTimeDiff, itemIcon, parseChange, signTone, wclReportUrl, wclUrl } from '../format.ts';
 import { missingBasics, missingConsumes } from '../recap.ts';
 import { Hint } from './Hint.tsx';
 import { BossArrow, BossCell, BossRow, GearChips, PlayerName, classIcon, upClass } from './RaidChecks.tsx';
@@ -76,9 +76,9 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
   const [className, specName = ''] = (
     player.icon.includes('-') ? player.icon : (bosses.find((b) => b.tanking)?.tanking?.icon ?? bosses.find((b) => b.healing)?.healing?.icon ?? player.icon)
   ).split('-');
-  const ranked = bosses.filter((b) => b.percentile !== undefined).map((b) => b.percentile!);
-  const vsTop = bosses.filter((b) => b.topMedianDps).map((b) => (b.dps / b.topMedianDps!) * 100);
-  const deltas = bosses.filter((b) => b.percentile !== undefined && b.previous).map((b) => b.percentile! - b.previous!.percentile);
+  const ranked = bosses.filter((b) => b.percentile !== undefined).map((b) => Math.floor(b.percentile!));
+  const vsTop = bosses.flatMap((b) => (b.topMedianDps && b.dps !== undefined ? [{ boss: b, pct: (b.dps / b.topMedianDps) * 100 }] : []));
+  const deltas = bosses.filter((b) => b.percentile !== undefined && b.previous).map((b) => parseChange(b.previous!.percentile, b.percentile!));
   const ranks = bosses.filter((b) => b.raidRank).map((b) => b.raidRank!);
   const bestRank = [...bosses].filter((b) => b.raidRank).sort((a, b) => a.raidRank!.rank - b.raidRank!.rank)[0];
   const prepared = bosses.filter((b) => b.consumes && !consumeState(b, false).missing.length).length;
@@ -86,7 +86,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
   const potions = bosses.filter((b) => b.potions.length).length;
   // The weakest kill relative to the top 10 is the best place to start; a kill you died early on says little.
   const diedEarly = (b: RaidBoss) => b.diedAtSec !== undefined && b.diedAtSec < b.durationSec - 10;
-  const weakest = bosses.filter((b) => b.topMedianDps && !diedEarly(b)).sort((a, b) => a.dps / a.topMedianDps! - b.dps / b.topMedianDps!)[0];
+  const weakest = vsTop.filter((x) => !diedEarly(x.boss)).sort((a, b) => a.pct - b.pct)[0]?.boss;
   const debuffCols = bosses[0]?.debuffs ?? [];
   // Raid buffs: every one any kill has a row for (saved results before v0.5.0 have none).
   const buffCols = [...new Map(bosses.flatMap((b) => b.buffs ?? []).map((x) => [x.name, x])).values()];
@@ -124,10 +124,10 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
             {player.server && <span className="server">{player.server}</span>}
           </h1>
           <div className="report-meta">
-            <span className="pill acc">Whole raid</span>
+            <span className="pill acc">All bosses</span>
             {raid.startTime ? <span className="pill">{fmtDate(raid.startTime)}</span> : null}
             <span className="pill">{bosses.length} boss kills</span>
-            <span className="pill">{fmt(bosses.reduce((s, b) => s + b.durationSec, 0) / 60, 1)} min on bosses</span>
+            <span className="pill">{fmtTime(bosses.reduce((s, b) => s + b.durationSec, 0))} of boss fights</span>
           </div>
         </div>
         <div className="head-actions">
@@ -151,14 +151,14 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
             <span className="eyebrow">Median parse</span>
             <span className={`kpi-value ${ranked.length ? pctClass(median(ranked)) : ''}`}>
               {ranked.length ? fmtParse(median(ranked)) : '–'}
-              {deltas.length > 0 && <span className={`delta ${median(deltas) >= 0 ? 'good' : 'bad'}`}>{fmtSigned(median(deltas))}</span>}
+              {deltas.length > 0 && <span className={`delta ${signTone(median(deltas))}`}>{fmtSigned(median(deltas))}</span>}
             </span>
             <span className="kpi-sub">{ranked.length ? `${ranked.length} ranked kills${deltas.length ? ' · change vs your previous kill of each boss' : ''}` : 'No parses on Warcraft Logs yet'}</span>
           </div>
           <div className="kpi">
             <span className="eyebrow">DPS vs top 10</span>
             <span className="kpi-value">
-              {vsTop.length ? fmt(median(vsTop)) : '–'}
+              {vsTop.length ? fmt(median(vsTop.map((x) => x.pct))) : '–'}
               {vsTop.length > 0 && <span className="unit">%</span>}
             </span>
             <span className="kpi-sub">{weakest ? `Furthest behind on ${weakest.name}` : 'Median over bosses, of the top 10 median DPS'}</span>
@@ -190,7 +190,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
       <section className={`gear-strip ${raid.gearIssues.length ? 'has-issues' : ''}`}>
         <span className="gear-strip-title">
           Gear check
-          <Hint text="From your gear on your latest kill. Enchants are checked on the slots everyone can enchant (not rings; ranged only for hunters). Hit is checked for the specs with a full analysis against a raid boss: hit rating on the gear, the talents from the log, and for melee the main hand's weapon skill." />
+          <Hint text="From your gear on your latest kill, as a DPS player the latest you played as DPS. Enchants are checked on the slots everyone can enchant (not rings; ranged only for hunters). Hit is checked for the specs with a full analysis against a raid boss: hit rating on the gear, the talents from the log, and for melee the main hand's weapon skill." />
         </span>
         {raid.gearIssues.length > 0 ? <GearChips issues={raid.gearIssues} /> : <span className="all-good">✓ Everything enchanted</span>}
       </section>
@@ -239,8 +239,8 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
                 </thead>
                 <tbody>
                   {bosses.map((b) => {
-                    const pct = b.topMedianDps ? (b.dps / b.topMedianDps) * 100 : undefined;
-                    const delta = b.percentile !== undefined && b.previous ? Math.floor(b.percentile) - Math.floor(b.previous.percentile) : undefined;
+                    const pct = vsTop.find((x) => x.boss === b)?.pct;
+                    const delta = b.percentile !== undefined && b.previous ? parseChange(b.previous.percentile, b.percentile) : undefined;
                     // A player who tanked or healed only some kills (a Protection paladin off-tanking)
                     // isn't a tank for the raid as a whole, but those kills have their analysis.
                     const why =
@@ -257,7 +257,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
                           {b.topMedianDurationSec !== undefined && ` · ${fmtTimeDiff(b.durationSec - b.topMedianDurationSec)} vs top 10`}
                           {diedEarly(b) && <span className="tone-bad"> · died at {fmtTime(b.diedAtSec!)}</span>}
                         </BossCell>
-                        <td className="num mono strong">{fmt(b.dps)}</td>
+                        <td className={`num mono strong ${b.dps === undefined ? 'muted' : ''}`} title={b.dps === undefined ? 'Healing or tanking on this kill' : undefined}>{b.dps === undefined ? '–' : fmt(b.dps)}</td>
                         <td>
                           {pct !== undefined ? (
                             <div className="adoption wide">
@@ -281,7 +281,7 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
                           <span className={`mono strong ${b.percentile !== undefined ? pctClass(b.percentile) : 'muted'}`}>{b.percentile !== undefined ? fmtParse(b.percentile) : '–'}</span>
                           {delta !== undefined && delta !== 0 && <span className={`trend ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? '▲' : '▼'}{fmt(Math.abs(delta))}</span>}
                         </td>
-                        <ConsumesCell boss={b} dps={player.dps} />
+                        <ConsumesCell boss={b} dps={player.dps && b.dps !== undefined} />
                         <BossArrow why={why} />
                       </BossRow>
                     );
@@ -325,10 +325,12 @@ export function RaidOverview({ raid, onOpen, onProgress, onGuild, loading, eveni
                       <td className="strong boss-name" title={b.name}>
                         {b.name.replace(BOSS_PREFIX, '')}
                       </td>
-                      <td className="num mono strong">{fmt(b.dps)}</td>
+                      <td className={`num mono strong ${b.dps === undefined ? 'muted' : ''}`}>{b.dps === undefined ? '–' : fmt(b.dps)}</td>
                       {peers.players.map((p) => {
                         const d = b.peerDps[p.source];
                         if (d === undefined) return <td key={p.source} className="num muted">·</td>;
+                        // Nothing of yours to compare with on a kill you healed or tanked.
+                        if (b.dps === undefined) return <td key={p.source} className="num mono muted" title={`${p.name}: ${fmt(d)} DPS`}>–</td>;
                         const diff = d - b.dps;
                         return (
                           <td key={p.source} className="num mono" title={`${p.name}: ${fmt(d)} DPS`}>

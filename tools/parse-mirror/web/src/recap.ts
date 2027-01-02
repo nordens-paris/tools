@@ -98,13 +98,19 @@ export const LOW_BY = 25;
 const SAME_MOMENT_SEC = 1;
 /** Discord's limit for one message. */
 export const DISCORD_MAX = 2000;
-/** Enchant slots left out of the recap for now: nearly everyone lacks a shoulder enchant. The gear check still has it. */
+/** Enchant slots left out of the recap and the gear check's count for now: nearly everyone lacks a shoulder enchant. */
 const IGNORED_ENCHANTS = ['Shoulder'];
+const isIgnored = (i: GearIssue) => i.kind === 'enchant' && IGNORED_ENCHANTS.includes(i.slot ?? '');
+/** Whether a player's gear has something to fix besides a shoulder enchant. */
+export const gearToFix = (p: Pick<Player, 'gearIssues'>) => p.gearIssues.some((i) => !isIgnored(i));
 
 function listed(xs: string[]) {
   return xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
 }
 const byName = (a: Player, b: Player) => a.name.localeCompare(b.name);
+
+/** Whether a kill was played as DPS: one a DPS player healed or tanked isn't. */
+export const asDps = (f: Pick<GuildFight, 'dps'>) => f.dps !== undefined;
 
 /** Missing pre-pull consumes on one kill, as short labels. */
 export function missingConsumes(c: Pick<GuildFight, 'consumes'> | undefined): string[] {
@@ -206,6 +212,26 @@ function uptimeCells(guild: GuildSummary, rows: RaidUptimeRow[], debuffs: boolea
 /** How many raid debuffs were low, counted per kill: the overview's "Debuff gaps", by the recap's own rule. */
 export const lowDebuffs = (guild: GuildSummary) => uptimeCells(guild, guild.debuffs, true).reduce((n, { cells }) => n + cells.filter((c) => c.low).length, 0);
 
+/** One kill, player by player: what the Recap opens under a boss. */
+export interface KillDetails {
+  /** Who played DPS on it by DPS, then who healed or tanked by name. */
+  rows: { player: Player; fight: GuildFight; diedAt?: number; missing: string[] }[];
+  /** Buffs and debuffs that were low on this kill, by the recap's own rule, the most lost first. */
+  low: { row: RaidUptimeRow; up: number; target: number }[];
+}
+
+export function killDetails(guild: GuildSummary, fight: number): KillDetails {
+  const boss = guild.bosses.find((b) => b.fight === fight);
+  const low = [...uptimeCells(guild, guild.debuffs, true), ...uptimeCells(guild, (guild.raidBuffs ?? []).filter((b) => !b.assumed), false)]
+    .flatMap(({ row, cells }) => cells.filter((c) => c.low && c.boss.fight === fight).map((c) => ({ row, up: c.up, target: c.target! })))
+    .sort((a, b) => b.target - b.up - (a.target - a.up));
+  const rows = guild.players
+    .filter((p) => p.fights[fight])
+    .map((player) => ({ player, fight: player.fights[fight], diedAt: boss?.deaths.find((d) => d.source === player.source)?.atSec, missing: missingConsumes(player.fights[fight]) }))
+    .sort((a, b) => Number(asDps(b.fight)) - Number(asDps(a.fight)) || (b.fight.dps ?? 0) - (a.fight.dps ?? 0) || byName(a.player, b.player));
+  return { rows, low };
+}
+
 /** The buffs or debuffs with the most uptime lost, over the kills where they were low. */
 function gapsOf(guild: GuildSummary, rows: RaidUptimeRow[], max: number, debuffs: boolean): RecapGap[] {
   return uptimeCells(guild, rows, debuffs)
@@ -293,7 +319,7 @@ function missingAtPull(guild: GuildSummary, label: string, lacks: (c: Consumes) 
 const shortFlask = (name: string) => name.replace(/^Flask of (the )?/, '');
 
 /** The slots without an enchant, each with its item. */
-const missingSlots = (p: Player) => new Map(p.gearIssues.flatMap((i) => (i.kind === 'enchant' && i.slot && !IGNORED_ENCHANTS.includes(i.slot) ? [[i.slot, i.item] as const] : [])));
+const missingSlots = (p: Player) => new Map(p.gearIssues.flatMap((i) => (i.kind === 'enchant' && i.slot && !isIgnored(i) ? [[i.slot, i.item] as const] : [])));
 
 function missingEnchants(guild: GuildSummary): RecapShortage[] {
   const slots = new Map<string, RecapShortage['who']>();
@@ -306,7 +332,7 @@ export function buildRecap(guild: GuildSummary): Recap | undefined {
   if (!guild.bosses.length) return undefined;
   const kills = guild.bosses.map((b) => killOf(guild, b));
   const pulls = guild.players.flatMap((p) => Object.values(p.fights)).filter((f) => f.consumes);
-  const dpsKills = guild.players.filter((p) => p.dps).flatMap((p) => Object.values(p.fights));
+  const dpsKills = guild.players.flatMap((p) => Object.values(p.fights)).filter(asDps);
   const pct = (part: number, of: number) => (of ? (part / of) * 100 : undefined);
   return {
     kills,
@@ -350,7 +376,13 @@ export const ALL_GOOD = {
 /** Potions in the Discord text: how much the DPS players drank, and who had none on most of their kills. */
 function potionLines(recap: Recap): { label: string; text: string }[] {
   if (recap.potionPct === undefined) return [];
-  const few = recap.potions.filter((r) => r.player.dps && r.used < r.kills / 2).sort((a, b) => byName(a.player, b.player));
+  const few = recap.potions
+    .map(({ player }) => {
+      const kills = Object.values(player.fights).filter(asDps);
+      return { player, kills: kills.length, used: kills.filter((f) => f.potions.length).length };
+    })
+    .filter((r) => r.used < r.kills / 2)
+    .sort((a, b) => byName(a.player, b.player));
   const names = few.length > MAX_NAMES ? `${few.length} DPS players` : few.map((r) => `${r.player.name} (${r.used} of ${r.kills})`).join(', ');
   return [
     { label: 'DPS players', text: `one on ${fmt(recap.potionPct)}% of kills, ${fmt(recap.potionsPerKill!, 1)} per kill` },

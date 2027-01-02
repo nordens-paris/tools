@@ -166,9 +166,9 @@ const shots: Record<string, () => Promise<void>> = {
     await view('21-healer.png', 1150);
     await tab('Mana');
     await panel('22-healer-mana.png', 'Mana over the kill');
-    await tab('Overheal');
+    await tab('Spells');
     await panel('23-healer-overheal.png', 'Overheal by cause');
-    await tab('Deaths');
+    await tab('Response');
     await panel('24-healer-deaths.png', 'Deaths');
   },
   async tank() {
@@ -194,7 +194,7 @@ const shots: Record<string, () => Promise<void>> = {
     await view('16-raid.png', 1500);
     await open(`${RAID}&s=1&p=1`);
     await page.waitForFunction(() => document.body.innerText.includes('Every boss'), { timeout: 300_000 });
-    await view('17-progress.png', 1000);
+    await view('17-progress.png', 1200);
     await open(RAID);
     await page.waitForFunction(() => document.body.innerText.includes('Everyone, every boss'), { timeout: 300_000 });
     await view('18-guild.png', 1000);

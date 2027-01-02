@@ -5,7 +5,7 @@ import type { WclClient } from '../wcl/client.ts';
 import { BadRequest } from '../errors.ts';
 import { encounterName } from '../raids.ts';
 import { mayHeal } from '../specs/healers.ts';
-import { HEALER_PARSE_SPECS, isPending, parsesFor } from './characters.ts';
+import { HEALER_PARSE_SPECS, isDpsParse, isPending, parsesFor } from './characters.ts';
 import { reportZones } from '../wcl/forever.ts';
 
 export async function progressSummary(client: WclClient, report: string, source: number): Promise<ProgressSummary> {
@@ -17,8 +17,11 @@ export async function progressSummary(client: WclClient, report: string, source:
   // Healers rank on healing: whichever the character has more kills of.
   const heals = mayHeal(actor.icon) ? await parsesFor(client, actor.name, actor.server, reportZones(fights), 'hps', report) : undefined;
   const healKills = heals?.parses.filter((p) => HEALER_PARSE_SPECS.includes(p.spec)) ?? [];
-  const dpsKills = dps.parses.filter((p) => !HEALER_PARSE_SPECS.includes(p.spec));
-  const healer = healKills.length > dpsKills.length;
+  const notHeals = dps.parses.filter((p) => !HEALER_PARSE_SPECS.includes(p.spec));
+  const healer = healKills.length > notHeals.length;
+  // The same for a kill a DPS player tanked. Someone who mostly tanks keeps theirs: it's all they have.
+  const asDps = notHeals.filter(isDpsParse);
+  const dpsKills = asDps.length * 2 >= notHeals.length ? asDps : notHeals;
   // Warcraft Logs' DPS parses can include kills someone healed: their damage there says nothing about their DPS.
   const parses = healer ? healKills : dpsKills;
   const region = healer ? heals?.region : dps.region;

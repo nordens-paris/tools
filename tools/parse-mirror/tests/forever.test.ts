@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { aplGroupsFor, consumablesSpec, loadRotation, raidAurasOf, setupFromRaw, unsimmedGear, type SimPlayerSetup } from '../server/sim/request.ts';
+import { aplGroupsFor, consumablesSpec, environmentInRaidOf, loadRotation, raidAurasOf, setupFromRaw, unsimmedGear, type SimPlayerSetup } from '../server/sim/request.ts';
 import { startingStance, stancesFor } from '../server/analysis/stance.ts';
 import { warriorArms } from '../server/specs/warrior-arms.ts';
 import { warriorFury } from '../server/specs/warrior-fury.ts';
@@ -1633,4 +1633,17 @@ test('a blessing no paladin was left to give is not a gap, and a refresh proves 
 test('a warlock whose demon fought with them is not simmed with the demon sacrificed, unless they have Demonic Pact', () => {
   const raw = (state: string, damage: number) => ({ fight: { casts: [], buffs: [], talents: '', pets: [{ kind: 'pet', summon: 'Summon Imp', damage }], demonicSacrifice: { demon: 'Imp', state } } }) as never;
   assert.deepEqual([demonsOf(raw('assumed', 900)).sacrificedDemon, demonsOf(raw('assumed', 0)).sacrificedDemon, demonsOf(raw('log', 900)).sacrificedDemon], ['NoSummon', 'Imp', 'Imp']);
+});
+
+test('a curse you put up yourself stays on the boss for the others in your raid', () => {
+  const raw = (ownAuras: string[]) =>
+    ({
+      fight: { name: 'Warlock', talents: '', durationSec: 90, casts: [], pets: [], cooldowns: [], buffs: [], bossDebuffs: [{ name: 'Curse of the Elements', uptimePct: 96, uses: 1 }] },
+      ownAuras,
+    }) as unknown as PlayerFightRaw;
+  const you = raw(['Curse of the Elements']);
+  // Another warlock in your raid, whose own raid had someone else's curse: there's no raid buff to gain in theirs.
+  assert.equal(environmentInRaidOf(raw([]), you, warlockAffliction).debuffs.curseOfElements, true);
+  // One who casts it too has it from their own class in the sim.
+  assert.equal(environmentInRaidOf(you, raw([]), warlockAffliction).debuffs.curseOfElements, undefined);
 });

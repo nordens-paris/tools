@@ -58,11 +58,11 @@ export interface SimPlayerSetup {
  * A player's buffs and boss debuffs for the sim environment, without the ones they provided
  * themselves that the sim's class code gives them anyway (spec.sim.selfProvided).
  */
-export function raidAurasOf(raw: PlayerFightRaw, spec: SpecConfig) {
+export function raidAurasOf(raw: PlayerFightRaw, spec: SpecConfig, player = raw) {
   const own = new Set([
-    ...(spec.sim.selfProvided ?? []).filter((name) => raw.ownAuras.includes(name)),
+    ...(spec.sim.selfProvided ?? []).filter((name) => player.ownAuras.includes(name)),
     ...Object.entries(spec.sim.selfProvidedIfCast ?? {})
-      .filter(([, cast]) => raw.fight.casts.some((c) => c.name === cast))
+      .filter(([, cast]) => player.fight.casts.some((c) => c.name === cast))
       .map(([buff]) => buff),
     ...(spec.sim.excludeBuffs ?? []),
   ]);
@@ -88,10 +88,11 @@ export function environmentOf(raw: PlayerFightRaw, spec: SpecConfig) {
 
 /**
  * A player's environment with someone else's raid (`yours`: their raid buffs, boss debuffs and totems): their own
- * consumables' buffs stay. What the two raids' setups are worth to the same player.
+ * consumables' buffs stay. What `yours` put up themselves (a warlock's Curse of the Elements) is there for them too, unless they
+ * put it up themselves: then their own sim has it. What the two raids' setups are worth to the same player.
  */
 export function environmentInRaidOf(raw: PlayerFightRaw, yours: PlayerFightRaw, spec: SpecConfig) {
-  const { buffs, bossDebuffs, weaponTotems } = raidAurasOf(yours, spec);
+  const { buffs, bossDebuffs, weaponTotems } = raidAurasOf(yours, spec, raw);
   return buildEnvironment(buffs, bossDebuffs, {
     consumableBuffs: raw.fight.buffs,
     durationSec: yours.fight.durationSec,

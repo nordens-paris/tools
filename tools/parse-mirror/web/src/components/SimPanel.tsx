@@ -1,4 +1,4 @@
-import { NOISE_Z } from '../../../shared/dpsGap.ts';
+import { NOISE_Z, changesNothing } from '../../../shared/dpsGap.ts';
 import type { SimResult } from '../../../shared/types.ts';
 import { fmt, fmtSigned } from '../format.ts';
 import { game } from '../game.ts';
@@ -51,7 +51,43 @@ export function SimPanel({ sim, loading, progress, error, onRetry }: Props) {
   const you = sim.execution.find((e) => !e.rank);
   // Biggest gain first; the three swaps together are a total, so last.
   const swaps = sim.scenarios.slice(1).sort((a, b) => Number(a.key === 'all') - Number(b.key === 'all') || b.deltaVsBaseline - a.deltaVsBaseline);
+  // What changes nothing folds into one line; the total of the swaps always shows.
+  const same = swaps.filter((s) => s.key !== 'all' && changesNothing(s));
   const maxGain = Math.max(...sim.scenarios.map((s) => Math.abs(s.deltaVsBaseline)), 1);
+
+  const row = (s: SimResult['scenarios'][number]) => {
+    const half = s.deltaSe !== undefined ? NOISE_Z * s.deltaSe : undefined;
+    const inNoise = half !== undefined && Math.abs(s.deltaVsBaseline) <= half;
+    return (
+      <div key={s.key} className={`scenario ${inNoise ? 'in-noise' : ''} ${s.key === 'all' ? 'total' : ''}`} title={inNoise ? 'Within the sims’ own noise: not a real difference.' : undefined}>
+        <div>
+          <div className="strong">{s.label}</div>
+          <div className="muted small">{s.description}</div>
+          {s.changes && (
+            <details className="changes">
+              <summary>{s.changes.length ? `What changed (${s.changes.length})` : 'Nothing to change: you already had all of it'}</summary>
+              {s.changes.length > 0 && (
+                <ul>
+                  {s.changes.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              )}
+            </details>
+          )}
+        </div>
+        <div className="bar-track">
+          <div className={`bar ${s.deltaVsBaseline < 0 ? 'neg' : ''}`} style={{ width: `${(Math.abs(s.deltaVsBaseline) / maxGain) * 100}%` }} />
+        </div>
+        <div className="num">
+          <div className={`strong ${inNoise ? '' : s.deltaVsBaseline >= 0 ? 'tone-good' : 'tone-bad'}`}>{fmtSigned(s.deltaVsBaseline)} DPS</div>
+          <div className="muted small">
+            {fmtSigned((s.deltaVsBaseline / base.dps) * 100, 1)}%{half !== undefined && half >= 0.5 && <> · ±{fmt(half)}</>}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <>
@@ -61,7 +97,7 @@ export function SimPanel({ sim, loading, progress, error, onRetry }: Props) {
             <h2>What would change your DPS?</h2>
             <p className="sub">
               Your character simmed with one thing swapped for what {G.players} had ({fmt(sim.iterations)} iterations each). Bars show the DPS gained over your own setup.
-              {sim.scenarios.some((s) => s.deltaSe !== undefined) && ' ± is the 95% range from the sims’ own randomness; a greyed-out row is within it.'}
+              {sim.scenarios.some((s) => s.deltaSe !== undefined) && ' ± is the 95% range from the sims’ own randomness; what stays within it is under “No gain”.'}
             </p>
           </div>
           <span className="pill acc">Your setup: {fmt(base.dps)} DPS</span>
@@ -73,39 +109,15 @@ export function SimPanel({ sim, loading, progress, error, onRetry }: Props) {
           </p>
         ) : null}
         <div>
-          {swaps.map((s) => {
-            const half = s.deltaSe !== undefined ? NOISE_Z * s.deltaSe : undefined;
-            const inNoise = half !== undefined && Math.abs(s.deltaVsBaseline) <= half;
-            return (
-              <div key={s.key} className={`scenario ${inNoise ? 'in-noise' : ''} ${s.key === 'all' ? 'total' : ''}`} title={inNoise ? 'Within the sims’ own noise: not a real difference.' : undefined}>
-                <div>
-                  <div className="strong">{s.label}</div>
-                  <div className="muted small">{s.description}</div>
-                  {s.changes && (
-                    <details className="changes">
-                      <summary>{s.changes.length ? `What changed (${s.changes.length})` : 'Nothing to change: you already had all of it'}</summary>
-                      {s.changes.length > 0 && (
-                        <ul>
-                          {s.changes.map((c) => (
-                            <li key={c}>{c}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </details>
-                  )}
-                </div>
-                <div className="bar-track">
-                  <div className={`bar ${s.deltaVsBaseline < 0 ? 'neg' : ''}`} style={{ width: `${(Math.abs(s.deltaVsBaseline) / maxGain) * 100}%` }} />
-                </div>
-                <div className="num">
-                  <div className={`strong ${inNoise ? '' : s.deltaVsBaseline >= 0 ? 'tone-good' : 'tone-bad'}`}>{fmtSigned(s.deltaVsBaseline)} DPS</div>
-                  <div className="muted small">
-                    {fmtSigned((s.deltaVsBaseline / base.dps) * 100, 1)}%{half !== undefined && half >= 0.5 && <> · ±{fmt(half)}</>}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          {swaps.filter((s) => !same.includes(s)).map(row)}
+          {same.length > 0 && (
+            <details className="fold no-gain">
+              <summary>
+                <span>No gain: {same.map((s) => s.label).join(', ')}</span>
+              </summary>
+              {same.map(row)}
+            </details>
+          )}
         </div>
       </section>
 

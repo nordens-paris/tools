@@ -1,23 +1,35 @@
 import type { CharacterRaids } from '../../../shared/types.ts';
-import { fmtDate, fmtTime } from '../format.ts';
+import { fmtDate, fmtParse, fmtTime } from '../format.ts';
+import { pctClass } from './RaidOverview.tsx';
 
 interface Props {
   character: CharacterRaids;
   loading: boolean;
   onRaid: (report: string, source: number) => void;
   onFight: (report: string, fight: number, source: number) => void;
+  onProgress: (report: string, source: number) => void;
 }
 
-/** A character's recent raids, to pick a whole raid or one boss kill from. */
-export function CharacterPage({ character: c, loading, onRaid, onFight }: Props) {
+/** A character's recent raids, to pick one boss kill or a raid's every kill from. */
+export function CharacterPage({ character: c, loading, onRaid, onFight, onProgress }: Props) {
+  // Progress is the same from any of their logs.
+  const latest = c.raids.at(0);
   return (
     <div className="character">
-      <div>
-        <div className="eyebrow">Recent raids</div>
-        <h1 className={`cls-${c.className}`}>{c.name}</h1>
-        <p className="sub">
-          Pick a boss to compare that kill, or open the whole raid. A kill that several people logged is shown once.
-        </p>
+      <div className="character-head">
+        <div>
+          <div className="eyebrow">Recent raids</div>
+          <h1 className={`cls-${c.className}`}>{c.name}</h1>
+          <p className="sub">
+            Pick a boss to compare that kill, or open all bosses of a raid on one page. A kill that several people logged is shown once.
+            {c.raids.some((r) => r.kills.some((k) => k.percentile !== undefined)) && ' The number is the parse.'}
+          </p>
+        </div>
+        {latest && (
+          <button disabled={loading} onClick={() => onProgress(latest.report, latest.source)}>
+            Progress over time
+          </button>
+        )}
       </div>
       {c.failed > 0 && (
         <div className="banner warn">
@@ -35,12 +47,17 @@ export function CharacterPage({ character: c, loading, onRaid, onFight }: Props)
               </div>
             </div>
             <button className="primary" disabled={loading} onClick={() => onRaid(r.report, r.source)}>
-              Whole raid →
+              All bosses →
             </button>
           </header>
           <div className="character-kills">
             {r.kills.map((k) => (
               <button key={k.fight} disabled={loading} onClick={() => onFight(r.report, k.fight, r.source)}>
+                {k.percentile !== undefined && (
+                  <b className={`num ${pctClass(k.percentile)}`} title="Parse">
+                    {fmtParse(k.percentile)}
+                  </b>
+                )}{' '}
                 {k.name} <span className="muted num">{fmtTime(k.durationSec)}</span>
               </button>
             ))}

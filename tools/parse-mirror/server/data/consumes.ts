@@ -146,22 +146,25 @@ export interface DetectedConsumes {
   conjuredIds?: number[];
 }
 
+/** Exclusive groups that only give health: rum's stamina, and the Fortitude elixirs with the Phalanx. */
+const HEALTH_GROUPS = ['Rum', '34/0'];
+
 const isHealthstone = (id: number) => /Healthstone/.test(consumableById(id)?.name ?? '');
 
 export function detectConsumes(input: ConsumeInput): DetectedConsumes {
   const out: DetectedConsumes = { list: [], flags: {} };
   const seen = new Set<string>();
-  const add = (category: ConsumeUse['category'], name: string, icon: string | undefined, sim: { simId?: number; simulated?: boolean } = {}) => {
+  const add = (category: ConsumeUse['category'], name: string, icon: string | undefined, sim: { simId?: number; simulated?: boolean; healthOnly?: boolean } = {}) => {
     const key = `${category}:${name}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.list.push({ category, name, simId: sim.simId, simulated: sim.simulated ?? sim.simId !== undefined, ...(icon ? { icon } : {}) });
+    out.list.push({ category, name, simId: sim.simId, simulated: sim.simulated ?? sim.simId !== undefined, ...(sim.healthOnly ? { healthOnly: true as const } : {}), ...(icon ? { icon } : {}) });
   };
   const found = (id: number, icon?: string) => {
     const c = BY_SPELL.get(id);
     const category = c && categoryOf(c);
     if (!c || !category) return false;
-    add(category, c.name, icon, { simId: c.id });
+    add(category, c.name, icon, { simId: c.id, healthOnly: HEALTH_GROUPS.includes(c.g ?? '') });
     if (c.prof === ENGINEERING) out.flags.engineering = true;
     if (c.type === T.Conjured) {
       // The one the rotation uses (WoWSims' runes ask which was picked): a healthstone only when it's the only one.
@@ -173,7 +176,7 @@ export function detectConsumes(input: ConsumeInput): DetectedConsumes {
 
   for (const b of input.buffs) {
     if (found(b.id, b.icon)) continue;
-    if (ALCOHOL.test(b.name)) add('Other', `Alcohol (${b.name})`, b.icon);
+    if (ALCOHOL.test(b.name)) add('Other', `Alcohol (${b.name})`, b.icon, { healthOnly: /Rumsey/.test(b.name) });
     else if (b.name === 'Well Fed') {
       const food = BY_WELL_FED.get(b.id);
       add('Food', food ? `Well Fed, simmed as ${food.name}` : `Well Fed (buff ${b.id})`, b.icon, { simId: food?.id });
